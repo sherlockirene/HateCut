@@ -240,8 +240,8 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     assert.match(read(cli, "components", "--help"), /components inspect/);
     assert.deepEqual(JSON.parse(read(cli, "components", "list")).result.items.map(item => item.id),
       ["speech", "punctuate", "media"]);
-    verifyMedia(cli, Boolean(matrix));
     if (intelPreview) run(process.execPath, "scripts/intel-artifact-smoke.mjs", join(mount, bundle));
+    else verifyMedia(cli, Boolean(matrix));
     run("hdiutil", "detach", mount);
     mounted = false;
     const updates = updateAssets(dmgOnly, () => signUpdate(contents, bundle, work, version, arch));

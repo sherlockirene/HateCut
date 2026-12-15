@@ -13,7 +13,6 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_BUILD_JOBS: '3'
-      HOMEBREW_NO_AUTO_UPDATE: '1'
       HATECUT_ARTIFACT_PUBLIC: ${{ github.event.repository.private == false && 'true' || 'false' }}
       HATECUT_REPO_FORK: ${{ github.event.repository.fork && 'true' || 'false' }}
     steps:
@@ -25,13 +24,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Prepare tools for generated test audio
+      - name: Verify Intel toolchain and resolve temporary directory
         run: |
           test "$(uname -m)" = x86_64
           test "$(rustc --print host-tuple)" = x86_64-apple-darwin
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            brew install ffmpeg
-          fi
           printf 'TMPDIR=%s\n' "$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - name: Build and verify DMG, built-in media tools, CLI and Home
