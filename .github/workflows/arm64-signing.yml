@@ -1,0 +1,122 @@
+name: ARM64 release signing
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful ARM64 tag build run ID
+        required: true
+        type: string
+      publish:
+        description: Sign and publish a separately approved stable tag (otherwise rehearse only)
+        required: true
+        type: boolean
+        default: false
+      approved_sha:
+        description: Full reviewed main commit SHA (blank for rehearsal)
+        required: false
+        type: string
+permissions: {}
+concurrency:
+  group: arm64-stable
+  cancel-in-progress: false
+env:
+  HATECUT_RELEASE_CHANNEL: ${{ vars.HATECUT_RELEASE_CHANNEL }}
+  HATECUT_UPDATER_PUBLIC_KEY: ${{ vars.HATECUT_UPDATER_PUBLIC_KEY }}
+  HATECUT_REPO_PRIVATE: ${{ github.event.repository.private && 'true' || 'false' }}
+  HATECUT_REPO_FORK: ${{ github.event.repository.fork && 'true' || 'false' }}
+  HATECUT_COMPONENT_REPOSITORY: ${{ vars.HATECUT_COMPONENT_REPOSITORY }}
+  HATECUT_OSS_BUCKET: ${{ vars.HATECUT_OSS_BUCKET }}
+  BUILD_RUN: ${{ inputs.build_run }}
+  PUBLISH: ${{ inputs.publish && 'true' || 'false' }}
+  APPROVED_SHA: ${{ inputs.approved_sha }}
+  GH_HOST: github.com
+  GH_PROMPT_DISABLED: '1'
+jobs:
+  check:
+    if: >-
+      github.event.repository.fork == false &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      archive_sha: ${{ steps.prepare.outputs.sha }}
+      artifact_id: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check provenance and content; rehearse with a throwaway key by default
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/test_release_archive.py
+          python3 -B scripts/ci_arm_release.py prepare
+      - name: Transfer only the verified unsigned archive to the isolated signer
+        if: inputs.publish && github.ref_type == 'tag'
+        id: archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm64.app.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  sign:
+    needs: check
+    if: inputs.publish && github.ref_type == 'tag' && inputs.approved_sha == github.sha && github.event.repository.fork == false
+    environment: release-signing
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    env:
+      ARCHIVE_SHA: ${{ needs.check.outputs.archive_sha }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci_sign.py
+          sparse-checkout-cone-mode: false
+      - name: Verify same-run archive and pinned native signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.check.outputs.artifact_id }}
+        run: python3 -I -B scripts/ci_sign.py fetch
+      - name: Sign verified bytes only
+        id: sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          set +x
+          ulimit -c 0
+          python3 -I -B scripts/ci_sign.py sign
+
+  publish:
+    needs: [check, sign]
+    if: inputs.publish && github.ref_type == 'tag' && inputs.approved_sha == github.sha && github.event.repository.fork == false
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rebuild identical archive, verify app key and publish only a complete verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA: ${{ needs.check.outputs.archive_sha }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+        run: python3 -B scripts/ci_arm_release.py publish

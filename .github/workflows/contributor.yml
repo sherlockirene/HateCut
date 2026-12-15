@@ -1,0 +1,40 @@
+name: macOS contributor check
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  source-build:
+    # Avoid automatic macOS runner charges in the private distribution repo.
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            host: aarch64-apple-darwin
+          - runner: macos-15-intel
+            host: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Prepare Rust and media tools
+        run: |
+          rustc --version
+          test "$(rustc --print host-tuple)" = '${{ matrix.host }}'
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+      - name: Run Rust lint, synthetic regressions and feature checks
+        run: bash scripts/test-contributor.sh
