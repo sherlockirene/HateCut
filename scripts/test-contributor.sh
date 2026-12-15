@@ -26,6 +26,9 @@ cargo=$(rustup which cargo)
 # Nested pnpm commands still need the already-selected toolchain in an empty HOME.
 rustup_home=$(rustup show home)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/hatecut-check.XXXXXXXX")
+# macOS runner TMPDIR can begin with the /var symlink. Keep the
+# installed test executable on a physical path; do not bypass updater checks.
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/home"
 target="$tmp/target"
