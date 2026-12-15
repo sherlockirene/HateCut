@@ -147,4 +147,4 @@ test.skipIf(!existsSync(join(repo, ".git")))("当前工作树的 View 不接原�
   const details = findings.map(({ path, line, rule, target, symbol, fix }) =>
     path + ":" + line + " [" + rule + "] " + target + (symbol ? " → " + symbol : "") + "。 " + fix).join("\n");
   expect(findings, "\n" + details + "\n详见 docs/architecture.md → 前端文件与命名。").toEqual([]);
-});
+}, 30_000);

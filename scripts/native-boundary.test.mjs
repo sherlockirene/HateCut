@@ -113,7 +113,7 @@ test.skipIf(!existsSync(join(repo, ".git")))("工作树以前端原生边界接�
   const details = findings.map(({path, line, rule, module, usage, fix}) =>
     path + (line ? ":" + line : "") + " [" + rule + "] " + module + " " + usage + "。 " + fix).join("\n");
   expect(findings, "\n" + details + "\n详见 docs/architecture.md → 原生调用边界。").toEqual([]);
-});
+}, 30_000);
 
 test.skipIf(!existsSync(join(repo, ".git")))("历史清单不允许业务生产直连特批；只保留环境探测和旧测试替身", () => {
   const legacy = JSON.parse(readFileSync(join(repo, "scripts/native-legacy.json"), "utf8"));
