@@ -1,0 +1,57 @@
+name: Intel macOS install artifact
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.event.repository.fork == false && github.event.repository.private == false && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '3'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HATECUT_ARTIFACT_PUBLIC: ${{ github.event.repository.private == false && 'true' || 'false' }}
+      HATECUT_REPO_FORK: ${{ github.event.repository.fork && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Prepare tools for generated test audio
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(rustc --print host-tuple)" = x86_64-apple-darwin
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          printf 'TMPDIR=%s\n' "$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify DMG, built-in media tools, CLI and Home
+        run: node scripts/release-mac.mjs --intel-artifact
+      - name: Verify verified files only
+        run: |
+          cd release/intel-preview
+          LC_ALL=C shasum -a 256 -c checksums.txt
+          jq -e --arg sha "$GITHUB_SHA" '.arch == "x64" and .sourceSha == $sha and .intelPreview == true and .signing == "ad-hoc" and (.distribution | not)' manifest.json
+          test "$(find . -type f | wc -l | tr -d ' ')" = 5
+          test -z "$(find . -type l)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: HateCut-Intel-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/intel-preview/*.dmg
+            release/intel-preview/checksums.txt
+            release/intel-preview/manifest.json
+            release/intel-preview/ffmpeg-8.1.4.tar.xz
+            release/intel-preview/build-media-mac.sh
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

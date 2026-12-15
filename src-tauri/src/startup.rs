@@ -380,6 +380,16 @@ pub(crate) fn mark(step: Step) {
 pub(crate) fn startup_clock() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.
 }
+// One fixed receipt for a CI-launched package. No project state, network,
+// file access, or output on ordinary builds.
+#[cfg(feature = "intel-artifact-preview")]
+#[tauri::command]
+pub(crate) fn intel_artifact_home_ready() {
+    if std::env::var("HATECUT_INTEL_HOME_SMOKE").as_deref() == Ok("1") {
+        println!("HATECUT_INTEL_ARTIFACT_HOME_READY");
+    }
+}
+
 #[derive(serde::Deserialize)]
 pub(crate) struct Sample {
     marks: [Option<f64>; 12],

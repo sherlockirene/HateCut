@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  renameSync, rmSync, symlinkSync, writeFileSync,
+  realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -100,6 +100,21 @@ export function validateTag(ref, version, arch) {
   return ref.slice("refs/tags/".length);
 }
 
+export function verifyIntelArtifactContext(env, arch) {
+  assert.equal(arch, "x64", "Intel 验证包需要 x86_64 工具链");
+  assert.equal(env.GITHUB_ACTIONS, "true");
+  assert.equal(env.GITHUB_SERVER_URL, "https://github.com");
+  assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
+  assert.equal(env.GITHUB_REF, "refs/heads/main");
+  assert.equal(env.HATECUT_ARTIFACT_PUBLIC, "true");
+  assert.equal(env.HATECUT_REPO_FORK, "false");
+  assert.match(env.GITHUB_SHA, /^[a-f0-9]{40}$/);
+  for (const absent of ["HATECUT_RELEASE_BUILD", "HATECUT_RELEASE_CHANNEL", "HATECUT_COMPONENT_REPOSITORY",
+    "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "APPLE_CERTIFICATE", "GH_TOKEN", "GITHUB_TOKEN"]) {
+    assert.ok(!Object.hasOwn(env, absent), "验证环境不得配置 " + absent);
+  }
+}
+
 export function updateAssets(dmgOnly, sign) {
   return dmgOnly ? [] : sign();
 }
@@ -120,15 +135,21 @@ function release() {
   const cargo = ["--locked", "--manifest-path", "src-tauri/Cargo.toml"];
   const metadata = JSON.parse(read("cargo", "metadata", "--format-version=1", "--no-deps", ...cargo));
   const arch = process.arch;
-  const dmgOnly = process.argv.includes("--arm64-dmg");
+  const armTag = process.argv.includes("--arm64-dmg");
+  const intelPreview = process.argv.includes("--intel-artifact");
+  const dmgOnly = armTag || intelPreview;
+  if (intelPreview) {
+    assert.ok(!armTag && !process.argv.includes("--speech-performance"), "验证包不走发布或模型流程");
+    verifyIntelArtifactContext(process.env, arch);
+  }
   let distribution;
-  if (dmgOnly) {
+  if (armTag) {
     validateTag(process.env.GITHUB_REF, version, arch);
     distribution = JSON.parse(read("python3", "-B", "scripts/release_channel.py"));
     process.env.HATECUT_RELEASE_BUILD = "1";
   }
   const dmg = releaseName(version, metadata.packages[0].version, arch);
-  const output = resolve("release", version, arch);
+  const output = intelPreview ? resolve("release/intel-preview") : resolve("release", version, arch);
   assert.ok(!existsSync(output), "已有产物，请先移走或提升版本号 " + output);
   run("pnpm", "test");
   const performance = process.argv.includes("--speech-performance");
@@ -144,13 +165,15 @@ function release() {
     const digest = createHash("sha256").update(readFileSync(binary)).digest("hex");
     process.env.PODCAST_ARM_MATRIX_SHA256 = digest;
     matrix = { binary, digest };
-  } else {
+  } else if (!intelPreview) {
     run("cargo", "test", ...cargo);
   }
   process.env.CI = "true";
   process.env.LC_ALL = "en_US.UTF-8";
   process.env.CARGO_ENCODED_RUSTFLAGS = releaseFlags(process.env, homedir());
-  const features = performance ? ["--features", "speech-perf-preview"] : [];
+  if (intelPreview) process.env.VITE_HATECUT_INTEL_ARTIFACT = "1";
+  const features = performance ? ["--features", "speech-perf-preview"] :
+    intelPreview ? ["--features", "intel-artifact-preview"] : [];
   const config = distribution?.channel === "public"
     ? ["--config", JSON.stringify({ plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
   run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
@@ -163,12 +186,12 @@ function release() {
     verifySpeechBuild(js, readFileSync(executable));
   }
 
-  packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution);
+  packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview);
 }
 
-export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined) {
+export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false) {
   const media = read("bash", "scripts/build-media-mac.sh");
-  const work = mkdtempSync(join(tmpdir(), "podcast-release-"));
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "podcast-release-")));
   const contents = join(work, "contents");
   const mount = join(work, "mount");
   const file = join(work, dmg);
@@ -196,8 +219,17 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       run("codesign", "--force", "--sign", "-", item);
     }
     verify(app, version, arch, matrix);
-    symlinkSync("/Applications", join(contents, "应用程序"));
-    writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", name));
+    if (intelPreview) {
+      for (const item of ["ffmpeg-8.1.4.tar.xz", "COPYING.LGPLv2.1", "LICENSE.md"]) {
+        copyFileSync(join(media, item), join(contents, item));
+      }
+      copyFileSync("scripts/build-media-mac.sh", join(contents, "build-media-mac.sh"));
+      copyFileSync("LICENSE", join(contents, "HateCut-GPL-3.0.txt"));
+      copyFileSync("docs/intel-artifact.md", join(contents, "验证包说明.md"));
+    } else {
+      symlinkSync("/Applications", join(contents, "应用程序"));
+      writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", name));
+    }
     run("hdiutil", "create", "-volname", name, "-srcfolder", contents, "-format", "UDZO", file);
     run("hdiutil", "verify", file);
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, file);
@@ -209,13 +241,14 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     assert.deepEqual(JSON.parse(read(cli, "components", "list")).result.items.map(item => item.id),
       ["speech", "punctuate", "media"]);
     verifyMedia(cli, Boolean(matrix));
+    if (intelPreview) run(process.execPath, "scripts/intel-artifact-smoke.mjs", join(mount, bundle));
     run("hdiutil", "detach", mount);
     mounted = false;
     const updates = updateAssets(dmgOnly, () => signUpdate(contents, bundle, work, version, arch));
     publish(file, output, { distribution, sourceSha: dmgOnly ? process.env.GITHUB_SHA : undefined, version, arch, identifier, signing: "ad-hoc",
-      ffmpeg: "8.1.4", builtAt: new Date().toISOString() },
+      ffmpeg: "8.1.4", intelPreview: intelPreview || undefined, builtAt: new Date().toISOString() },
       [...updates, join(media, "ffmpeg-8.1.4.tar.xz"), "scripts/build-media-mac.sh"]);
-    console.log("内测包已生成", join(output, dmg));
+    console.log(intelPreview ? "Intel 验证包已生成" : "内测包已生成", join(output, dmg));
   } finally {
     if (mounted) run("hdiutil", "detach", mount);
     rmSync(work, { recursive: true, force: true });

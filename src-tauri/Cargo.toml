@@ -16,6 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 speech-perf-preview = []
+intel-artifact-preview = []
 # Explicit support builds only. Neither is enabled by desktop performance capture.
 startup-diagnostics = ["dep:wry", "dep:tracing"]
 editor-test-timing = []

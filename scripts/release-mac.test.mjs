@@ -79,3 +79,19 @@ test("候选包同时校验前端统计入口、开发工具隔离及原生统�
   }
   assert.throws(() => verifySpeechBuild(js, Buffer.from("speech_performance")));
 });
+
+test("Intel 验证包只接受手动公开主分支运行，拒绝发布和密钥设置", async () => {
+  const { verifyIntelArtifactContext } = await import("./release-mac.mjs");
+  const env = {
+    GITHUB_ACTIONS: "true", GITHUB_SERVER_URL: "https://github.com", GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main", HATECUT_ARTIFACT_PUBLIC: "true", HATECUT_REPO_FORK: "false", GITHUB_SHA: "a".repeat(40),
+  };
+  assert.doesNotThrow(() => verifyIntelArtifactContext(env, "x64"));
+  assert.throws(() => verifyIntelArtifactContext(env, "arm64"));
+  for (const patch of [{ GITHUB_EVENT_NAME: "push" }, { GITHUB_REF: "refs/tags/v0.1.17" },
+    { HATECUT_REPO_FORK: "true" }, { HATECUT_ARTIFACT_PUBLIC: "false" },
+    { HATECUT_RELEASE_BUILD: "1" }, { HATECUT_COMPONENT_REPOSITORY: "example/repository" },
+    { TAURI_SIGNING_PRIVATE_KEY: "synthetic-blocked-key" }]) {
+    assert.throws(() => verifyIntelArtifactContext({ ...env, ...patch }, "x64"));
+  }
+});

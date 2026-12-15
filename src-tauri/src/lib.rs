@@ -111,6 +111,8 @@ pub fn run() {
             #[cfg(all(target_os = "macos", debug_assertions))]
             agent::demo::demo_release,
             startup::startup_clock,
+            #[cfg(feature = "intel-artifact-preview")]
+            startup::intel_artifact_home_ready,
             startup::copy_startup,
             storage::storage_action,
             updates::update_check,

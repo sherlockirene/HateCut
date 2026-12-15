@@ -48,7 +48,12 @@ export function homeCommitted(button: HTMLButtonElement | null) {
       if (!button.isConnected || document.visibilityState !== "visible") return;
       launch.mark(5);
       setTimeout(() => {
-        if (button.isConnected && !button.disabled && document.visibilityState === "visible") launch.mark(6);
+        if (button.isConnected && !button.disabled && document.visibilityState === "visible") {
+          launch.mark(6);
+          if (import.meta.env.VITE_HATECUT_INTEL_ARTIFACT === "1") {
+            void invoke("intel_artifact_home_ready").catch(() => {});
+          }
+        }
         void calibrate();
       }, 0);
     });
