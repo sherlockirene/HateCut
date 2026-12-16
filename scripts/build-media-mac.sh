@@ -9,21 +9,46 @@ key=$(shasum -a 256 "$0" | cut -d' ' -f1)
 mode=${1:-base}
 dest="$root/$(uname -m)-$key-$mode"
 mkdir -p "$root"
+verify_sha256() {
+  test "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" || {
+    printf 'Checksum mismatch: %s\n' "$1" >&2
+    return 1
+  }
+}
+download_once() {
+  local url=$1 checksum=$2 file=$3 stage
+  test ! -L "$file"
+  if [ ! -e "$file" ]; then
+    stage=$(mktemp "$root/archives/.download.XXXXXX")
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 \
+      --max-time 120 --retry 3 --retry-connrefused "$url" -o "$stage" ||
+      ! verify_sha256 "$stage" "$checksum"; then
+      rm -f -- "$stage"
+      return 1
+    fi
+    mv -f -- "$stage" "$file"
+  fi
+  test -f "$file"
+  verify_sha256 "$file" "$checksum"
+}
 if [ ! -d "$dest" ]; then
+  mkdir -p "$root/archives"
+  download_once "https://ffmpeg.org/releases/$archive" "$expected" "$root/archives/$archive"
+  if [ "$(uname -m)" = x86_64 ]; then
+    nasm_sha=0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75
+    download_once https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip \
+      "$nasm_sha" "$root/archives/nasm-2.16.03-macosx.zip"
+  fi
   work=$(mktemp -d "$root/build.XXXXXX")
   trap 'rm -rf "$work"' EXIT
   (
     cd "$work"
-    curl -fsSL --retry 3 "https://ffmpeg.org/releases/$archive" -o "$archive"
-    echo "$expected  $archive" | shasum -a 256 -c -
-    tar xf "$archive"
+    tar xf "$root/archives/$archive"
     mkdir result
-    mv "$archive" result/
+    cp "$root/archives/$archive" result/
     cd "ffmpeg-$version"
     if [ "$(uname -m)" = x86_64 ]; then
-      curl -fsSL --retry 3 https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip -o nasm.zip
-      echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm.zip" | shasum -a 256 -c -
-      unzip -q nasm.zip nasm-2.16.03/nasm
+      unzip -q "$root/archives/nasm-2.16.03-macosx.zip" nasm-2.16.03/nasm
       export PATH="$PWD/nasm-2.16.03:$PATH"
     fi
     export MACOSX_DEPLOYMENT_TARGET=11.0

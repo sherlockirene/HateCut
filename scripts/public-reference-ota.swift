@@ -1,0 +1,96 @@
+// Drives only the normal user-visible controls, if the ephemeral runner already
+// permits Accessibility. Never changes permissions or enables app debug flags.
+import AppKit
+import ApplicationServices
+import Foundation
+
+func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var result: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &result) == .success else {
+        return nil
+    }
+    return result
+}
+
+func button(_ root: AXUIElement, matching names: Set<String>) -> AXUIElement? {
+    var pending = [root]
+    var count = 0
+    while let element = pending.popLast(), count < 3000 {
+        count += 1
+        if (value(element, kAXRoleAttribute) as? String) == (kAXButtonRole as String) {
+            let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute]
+                .compactMap { value(element, $0) as? String }
+            if labels.contains(where: names.contains) { return element }
+        }
+        if let children = value(element, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return nil
+}
+
+func press(_ app: NSRunningApplication, names: Set<String>) -> Bool {
+    let root = AXUIElementCreateApplication(app.processIdentifier)
+    guard let windows = value(root, kAXWindowsAttribute) as? [AXUIElement] else { return false }
+    for window in windows {
+        if let match = button(window, matching: names),
+           AXUIElementPerformAction(match, kAXPressAction as CFString) == .success { return true }
+    }
+    return false
+}
+
+func wait(_ seconds: Double, until predicate: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if predicate() { return true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+    }
+    return false
+}
+
+func install(from path: URL, a: String, b: String) -> Bool {
+    func process() -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.hatecut.reference")
+            .first { $0.bundleURL?.resolvingSymlinksInPath().path == path.path && !$0.isTerminated }
+    }
+    func version() -> String? {
+        let plist = path.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let root = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let info = root as? [String: Any] else { return nil }
+        return info["CFBundleShortVersionString"] as? String
+    }
+    guard wait(45, until: { process() != nil }), let before = process(),
+          version() == a else { return false }
+    let initialPID = before.processIdentifier
+    var asked = false
+    guard wait(45, until: {
+        if press(before, names: ["下载更新"]) { return true }
+        if !asked { asked = press(before, names: ["检查更新", "软件更新"]) }
+        return false
+    }) else {
+        fputs("The normal update button did not offer the signed B package.\n", stderr)
+        return false
+    }
+    guard wait(180, until: { press(before, names: ["安装并重新启动"]) }) else {
+        fputs("The normal UI did not reach the verified install-and-restart button.\n", stderr)
+        return false
+    }
+    guard wait(90, until: { version() == b && process().map { $0.processIdentifier != initialPID } == true }) else {
+        fputs("Could not prove the real normal app installed and restarted as B.\n", stderr)
+        return false
+    }
+    print("Actual app UI installed B and restarted the same bundle from a new PID.")
+    return true
+}
+
+guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+      ProcessInfo.processInfo.environment["GITHUB_REPOSITORY"] == "sherlockirene/HateCut" else { exit(2) }
+if !AXIsProcessTrusted() { exit(77) }
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--can-drive" { exit(0) }
+guard CommandLine.arguments.count == 4 else { exit(2) }
+let path = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+guard let runner = ProcessInfo.processInfo.environment["RUNNER_TEMP"],
+      path.path.hasPrefix(URL(fileURLWithPath: runner).resolvingSymlinksInPath().path + "/installed-reference."),
+      path.lastPathComponent == "HateCut Reference.app" else { exit(2) }
+exit(install(from: path, a: CommandLine.arguments[2], b: CommandLine.arguments[3]) ? 0 : 1)

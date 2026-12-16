@@ -1,0 +1,69 @@
+name: Pin macOS FFmpeg distribution resources (not an app release)
+on:
+  push:
+    tags: ['v8.1.4-ffmpeg.1']
+permissions: {}
+concurrency:
+  group: public-ffmpeg-resource-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, host: arm64, runner: macos-26 }
+          - { arch: x64, host: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Produce the two exact profiles with the matching notices and source
+        env:
+          ARCH: ${{ matrix.arch }}
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$HOST"
+          work="$(cd "$RUNNER_TEMP" && pwd -P)/ffmpeg-resource"
+          output="$work/output"
+          mkdir -p "$output" "$work/home"
+          base="$(HOME="$work/home" bash scripts/build-media-mac.sh base)"
+          ci="$(HOME="$work/home" bash scripts/build-media-mac.sh ci-test)"
+          python3 -B scripts/pack_ffmpeg_resource.py "$base" base "$ARCH" "$output/ffmpeg-8.1.4-macos-$ARCH-base.tar.gz"
+          python3 -B scripts/pack_ffmpeg_resource.py "$ci" ci-test "$ARCH" "$output/ffmpeg-8.1.4-macos-$ARCH-ci-test.tar.gz"
+          "$ci/ffmpeg" -nostdin -v error -f lavfi -i 'sine=d=0.1,aselect=gte(t\,0)' -c:a aac "$work/check.mka"
+          test "$("$base/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 "$work/check.mka")" = aac
+          "$base/ffmpeg" -nostdin -v error -i "$work/check.mka" -c:a pcm_s16le "$work/decoded.wav"
+          test -s "$work/decoded.wav"
+          cp "$base/ffmpeg-8.1.4.tar.xz" "$output/"
+          cp scripts/build-media-mac.sh "$output/"
+          clang --version > "$output/clang-$ARCH.txt"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: pinned-ffmpeg-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ffmpeg-resource/output/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify immutable tag and both native archives; publish no app assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: python3 -B scripts/publish-ffmpeg-resource.py

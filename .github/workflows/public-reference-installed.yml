@@ -1,0 +1,29 @@
+name: Verify published reference app from a normal installed copy
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        required: true
+        options:
+          - before
+          - after
+permissions:
+  contents: read
+jobs:
+  installed:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download, verify, install and launch public A; check anonymous update
+        env:
+          PHASE: ${{ inputs.phase }}
+        run: bash scripts/verify-reference-public.sh "$PHASE"
