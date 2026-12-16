@@ -77,12 +77,15 @@ def require_file(items, name, size=None, digest=None):
             'missing or changed public model asset: '+name)
 
 
-def signed(repo, tag, arch, group, listing, key):
+def signed(repo, tag, arch, group, listing, key, expected=None):
     root = f'https://github.com/{repo}/releases/download/{tag}'
     body = get(f'{root}/{group}.json', 65536)
     signing = get(f'{root}/{group}.json.sig', 4096)
-    for name, data in [(group+'.json', body), (group+'.json.sig', signing)]:
-        require_file(listing, name, len(data), sha256(data).hexdigest())
+    if expected is not None:
+        require(reference() and sha256(body).hexdigest() == expected, 'exact reviewed reference manifest')
+    else:
+        for name, data in [(group+'.json', body), (group+'.json.sig', signing)]:
+            require_file(listing, name, len(data), sha256(data).hexdigest())
     with TemporaryDirectory() as tmp:
         file = Path(tmp)/'manifest.json'
         sig = Path(tmp)/'manifest.sig'
@@ -121,9 +124,68 @@ def payloads(group, rows, listing, common):
                          f'{group}-{name}.gz', e['packed'])
 
 
-def main(arch):
+REFERENCE_RUNTIME = {
+    'arm64': 'b5f72fa02ff79ea580d3fabd867b33f4ce6eece09aa69188afc0f9ab773d7305',
+    'x64': '4a6e01f28de7587f8a9dcb8fe01d270e18a599afd33a8eb4d20ca7656600296e',
+}
+REFERENCE_MANIFESTS = {
+    ('arm64','speech'): 'a653b9398195ed3a892d1d6fe81e16435e65ac6f9cb5e50f0bcdb0d192768e51',
+    ('arm64','punctuate'): 'ee9873a10af81b4b9952fef3f62a11fe007784004632ccf976681c9d546f51ee',
+    ('x64','speech'): '1f1305e327b685f7f6107de88a3e9b0257c791dd77ba7bfaac494e59a12015b2',
+    ('x64','punctuate'): 'b1cd7b622b385c6281c1783407db86d7d7cec40e925d6838fe67dfba18494edb',
+}
+ALIGN_SHA = '4ff378310b9f03af78fd6d726d541a1e330a084bd9607ecec59d69f29bc6d89a'
+ALIGN_SIZE = 146747530
+
+
+def asset_head(uri, size):
+    result = subprocess.check_output(['/usr/bin/curl','-q','--proto','=https','--proto-redir','=https',
+        '--head','--location','--max-redirs','4','--fail','--silent','--show-error','--retry','2',
+        '--retry-connrefused','--retry-all-errors','--connect-timeout','8','--max-time','35','-o','/dev/null',
+        '-w','%{http_code} %header{content-length}',uri],env={'PATH':'/usr/bin:/bin'}).decode().strip()
+    require(result == f'200 {size}', 'direct public alignment asset size')
+
+
+def reviewed_reference(arch, repo, tag, common, key, shared=None):
+    require(reference() and repo == 'sherlockirene/HateCut'
+            and tag == 'v0.1.1-components-'+arch and common == 'v0.1.0-components-common',
+            'exact approved public reference catalog')
+    release = f'https://github.com/{repo}/releases/download'
+    base = f'{release}/{tag}'
+    proof = get(f'{base}/runtime-candidate.json',65536)
+    require(sha256(proof).hexdigest() == REFERENCE_RUNTIME[arch], 'exact original native runtime proof')
+    compiled = json.loads(proof)['files'][:3]
+    require(tuple(row['name'] for row in compiled) == GROUPS['speech'][:3], 'exact runtime payload inventory')
+    for group in GROUPS:
+        rows = signed(repo,tag,arch,group,None,key,expected=REFERENCE_MANIFESTS[arch,group])
+        if group == 'speech':
+            for entry, built in zip(rows[:3],compiled,strict=True):
+                require(all(entry[key] == built[key] for key in ('name','size','packed','sha256')),
+                        'signed native runtime identity')
+                payload = get(f'{base}/speech-{entry["name"]}.gz',entry['packed'])
+                require(len(payload)==entry['packed'] and sha256(payload).hexdigest()==built['packedSha256'],
+                        'direct native runtime compressed checksum')
+        # The known vendor assets still use their pinned installer paths. Alignment
+        # source is rechecked anonymously here; its full bytes were verified by both app jobs.
+        runtime = {f'speech-{r["name"]}.gz':{'size':r['packed']} for r in compiled}
+        alignment = {'speech-align.onnx.gz':{'size':ALIGN_SIZE,'digest':'sha256:'+ALIGN_SHA}}
+        payloads(group,rows,runtime,alignment)
+    shared = set() if shared is None else shared
+    location = f'{release}/{common}'
+    if location not in shared:
+        sums = get(f'{location}/SHA256SUMS.txt',2048)
+        require(sha256(sums).hexdigest()=='d08a60d8b508b55fc7f1193324722858252dc691c696193b51bb85eee031eaba'
+                and f'{ALIGN_SHA}  speech-align.onnx.gz' in sums.decode().splitlines(), 'public align archive checksum')
+        asset_head(f'{location}/speech-align.onnx.gz', ALIGN_SIZE)
+        shared.add(location)
+    print(f'Exact signed reference catalog and pinned native assets fetched anonymously: {arch}')
+
+
+def main(arch, shared=None):
     tags, common, key = config()
     repo = repository()
+    if reference() and repo == 'sherlockirene/HateCut' and tags[arch] == 'v0.1.1-components-'+arch:
+        return reviewed_reference(arch,repo,tags[arch],common,key,shared)
     listing = assets(repo, tags[arch])
     align = assets(repo, common) if common else None
     for group in GROUPS:

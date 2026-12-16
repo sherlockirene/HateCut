@@ -170,14 +170,14 @@ def verify(v, arch):
     print(f'Verified read-only {arch} DMG and deterministic update SHA-256: {digest}')
 
 
-def assemble(v, commit, folder):
+def assemble(v, commit, folder, signed_artifact=artifact):
     all_files = {}
     for arch in ARCHES:
         archive, app, media, recipe = restore(v, arch, commit, folder)
         name = f'{arch}.app.tar.gz'
-        approved = artifact('unsigned', arch, (name,))[name]
+        approved = signed_artifact('unsigned', arch, (name,))[name]
         require(package.sha(archive.read_bytes()) == package.sha(approved), 'identical archive after signing')
-        sig = artifact('signature', arch, (name+'.sig',))[name+'.sig'].decode()
+        sig = signed_artifact('signature', arch, (name+'.sig',))[name+'.sig'].decode()
         package.verify_signature(archive, v, sig, arch=arch)
         all_files[release_dmg(v, arch)] = app
         all_files[f'podcast-update-{v}-{arch}.zip'] = package.signed_zip(archive, sig, arch)
@@ -189,11 +189,13 @@ def assemble(v, commit, folder):
 
 
 def check_catalogs():
+    shared = set()
     for arch in ARCHES:
-        release_catalog.main(arch)
+        release_catalog.main(arch, shared)
 
 
-def upload_complete_draft(v, commit, folder, files):
+def upload_complete_draft(v, commit, folder, files, source_check=None):
+    source_check = source_check or exact_commit
     tag = app_tag(v)
     reference = channel.reference()
     expected = {package.MEDIA, package.BUILD, 'SHA256SUMS.txt'}
@@ -204,7 +206,7 @@ def upload_complete_draft(v, commit, folder, files):
     require(isinstance(notes, list) and 1 <= len(notes) <= 7 and all(
         isinstance(line, str) and 0 < len(line) <= 220 and '\n' not in line for line in notes),
         'release notes for exact release tag')
-    require(exact_commit(v) == commit, 'unchanged source before draft')
+    require(source_check(v) == commit, 'unchanged source before draft')
     fresh(v, releases())
     rel = package.gh('/releases', 'POST', dict(tag_name=tag,
         name=f'{identity()[0]} {v}（Intel / Apple Silicon）',
@@ -225,7 +227,7 @@ def upload_complete_draft(v, commit, folder, files):
         subprocess.run(['gh','release','upload',tag,'--repo',channel.repository(),str(path)], check=True)
         uploaded[name] = files[name]
         package.verify_assets(draft(), uploaded)
-    require(exact_commit(v) == commit, 'unchanged source before publication')
+    require(source_check(v) == commit, 'unchanged source before publication')
     fresh(v, [r for r in releases() if r['id'] != rel['id']])
     check_catalogs()
     package.verify_assets(draft(), files)

@@ -41,6 +41,20 @@ class PublicCatalog(unittest.TestCase):
                 with patch.dict(os.environ, bad), self.assertRaises(ValueError):
                     catalog.config()
 
+    def test_direct_reference_fallback_cannot_authorize_a_stable_catalog(self):
+        with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public'):
+            with self.assertRaisesRegex(ValueError,'exact approved public reference catalog'):
+                catalog.reviewed_reference('arm64','sherlockirene/HateCut','v0.1.1-components-arm64',
+                    'v0.1.0-components-common',b'fixture')
+
+    def test_direct_public_asset_head_keeps_exact_size_and_no_credential_environment(self):
+        with patch.object(subprocess,'check_output',return_value=b'200 146747530') as request:
+            catalog.asset_head('https://github.com/example/cut/releases/download/common/file.gz',146747530)
+            self.assertEqual(request.call_args.kwargs['env'],{'PATH':'/usr/bin:/bin'})
+        with patch.object(subprocess,'check_output',return_value=b'200 146747529'):
+            with self.assertRaisesRegex(ValueError,'direct public alignment asset size'):
+                catalog.asset_head('https://github.com/example/cut/releases/download/common/file.gz',146747530)
+
     def test_model_tag_must_be_public_non_app_release(self):
         tag = 'v2.0.0-components-x64'
         mock = dict(tag_name=tag, prerelease=True, draft=False, assets=[dict(
