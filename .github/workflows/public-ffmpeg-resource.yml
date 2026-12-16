@@ -1,14 +1,13 @@
 name: Pin macOS FFmpeg distribution resources (not an app release)
 on:
-  push:
-    tags: ['v8.1.4-ffmpeg.1']
+  workflow_dispatch:
 permissions: {}
 concurrency:
-  group: public-ffmpeg-resource-${{ github.ref }}
+  group: public-dependencies-mutations
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.ref == 'refs/heads/main' && github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +63,7 @@ jobs:
           persist-credentials: false
       - name: Verify immutable tag and both native archives; publish no app assets
         env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           GH_PROMPT_DISABLED: '1'
         run: python3 -B scripts/publish-ffmpeg-resource.py
