@@ -1,0 +1,129 @@
+name: fa-zh ONNX conversion (verification only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fa-zh-repro
+  cancel-in-progress: false
+
+jobs:
+  convert-and-align:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Install CPU converter + ONNX verification tooling (no shared project cache)
+        run: |
+          python -m pip --disable-pip-version-check install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+            'torch==2.7.1+cpu' 'torchaudio==2.7.1+cpu'
+          python -m pip --disable-pip-version-check install --no-cache-dir --index-url https://pypi.org/simple \
+            'funasr==1.2.7' 'numpy==1.26.4' 'onnx==1.16.2' 'onnxruntime==1.20.1' \
+            'soundfile==0.13.1' 'scipy==1.14.1'
+      - name: Check current terms, convert official input, and run alignment on the fictional Mandarin fixture
+        env:
+          PYTHONHASHSEED: '0'
+          OMP_NUM_THREADS: '4'
+          TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
+          HF_HUB_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          repo="$PWD"
+          root="$(mktemp -d "$RUNNER_TEMP/fa-zh-verify.XXXXXX")"
+          trap 'rm -rf -- "$root"' EXIT
+          cd "$root"
+          mkdir fa-zh
+          function fetch() {
+            curl -q --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 220 \
+              --retry 3 --max-filesize 250000000 -fsSL "$1" -o "$2"
+            printf '%s  %s\n' "$3" "$2" | sha256sum -c -
+          }
+          license=7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8
+          fetch 'https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE' MODEL_LICENSE "$license"
+          fetch 'https://raw.githubusercontent.com/modelscope/FunASR/main/MODEL_LICENSE' current-model-license "$license"
+          echo 'fa-zh (Alibaba Group), FunASR Model Open Source License Agreement 1.1. Verification only; no distribution.'
+          hf=https://huggingface.co/funasr/fa-zh/resolve/d7701644d6e336f093501241beca010519c0986f
+          fetch "$hf/model.pt" fa-zh/model.pt f34ede558af831fb504206b25f1c2f27ca2f77753c26c4dd38d03323153b6f73
+          fetch "$hf/config.yaml" fa-zh/config.yaml bf673207f2a2e2263403d64adec49666166c047dc74bc03153b0e7882f8d09b4
+          fetch "$hf/configuration.json" fa-zh/configuration.json fbb37220a629e1eb5468c8486fcd5f5650bc0817b28551530e5485db41662c73
+          fetch "$hf/am.mvn" fa-zh/am.mvn 29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5
+          fetch "$hf/tokens.json" fa-zh/tokens.json 2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127
+          printf '%s  %s\n' 440b78485e7a15071d2f728f2dbe1113c23bad7f591af21d8b6fcf4d0b4991b4 "$repo/scripts/native-speech/export.py" | sha256sum -c -
+          export S="$root"
+          python "$repo/scripts/native-speech/export.py"
+          python - "$repo/src-tauri/resources/intro-demo" <<'PY'
+          from hashlib import file_digest
+          import json
+          from pathlib import Path
+          import sys
+          import numpy as np
+          import onnx
+          import onnxruntime as ort
+          from scipy.signal import resample_poly
+          import soundfile as sf
+
+          def digest(path):
+              with path.open("rb") as f:
+                  return file_digest(f, "sha256").hexdigest()
+
+          model = Path("align.onnx")
+          checksum = digest(model)
+          graph = onnx.load(model, load_external_data=False)
+          assert all(t.data_location != onnx.TensorProto.EXTERNAL for t in graph.graph.initializer)
+          onnx.checker.check_model(graph)
+          print(f"align.onnx {model.stat().st_size} bytes SHA256={checksum}; historical digest match={checksum == '33c708d520233bb1eae13e4e2cc2f51857642180c0b2fd56d7774f093a80e644'}", flush=True)
+          options = ort.SessionOptions()
+          options.intra_op_num_threads = 4
+          session = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
+          assert [x.name for x in session.get_inputs()] == ["audio"]
+          assert [x.name for x in session.get_outputs()] == ["alpha"]
+
+          fixture = Path(sys.argv[1])
+          audio = fixture / "recording.flac"
+          assert digest(audio) == "559f34d40b5fb3e4aa1144a6ed1ec8a6b704e171ea4b0614ec08e8f68793d432"
+          timings = json.loads((fixture / "timing.json").read_text())["lines"]
+          texts = {x["id"]: x["text"] for x in json.loads((fixture / "script.json").read_text())["lines"]}
+          start = 0
+          checked = 0
+          lengths = set()
+          for line in timings[:3]:
+              end = line["endFrame"]
+              if line["id"] in ("opening", "first-fumble"):
+                  x, rate = sf.read(audio, start=start, frames=end-start, dtype="float32")
+                  assert rate == 48000 and x.ndim == 1
+                  mono = resample_poly(x, 1, 3).astype(np.float32)
+                  units = sum("\u3400" <= c <= "\u9fff" for c in texts[line["id"]])
+                  alpha = session.run(["alpha"], {"audio": mono})[0]
+                  assert units > 10 and alpha.ndim == 1 and np.isfinite(alpha).all() and (alpha >= 0).all()
+                  assert alpha.sum() > 0
+                  # Same CIF threshold, -30ms frame offset and span clipping as worker.mm.
+                  scale = np.float32(units+1) / np.sum(alpha, dtype=np.float32)
+                  acc = np.float32(0)
+                  hits = []
+                  for i, strength in enumerate(alpha):
+                      acc += strength * scale
+                      if acc >= np.float32(.9999):
+                          hits.append(i*20-30)
+                          acc -= np.float32(.9999)
+                  assert len(hits) == units+1, (line["id"], len(hits), units)
+                  for i in range(1,len(hits)):
+                      b = hits[i-1]
+                      e = min(b+240, hits[i])
+                      if i+1 == len(hits) and e == hits[i]:
+                          tail = len(alpha)*20
+                          e = (tail+hits[i])//2 if tail-hits[i] > 100 else tail
+                      assert 0 <= max(0,b) < e <= len(mono)//16+120
+                  print(f"Fictional Mandarin alignment PASS ({line['id']}): {units} spans, {len(mono)//16} ms input, {len(alpha)} alpha frames", flush=True)
+                  lengths.add(len(alpha))
+                  checked += 1
+              start = end
+          assert checked == 2 and len(lengths) == 2
+          PY
+          echo 'Verified only; temporary weights and ONNX graph deleted on exit. No assets or Releases created.'
