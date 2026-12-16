@@ -19,20 +19,23 @@ export function nativeArch() {
   return arch;
 }
 
+export async function writePayload(id, name, build, output) {
+  assert.ok(Object.hasOwn(groups, id) && groups[id].includes(name));
+  const file = join(build, name);
+  const info = lstatSync(file);
+  assert.ok(info.isFile() && info.size > 0, "invalid component input: " + name);
+  const hash = createHash("sha256");
+  const stream = createReadStream(file);
+  stream.on("data", chunk => hash.update(chunk));
+  const packed = join(output, id + "-" + name + ".gz");
+  await pipeline(stream, createGzip({ level: 1 }), createWriteStream(packed));
+  return { name, size: info.size, packed: statSync(packed).size, sha256: hash.digest("hex") };
+}
+
 export async function writeManifest(id, version, arch, build, output) {
   assert.ok(Object.hasOwn(groups, id) && ["x86_64", "aarch64"].includes(arch));
   const files = [];
-  for (const name of groups[id]) {
-    const file = join(build, name);
-    const info = lstatSync(file);
-    assert.ok(info.isFile() && info.size > 0, "invalid component input: " + name);
-    const hash = createHash("sha256");
-    const stream = createReadStream(file);
-    stream.on("data", chunk => hash.update(chunk));
-    const packed = join(output, id + "-" + name + ".gz");
-    await pipeline(stream, createGzip({ level: 1 }), createWriteStream(packed));
-    files.push({ name, size: info.size, packed: statSync(packed).size, sha256: hash.digest("hex") });
-  }
+  for (const name of groups[id]) files.push(await writePayload(id, name, build, output));
   const manifest = join(output, id + ".json");
   writeFileSync(manifest, JSON.stringify({ id, version, arch, files }));
   return manifest;

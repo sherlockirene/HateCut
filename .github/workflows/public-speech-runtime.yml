@@ -1,0 +1,43 @@
+name: Public speech runtime acceptance (no release)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-speech-runtime-proof
+  cancel-in-progress: false
+jobs:
+  native-verification:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            host: aarch64-apple-darwin
+          - runner: macos-15-intel
+            host: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Cold anonymous download, native VAD, signed loopback installation
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          test "$(rustc --print host-tuple)" = "$HOST"
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/runtime-proof.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          export TMPDIR="$scratch"
+          node scripts/native-speech/public-runtime.mjs "$scratch/candidate"
+          node scripts/native-speech/test/qualify-runtime-install.mjs "$scratch/candidate" "$scratch/target"
+          echo 'Native runtime + VAD only; no ASR/align/punctuation weights, uploaded artifacts, app package or release.'

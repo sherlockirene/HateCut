@@ -60,12 +60,40 @@
           "name": "speech-align.onnx.gz",
           "sha256": "2908a82f2662f7b4c947a382dbf526ccb33f1d7976b7452111bdc83d7602c4e6"
         }
+      },
+      "publicConversionCheck": {
+        "run": "https://github.com/sherlockirene/HateCut/actions/runs/49717890382",
+        "size": 158726621,
+        "sha256": "7d196f7d3be148b6a0add92754467d1e647d0fccd4c59e5e53e89beef97b2d00",
+        "note": "Temporary CPU verification only, not a downloadable or signed asset."
       }
     },
     "punctuate": {
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/punctuation-models/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2",
       "sha256": "c0d5aa5f8eeb686032345e180bedf39319dc2e0556781c6264bcadba8328a6e1",
       "reason": "Exact upstream revision used for the converted artifact unverified"
+    }
+  },
+  "runtimeNotices": {
+    "sherpa-LICENSE": {
+      "path": "LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "onnxruntime-LICENSE": {
+      "path": "LICENSE",
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    "onnxruntime-ThirdPartyNotices.txt": {
+      "path": "ThirdPartyNotices.txt",
+      "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+    },
+    "faster-whisper-LICENSE": {
+      "url": "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/LICENSE",
+      "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5"
+    },
+    "silero-vad-LICENSE": {
+      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.0/LICENSE",
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
     }
   }
 }
