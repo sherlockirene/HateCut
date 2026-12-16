@@ -65,13 +65,27 @@ client() {
   /usr/bin/env -i HOME="$client_home" TMPDIR="$scratch/home" PATH=/usr/bin:/bin \
     /usr/bin/sandbox-exec -p "$profile" "$cli" "$@"
 }
+diagnose_update_endpoint() {
+  local http=0 headers="$scratch/update-endpoint.headers"
+  # Diagnose the same anonymous endpoint. This response is never passed to
+  # the updater, no auth, and neither body nor other headers are logged.
+  /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/curl -q -sS --proto '=https' \
+    --connect-timeout 5 --max-time 15 --max-filesize 8388608 -D "$headers" -o /dev/null \
+    -w 'Anonymous GitHub releases endpoint: HTTP %{http_code}\n' \
+    https://api.github.com/repos/sherlockirene/HateCut/releases || http=$?
+  printf 'Anonymous endpoint diagnostic: curl exit %s (not app acceptance).\n' "$http"
+  if test -f "$headers"; then
+    LC_ALL=C awk 'tolower($1) ~ /^(x-ratelimit-remaining:|x-ratelimit-reset:|retry-after:)$/ && $2 ~ /^[0-9]+\r?$/ { print $1, $2 }' "$headers"
+  fi
+}
 checked=0
 for attempt in 1 2 3; do
   if client update check > "$scratch/result.json"; then checked=1; break; fi
   code="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("error",{}).get("code","unavailable"))' "$scratch/result.json")"
   printf 'Anonymous installed updater attempt %s: %s\n' "$attempt" "$code"
   test "$code" = UPDATE_NETWORK || exit 9
-  sleep "$((attempt*5))"
+  if test "$attempt" = 1; then diagnose_update_endpoint; fi
+  if test "$attempt" != 3; then sleep "$((attempt*8))"; fi
 done
 test "$checked" = 1
 python3 - "$scratch/result.json" "$A" "$B" "$phase" "$arch" <<'PY'

@@ -8,6 +8,12 @@ on:
         options:
           - before
           - after
+      runners:
+        description: Use both normal runners, or retry just Apple Silicon on macOS 15
+        type: choice
+        required: true
+        default: both
+        options: [both, arm64-macos-15]
       a_tag:
         description: Exact published A tag (vX.Y.Z-reference)
         type: string
@@ -38,9 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-26, arch: arm64}
-          - {runner: macos-15-intel, arch: x64}
+        include: ${{ fromJSON(inputs.runners == 'arm64-macos-15' && '[{"runner":"macos-15","arch":"arm64"}]' || '[{"runner":"macos-26","arch":"arm64"},{"runner":"macos-15-intel","arch":"x64"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:

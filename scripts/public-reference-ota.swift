@@ -85,13 +85,29 @@ func install(from path: URL, a: String, b: String) -> Bool {
     guard wait(45, until: { process() != nil }), let before = process(),
           version() == a else { return false }
     let initialPID = before.processIdentifier
+    _ = before.activate(options: [])
     var asked = false
-    guard wait(45, until: {
+    var retries = 0
+    var retryAfter = Date()
+    guard wait(95, until: {
         if press(before, names: ["下载更新"]) { return true }
-        if !asked { asked = press(before, names: ["检查更新", "软件更新"]) }
+        if !asked, press(before, names: ["检查更新", "软件更新"]) {
+            asked = true
+            print("Normal UI: pressed check for update.")
+        }
+        if asked && retries < 2 && Date() >= retryAfter && press(before, names: ["重试"]) {
+            retries += 1
+            retryAfter = Date().addingTimeInterval(Double(5 * retries))
+            print("Normal UI: showed its retry button; retried attempt \(retries).")
+        }
         return false
     }) else {
-        fputs("The normal update button did not offer the signed B package.\n", stderr)
+        let states = ["未配置更新渠道", "正在检查更新", "已是最新版本", "发现新版本", "更新未完成"]
+        let root = AXUIElementCreateApplication(before.processIdentifier)
+        let windows = value(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        let visible = states.filter { state in windows.contains { containsText($0, named: state) } }
+        let hasHome = windows.contains { button($0, matching: ["模型与组件"]) != nil }
+        fputs("Normal UI did not offer B: attached=\(!before.isTerminated), windows=\(windows.count), home=\(hasHome), pressed=\(asked), knownState=\(visible).\n", stderr)
         return false
     }
     guard wait(180, until: { press(before, names: ["安装并重新启动"]) }) else {
