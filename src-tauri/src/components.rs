@@ -310,12 +310,11 @@ impl Transfer<'_> {
                     "此版本仅提供内置基础音频工具。",
                 ));
             }
-            let tag = if name == "speech-align.onnx.gz" {
-                "v0.1.8-beta.1"
-            } else {
-                github::BASE.rsplit('/').next().unwrap()
-            };
-            github::resolve(github::COMPONENT_REPO, tag, name)?
+            github::resolve(
+                github::COMPONENT_REPO,
+                github::component_asset_tag(name),
+                name,
+            )?
         } else {
             (format!("{base}/{name}"), None)
         };
@@ -425,7 +424,8 @@ impl Transfer<'_> {
         let key = path.join("public.pem");
         self.fetch(&format!("{group}.json"), &manifest, 65536, false)?;
         self.fetch(&format!("{group}.json.sig"), &sig, 4096, false)?;
-        let trusted: &[u8] = include_bytes!("components-public.pem");
+        let material = models::trust()?;
+        let trusted = material.as_ref();
         // No application/CLI build accepts a test key. Only an isolated unit test
         // process can supply the in-memory signer's public half.
         #[cfg(all(test, target_os = "macos"))]
@@ -920,7 +920,7 @@ pub(crate) fn usage_guard() -> Result<Option<File>> {
 
 // Trust the shipped public key, not a key supplied by the installed directory.
 pub(crate) fn verify_installed(id: &str, path: &Path) -> Result<()> {
-    verified_package(id, path, include_bytes!("components-public.pem")).map(drop)
+    verified_package(id, path, models::trust()?.as_ref()).map(drop)
 }
 
 fn verified_package(id: &str, path: &Path, trusted: &[u8]) -> Result<Package> {

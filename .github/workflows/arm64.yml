@@ -15,7 +15,7 @@ env:
   HATECUT_OSS_BUCKET: ${{ vars.HATECUT_OSS_BUCKET }}
 jobs:
   package:
-    if: github.event.repository.fork == false
+    if: github.event.repository.private && github.event.repository.fork == false
     runs-on: macos-15
     timeout-minutes: 75
     env:

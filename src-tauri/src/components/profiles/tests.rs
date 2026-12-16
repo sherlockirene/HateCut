@@ -279,7 +279,7 @@ fn only_distinct_complete_compatible_signed_profiles_are_selectable() {
     );
     assert!(!f.dir.join(CHOICE).exists());
     assert!(
-        registry_at(&f.dir, None, TRUSTED, None).unwrap()["profiles"]
+        registry_at(&f.dir, None, models::trust().unwrap().as_ref(), None).unwrap()["profiles"]
             .as_array()
             .unwrap()
             .is_empty()

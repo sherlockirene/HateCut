@@ -31,6 +31,9 @@ fn main() {
     let mut components = String::new();
     let mut oss = String::new();
     let mut key = String::new();
+    let mut component_tag = String::new();
+    let mut align_tag = String::new();
+    let mut component_key = String::new();
     if setting("HATECUT_RELEASE_BUILD") == "1" {
         let channel = setting("HATECUT_RELEASE_CHANNEL");
         let internal = channel == "internal";
@@ -73,6 +76,37 @@ fn main() {
                 );
             }
         } else {
+            if setting("HATECUT_PUBLIC_CATALOG") == "1" {
+                assert_eq!(
+                    components, updates,
+                    "public catalog must be in the release repository"
+                );
+                let (var, suffix) = if setting("CARGO_CFG_TARGET_ARCH") == "aarch64" {
+                    ("HATECUT_COMPONENT_TAG_ARM64", "arm64")
+                } else {
+                    assert_eq!(setting("CARGO_CFG_TARGET_ARCH"), "x86_64");
+                    ("HATECUT_COMPONENT_TAG_X64", "x64")
+                };
+                component_tag = setting(var);
+                align_tag = setting("HATECUT_COMPONENT_ALIGN_TAG");
+                let catalog_tag = |val: &str, suffix: &str| {
+                    val.starts_with('v')
+                        && val.ends_with(&format!("-components-{suffix}"))
+                        && val.len() < 80
+                        && val
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+                };
+                assert!(catalog_tag(&component_tag, suffix));
+                assert!(align_tag.is_empty() || catalog_tag(&align_tag, "common"));
+                component_key = setting("HATECUT_COMPONENT_PUBLIC_KEY_B64");
+                assert!(
+                    (128..=4096).contains(&component_key.len())
+                        && component_key
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+                );
+            }
             key = setting("HATECUT_UPDATER_PUBLIC_KEY");
             assert!(
                 (64..=2048).contains(&key.len())
@@ -87,5 +121,8 @@ fn main() {
     println!("cargo:rustc-env=HATECUT_CLIENT_REPO={updates}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENTS={components}");
     println!("cargo:rustc-env=HATECUT_CLIENT_OSS={oss}");
+    println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_TAG={component_tag}");
+    println!("cargo:rustc-env=HATECUT_CLIENT_ALIGN_TAG={align_tag}");
+    println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_KEY={component_key}");
     tauri_build::build()
 }

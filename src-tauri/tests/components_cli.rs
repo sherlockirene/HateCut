@@ -102,7 +102,10 @@ fn catalog_uses_only_an_explicit_component_source() {
             assert_eq!(after["result"]["models"], local["result"]["models"]);
         }
     } else {
-        let tag = if cfg!(target_arch = "aarch64") {
+        let public_tag = env!("HATECUT_CLIENT_COMPONENT_TAG");
+        let tag = if !public_tag.is_empty() {
+            public_tag
+        } else if cfg!(target_arch = "aarch64") {
             "v0.1.8-beta.1"
         } else {
             "v0.1.9-beta.1"

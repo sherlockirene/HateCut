@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 static TEST_KEY: OnceLock<Vec<u8>> = OnceLock::new();
 
-pub(super) fn fixture_or(production: &'static [u8]) -> &'static [u8] {
+pub(super) fn fixture_or(production: &[u8]) -> &[u8] {
     TEST_KEY.get().map_or(production, Vec::as_slice)
 }
 

@@ -46,8 +46,8 @@ def signer(folder, *args, local=False, env=None):
 
 
 def sign(archive, version, **kwargs):
-    require(archive.name == ARCHIVE and not archive.is_symlink())
-    signer(archive.parent, 'sign', '--app-version', version, ARCHIVE, **kwargs)
+    require(archive.name in (ARCHIVE, 'x64.app.tar.gz') and not archive.is_symlink())
+    signer(archive.parent, 'sign', '--app-version', version, archive.name, **kwargs)
     signature = archive.with_suffix('.gz.sig').read_text().strip()
     require(len(signature) < 4096 and re.fullmatch('[A-Za-z0-9+/]+={0,2}', signature))
     return signature
@@ -65,29 +65,67 @@ def test_sign(archive, version, local=False):
         return sign(archive, version, local=local, env=env), Path(str(key)+'.pub').read_text().strip()
 
 
-def fetch_unsigned(folder):
+def fetch_unsigned(folder, arch='arm64', public=False):
     """Only one exact file from this run. Never extract an archive path."""
     artifact = os.environ['ARTIFACT_ID']
     require(artifact.isdigit())
     repo = os.environ['GITHUB_REPOSITORY']
     path = f'repos/{repo}/actions/artifacts/{artifact}'
     meta = json.loads(subprocess.check_output(['gh', 'api', path]))
-    require(meta['name'] == 'unsigned-' + os.environ['GITHUB_RUN_ATTEMPT']
+    archive = f'{arch}.app.tar.gz'
+    prefix = f'unsigned-{arch}-' if public else 'unsigned-'
+    require(meta['name'] == prefix + os.environ['GITHUB_RUN_ATTEMPT']
             and str(meta['workflow_run']['id']) == os.environ['GITHUB_RUN_ID']
             and meta['workflow_run']['head_sha'] == os.environ['GITHUB_SHA']
             and not meta['expired'] and 0 < meta['size_in_bytes'] <= 2**28)
     data = subprocess.check_output(['gh', 'api', path+'/zip'])
     require('sha256:'+sha256(data).hexdigest() == meta['digest'])
     with ZipFile(io.BytesIO(data)) as z:
-        require(z.namelist() == [ARCHIVE] and 0 < z.getinfo(ARCHIVE).file_size <= 2**28)
-        body = z.read(ARCHIVE)
+        require(z.namelist() == [archive] and 0 < z.getinfo(archive).file_size <= 2**28)
+        body = z.read(archive)
     require(sha256(body).hexdigest() == os.environ['ARCHIVE_SHA'])
-    (folder/ARCHIVE).write_bytes(body)
+    (folder/archive).write_bytes(body)
     install_cli(folder)
+
+
+def public(action):
+    env = os.environ
+    repo = env.get('GITHUB_REPOSITORY', '')
+    arch = env.get('RELEASE_ARCH')
+    version = env.get('VERSION', '')
+    tag = 'refs/tags/v'+version
+    require(arch in ('arm64', 'x64') and re.fullmatch(r'\d+\.\d+\.\d+', version)
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', repo)
+            and env.get('GITHUB_REPOSITORY_ID', '').isdigit()
+            and env.get('GITHUB_ACTOR') == repo.split('/')[0]
+            and env.get('GITHUB_ACTIONS') == 'true' and env.get('GITHUB_SERVER_URL') == 'https://github.com'
+            and env.get('GITHUB_EVENT_NAME') == 'push' and env.get('GITHUB_REF') == tag
+            and env.get('GITHUB_WORKFLOW_REF') == repo+'/.github/workflows/macos-public.yml@'+tag
+            and env.get('HATECUT_REPO_PRIVATE') == 'false' and env.get('HATECUT_REPO_FORK') == 'false'
+            and env.get('HATECUT_RELEASE_CHANNEL') == 'public'
+            and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true'
+            and re.fullmatch(r'[a-f0-9]{64}', env.get('ARCHIVE_SHA', '')))
+    folder = Path(env['RUNNER_TEMP'])/f'isolated-signer-{arch}'
+    if action == 'fetch':
+        require(env.get('GH_TOKEN') and 'TAURI_SIGNING_PRIVATE_KEY' not in env)
+        folder.mkdir()
+        fetch_unsigned(folder, arch, public=True)
+    else:
+        require(action == 'sign' and 'GH_TOKEN' not in env and 'GITHUB_TOKEN' not in env
+                and env.get('TAURI_SIGNING_PRIVATE_KEY'))
+        archive = folder/f'{arch}.app.tar.gz'
+        require(sha256(archive.read_bytes()).hexdigest() == env['ARCHIVE_SHA'])
+        signature = sign(archive, version)
+        dest = Path(env['RUNNER_TEMP'])/'signed'
+        dest.mkdir(exist_ok=True)
+        (dest/f'{arch}.app.tar.gz.sig').write_text(signature)
+        print(f'Signed verified {arch} bytes without executing app content.')
 
 
 def main(action):
     os.umask(0o077)
+    if action in ('public-fetch', 'public-sign'):
+        return public(action.split('-')[1])
     mode = os.environ.get('HATECUT_RELEASE_CHANNEL')
     require(mode in ('internal', 'public')
             and os.environ.get('HATECUT_REPO_PRIVATE') == ('true' if mode == 'internal' else 'false')

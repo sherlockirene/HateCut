@@ -8,7 +8,6 @@ use std::{
     time::Instant,
 };
 
-const TRUSTED: &[u8] = include_bytes!("../components-public.pem");
 fn hex(bytes: impl AsRef<[u8]>) -> String {
     bytes
         .as_ref()
@@ -439,7 +438,8 @@ pub(crate) fn benchmark() -> Result<Route> {
         )
     };
     let dir = root().map_err(|_| missing())?;
-    let route = resolve(&dir, TRUSTED).ok_or_else(missing)?;
+    let trusted = models::trust().map_err(|_| missing())?;
+    let route = resolve(&dir, trusted.as_ref()).ok_or_else(missing)?;
     let layout = Layout([
         Some(route.runtime.clone()),
         route.sensevoice.clone(),
@@ -448,7 +448,7 @@ pub(crate) fn benchmark() -> Result<Route> {
         route.punctuate.clone(),
     ]);
     let descriptor =
-        verified(&layout, layout == Layout::managed(&dir), TRUSTED).ok_or_else(missing)?;
+        verified(&layout, layout == Layout::managed(&dir), trusted.as_ref()).ok_or_else(missing)?;
     if descriptor.name != Provider::OnnxCpu.name()
         || layout.route().ok_or_else(missing)?.identity != route.identity
     {
@@ -459,7 +459,11 @@ pub(crate) fn benchmark() -> Result<Route> {
 
 pub(crate) fn effective() -> Result<Option<Profiles>> {
     let Ok(dir) = root() else { return Ok(None) };
-    engine(&dir, TRUSTED, Profiles::default_path().as_deref())
+    engine(
+        &dir,
+        models::trust()?.as_ref(),
+        Profiles::default_path().as_deref(),
+    )
 }
 
 fn unavailable() -> Error {
@@ -492,7 +496,11 @@ pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Res
             ))
         };
     }
-    registry(dir, (op == "select").then_some(id), TRUSTED)
+    registry(
+        dir,
+        (op == "select").then_some(id),
+        models::trust()?.as_ref(),
+    )
 }
 
 fn registry(dir: &Path, change: Option<&str>, trusted: &[u8]) -> Result<Value> {

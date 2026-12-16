@@ -32,8 +32,17 @@ pub const DOWNLOAD: &str = concat!(
     env!("HATECUT_CLIENT_COMPONENTS"),
     "/releases/download"
 );
+pub(crate) const CATALOG_TAG: &str = env!("HATECUT_CLIENT_COMPONENT_TAG");
+pub(crate) const ALIGN_TAG: &str = env!("HATECUT_CLIENT_ALIGN_TAG");
 pub const BASE: &str = if COMPONENT_REPO.is_empty() {
     ""
+} else if !CATALOG_TAG.is_empty() {
+    concat!(
+        "https://github.com/",
+        env!("HATECUT_CLIENT_COMPONENTS"),
+        "/releases/download/",
+        env!("HATECUT_CLIENT_COMPONENT_TAG")
+    )
 } else if cfg!(target_arch = "aarch64") {
     concat!(
         "https://github.com/",
@@ -47,6 +56,18 @@ pub const BASE: &str = if COMPONENT_REPO.is_empty() {
         "/releases/download/v0.1.9-beta.1"
     )
 };
+
+pub(crate) fn component_asset_tag(name: &str) -> &str {
+    if name == "speech-align.onnx.gz" {
+        if !ALIGN_TAG.is_empty() {
+            return ALIGN_TAG;
+        }
+        if CATALOG_TAG.is_empty() {
+            return "v0.1.8-beta.1";
+        }
+    }
+    BASE.rsplit('/').next().unwrap_or("")
+}
 
 pub fn component_source(value: &str) -> bool {
     !BASE.is_empty() && value == BASE

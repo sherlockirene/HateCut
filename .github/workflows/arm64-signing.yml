@@ -34,7 +34,7 @@ env:
 jobs:
   check:
     if: >-
-      github.event.repository.fork == false &&
+      github.event.repository.private && github.event.repository.fork == false &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: macos-15
     timeout-minutes: 15

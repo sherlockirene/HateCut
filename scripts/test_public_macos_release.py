@@ -1,0 +1,159 @@
+"""Local gates only: no real publication, credentials, runner or model downloads."""
+import base64
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import ci_arm_release as package
+import ci_public_macos as ci
+import release_catalog as catalog
+
+SHA = 'b' * 40
+REPO = 'example/cut'
+GROUP = 'speech'
+
+
+class PublicCatalog(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, GITHUB_REPOSITORY=REPO, HATECUT_COMPONENT_REPOSITORY=REPO,
+            HATECUT_PUBLIC_CATALOG='1', HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED='true',
+            HATECUT_COMPONENT_TAG_ARM64='v2.0.0-components-arm64',
+            HATECUT_COMPONENT_TAG_X64='v2.0.0-components-x64',
+            HATECUT_COMPONENT_ALIGN_TAG='v2.0.0-components-common')
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def test_missing_license_approval_tag_or_separate_key_is_closed(self):
+        fixture = b'-----BEGIN PUBLIC KEY-----\n' + b'x'*100 + b'\n-----END PUBLIC KEY-----\n'
+        with patch.dict(os.environ, HATECUT_COMPONENT_PUBLIC_KEY_B64=base64.b64encode(fixture).decode()):
+            self.assertEqual(catalog.config()[0]['x64'], 'v2.0.0-components-x64')
+            for bad in [dict(HATECUT_COMPONENT_TAG_ARM64='v2.0.0'),
+                        dict(HATECUT_COMPONENT_ALIGN_TAG='wrong'),
+                        dict(HATECUT_COMPONENT_REPOSITORY='another/repository'),
+                        dict(HATECUT_COMPONENT_PUBLIC_KEY_B64=''),
+                        dict(HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED='')]:
+                with patch.dict(os.environ, bad), self.assertRaises(ValueError):
+                    catalog.config()
+
+    def test_model_tag_must_be_public_non_app_release(self):
+        tag = 'v2.0.0-components-x64'
+        mock = dict(tag_name=tag, prerelease=True, draft=False, assets=[dict(
+            name="speech.json", size=22, digest="sha256:"+"a"*64, state="uploaded")])
+        for change in [{'prerelease':False}, {'draft':True}, {'tag_name':'v2.0.0'}, {'assets':mock['assets']*2}]:
+            with patch.object(catalog, 'get', return_value=json.dumps(dict(mock, **change)).encode()):
+                with self.assertRaises(ValueError):
+                    catalog.assets(REPO, tag)
+        with patch.object(catalog, 'get', side_effect=subprocess.CalledProcessError(22, 'curl')):
+            with self.assertRaises(subprocess.CalledProcessError):
+                catalog.assets(REPO, tag)
+
+    def test_dual_arch_signed_manifest_and_missing_common_alignment(self):
+        rows = [dict(name=n, size=1245151 if n=='vad.onnx' else 7, packed=3,
+                     sha256=catalog.UPSTREAM.get(n, 'a'*64)) for n in catalog.GROUPS[GROUP]]
+        body = json.dumps(dict(arch='x86_64', id=GROUP, version='2.0.0', files=rows)).encode()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pem, pub, doc, file = [root/name for name in ('fixture.key','fixture.pem','test.json','test.sig')]
+            subprocess.run(['/usr/bin/openssl', 'genrsa', '-out', pem, '2048'], check=True, stderr=subprocess.DEVNULL)
+            subprocess.run(['/usr/bin/openssl', 'rsa', '-in', pem, '-pubout','-out', pub], check=True, stderr=subprocess.DEVNULL)
+            doc.write_bytes(body)
+            subprocess.run(['/usr/bin/openssl', 'dgst', '-sha256', '-sign', pem, '-out', file, doc], check=True)
+            sig = file.read_bytes()
+
+            def meta(d, s):
+                return {f'{GROUP}.json'+ext: {'size':len(data), 'digest':'sha256:'+package.sha(data)}
+                        for ext,data in (('',d), ('.sig',s))}
+
+            with patch.object(catalog, 'get', side_effect=[body,sig]):
+                self.assertEqual(catalog.signed(REPO, 'tag', 'x64', GROUP, meta(body,sig), pub.read_bytes()), rows)
+            with patch.object(catalog, 'get', side_effect=[body,sig]):
+                with self.assertRaises(ValueError):
+                    catalog.signed(REPO, 'tag','arm64', GROUP, meta(body,sig), pub.read_bytes())
+            modified = body.replace(b'"size": 7', b'"size": 8', 1)
+            with patch.object(catalog, 'get', side_effect=[modified,sig]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    catalog.signed(REPO, 'tag','x64', GROUP, meta(modified,sig), pub.read_bytes())
+        runtime = {'speech-'+name+'.gz':{'size':3} for name in catalog.GROUPS[GROUP][:3]}
+        with self.assertRaisesRegex(ValueError, 'align.onnx'):
+            catalog.payloads(GROUP, rows, runtime, {})
+        catalog.payloads(GROUP, rows, runtime, {'speech-align.onnx.gz':{'size':3}})
+
+
+class PublicRelease(unittest.TestCase):
+    def test_only_complete_catalog_can_enter_publisher(self):
+        with patch.object(ci,'context',return_value='0.1.17'), patch.object(ci,'exact_commit',return_value=SHA), \
+                patch.object(ci,'releases',return_value=[]), patch.object(ci,'check_catalogs',side_effect=ValueError('missing catalog')), \
+                patch.object(ci,'upload_complete_draft') as publish:
+            with self.assertRaisesRegex(ValueError, 'missing catalog'):
+                ci.run('publish')
+            publish.assert_not_called()
+
+    def test_incomplete_architecture_set_cannot_create_a_draft(self):
+        with patch.object(package, 'gh') as gh, TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, 'complete two-architecture asset set'):
+                ci.upload_complete_draft('0.1.17', SHA, Path(tmp), {
+                    'podcast-desktop-0.1.17-arm64.dmg': b'unsigned test',
+                })
+            gh.assert_not_called()
+
+    def test_reject_foreign_or_modified_actions_container(self):
+        with io.BytesIO() as out:
+            with ZipFile(out,'w') as z:
+                z.writestr('x64.app.tar.gz',b'fixture')
+            blob = out.getvalue()
+        meta=dict(name='unsigned-x64-1', expired=False, size_in_bytes=len(blob), id=171,
+                  workflow_run=dict(id=202,head_sha=SHA),digest='sha256:'+package.sha(blob))
+        with patch.dict(os.environ,GITHUB_RUN_ATTEMPT='1',GITHUB_RUN_ID='202',GITHUB_SHA=SHA):
+            for bad in [dict(workflow_run=dict(id=999,head_sha=SHA)), dict(digest='sha256:'+'0'*64),
+                        dict(name='unsigned-arm64-1'),dict(expired=True)]:
+                with patch.object(package,'gh',side_effect=[dict(artifacts=[dict(meta, **bad)]),blob]):
+                    with self.assertRaises(ValueError):
+                        ci.artifact('unsigned','x64',('x64.app.tar.gz',))
+            with patch.object(package,'gh',side_effect=[dict(artifacts=[meta]),blob]):
+                self.assertEqual(ci.artifact('unsigned','x64',('x64.app.tar.gz',)),{'x64.app.tar.gz':b'fixture'})
+
+    def test_same_signer_preserves_system_version_and_arch_contract(self):
+        from ci_sign import test_sign
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for arch in ci.ARCHES:
+                path = root/f'{arch}.app.tar.gz'
+                path.write_bytes(b'synthetic fixture update '+arch.encode())
+                version = '0.1.17'
+                sig, key = test_sign(path, version, local=True)
+                with patch.object(package.channel, 'verification_key',return_value=key):
+                    package.verify_signature(path, version, sig, arch=arch)
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        package.verify_signature(path, version, sig, arch=('x64' if arch=='arm64' else 'arm64'))
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        package.verify_signature(path, '0.1.18', sig, arch=arch)
+                    data = package.signed_zip(path,sig,arch)
+                    member=f'update-{arch}/{arch}.app.tar.gz'
+                    self.assertEqual(package.zip_members(data,{member,member+'.sig'})[member],path.read_bytes())
+                    path.write_bytes(b'corrupted')
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        package.verify_signature(path, version, sig, arch=arch)
+
+    def test_only_protected_signer_and_promotion_have_extra_permissions(self):
+        workflow = Path('.github/workflows/macos-public.yml').read_text()
+        before, tail = workflow.split('\n  sign:\n')
+        signer, publisher = tail.split('\n  publish:\n')
+        self.assertIn("tags:", before)
+        self.assertIn("macos-15-intel", before)
+        self.assertIn("HATECUT_PUBLIC_RELEASE_ENABLED == 'true'", before)
+        self.assertIn("public-release-signing", signer)
+        self.assertIn("sparse-checkout: scripts/ci_sign.py", signer)
+        self.assertNotIn("secrets.", before+publisher)
+        self.assertNotIn("contents: write", before+signer)
+        self.assertIn("contents: write", publisher)
+        self.assertNotIn("--clobber", workflow)
+
+
+if __name__ == '__main__':
+    unittest.main()

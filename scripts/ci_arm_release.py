@@ -33,8 +33,8 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_name(v):
-    return f'{PRODUCT}-{v}-arm64.dmg'
+def source_name(v, arch='arm64'):
+    return f'{PRODUCT}-{v}-{arch}.dmg'
 
 
 def validate_run(repo, run, tag_sha, main_sha, ref, event_sha, approval, live):
@@ -64,10 +64,10 @@ def fresh(tag, releases):
             require(semver(tag) > semver(other), 'duplicate, draft or downgrade')
 
 
-def verify_manifest(m, v, source, dmg):
-    fields = dict(arch='arm64', version=v, sourceSha=source, identifier=ID, signing='ad-hoc',
+def verify_manifest(m, v, source, dmg, arch='arm64'):
+    fields = dict(arch=arch, version=v, sourceSha=source, identifier=ID, signing='ad-hoc',
                   distribution=channel.metadata(),
-                  ffmpeg='8.1.4', dmg=source_name(v), sha256=sha(dmg))
+                  ffmpeg='8.1.4', dmg=source_name(v, arch), sha256=sha(dmg))
     require(all(m.get(k) == val for k, val in fields.items()), 'DMG and build manifest')
 
 
@@ -131,17 +131,25 @@ def fetch(v, commit):
     return {f'podcast-desktop-{v}-arm64.dmg': dmg, BUILD: script, MEDIA: ffmpeg}
 
 
-def verify_embedded_channel(binary):
+def verify_embedded_channel(binary, arch='arm64'):
     repo = channel.repository()
     expected = [channel.verification_key(), f'https://api.github.com/repos/{repo}/releases',
                 f'https://github.com/{repo}/releases/download/']
     source = os.environ.get('HATECUT_COMPONENT_REPOSITORY')
     if source:
-        expected.append(f'https://github.com/{source}/releases/download/v0.1.8-beta.1')
+        if os.environ.get('HATECUT_PUBLIC_CATALOG') == '1':
+            tag = os.environ['HATECUT_COMPONENT_TAG_'+arch.upper()]
+            expected.append(f'https://github.com/{source}/releases/download/{tag}')
+            expected.append(os.environ['HATECUT_COMPONENT_PUBLIC_KEY_B64'])
+            alignment = os.getenv('HATECUT_COMPONENT_ALIGN_TAG', '')
+            if alignment:
+                expected.append(alignment)
+        else:
+            expected.append(f'https://github.com/{source}/releases/download/v0.1.8-beta.1')
     require(all(value.encode() in binary for value in expected), 'embedded key and release origins')
 
 
-def archive_app(dmg, v, target):
+def archive_app(dmg, v, target, arch='arm64'):
     """Never execute the mounted application or its binaries."""
     with TemporaryDirectory() as path:
         subprocess.run(['hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', path, dmg],
@@ -156,27 +164,28 @@ def archive_app(dmg, v, target):
                                                  app/'Contents/Info.plist']).decode().strip()
                 require(value == expected, 'application '+field)
             binaries = app/'Contents/MacOS'
+            host = {'arm64': b'arm64', 'x64': b'x86_64'}[arch]
             for exe in ['podcast-desktop', 'podcastctl', 'PodcastMedia/ffmpeg', 'PodcastMedia/ffprobe']:
-                arch = subprocess.check_output(['lipo', '-archs', binaries/exe]).strip()
-                require(arch == b'arm64', 'binary architecture')
+                actual = subprocess.check_output(['lipo', '-archs', binaries/exe]).strip()
+                require(actual == host, 'binary architecture')
             for exe in ('podcast-desktop', 'podcastctl'):
-                verify_embedded_channel((binaries/exe).read_bytes())
+                verify_embedded_channel((binaries/exe).read_bytes(), arch)
             archive(app, target)
             require(0 < target.stat().st_size < LIMIT, 'update archive size')
         finally:
             subprocess.run(['hdiutil', 'detach', path], check=True, stdout=subprocess.DEVNULL)
 
 
-def verify_signature(file, v, sig, trial_pub=None):
+def verify_signature(file, v, sig, trial_pub=None, arch='arm64'):
     env = {'PATH': os.environ['PATH']}
-    subprocess.run(['node', 'scripts/verify-ci-update.mjs', str(file), v], check=True, env=env,
+    subprocess.run(['node', 'scripts/verify-ci-update.mjs', str(file), v, arch], check=True, env=env,
                    input=json.dumps(dict(signature=sig, trial=trial_pub, publicKey=channel.verification_key())).encode())
 
 
-def signed_zip(file, sig):
+def signed_zip(file, sig, arch='arm64'):
     out = io.BytesIO()
-    members = {'update-arm64/'+ARCHIVE: file.read_bytes(),
-               'update-arm64/'+ARCHIVE+'.sig': sig.encode()}
+    name = f'update-{arch}/{arch}.app.tar.gz'
+    members = {name: file.read_bytes(), name+'.sig': sig.encode()}
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_STORED) as z:
         for name, data in members.items():
             z.writestr(zipfile.ZipInfo(name), data)

@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateFiles } from "./update-package.mjs";
 
-const [, , file, version] = process.argv;
+const [, , file, version, arch = "arm64"] = process.argv;
+assert.ok(["arm64", "x64"].includes(arch));
 const { signature, trial, publicKey } = JSON.parse(readFileSync(0, "utf8"));
 const archive = readFileSync(file);
-const target = { version, arch: "arm64" };
+const target = { version, arch };
 if (trial === null) {
   updateFiles(target, archive, signature, publicKey);
 } else {
@@ -24,9 +25,9 @@ if (trial === null) {
     const changed = Buffer.from(archive);
     changed[0] ^= 1;
     assert.throws(() => updateFiles(target, changed, signature));
-    assert.throws(() => updateFiles({ ...target, arch: "x64" }, archive, signature));
+    assert.throws(() => updateFiles({ ...target, arch: arch === "x64" ? "arm64" : "x64" }, archive, signature));
     assert.throws(() => updateFiles({ ...target, version: version + ".1" }, archive, signature));
-    console.log("Trial signature verified. Rejected by app key, tampered archive, x64 and wrong version.");
+    console.log("Trial signature verified. Rejected by app key, tampered archive, wrong architecture and wrong version.");
   } finally {
     process.chdir(cwd);
     rmSync(fixture, { recursive: true, force: true });

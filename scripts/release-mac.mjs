@@ -1,5 +1,6 @@
 import { signUpdate } from "./update-package.mjs";
 import { verifyMedia } from "./verify-media-mac.mjs";
+import { verifyPublicSpeech } from "./verify-public-speech.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -137,14 +138,26 @@ function release() {
   const arch = process.arch;
   const armTag = process.argv.includes("--arm64-dmg");
   const intelPreview = process.argv.includes("--intel-artifact");
-  const dmgOnly = armTag || intelPreview;
+  const publicTag = process.argv.includes("--public-dmg");
+  const dmgOnly = armTag || intelPreview || publicTag;
+  if (publicTag) {
+    assert.ok(!armTag && !intelPreview && process.env.HATECUT_RELEASE_CHANNEL === "public");
+    assert.equal(process.env.HATECUT_PUBLIC_CATALOG, "1");
+    assert.equal(process.env.GITHUB_REF, "refs/tags/v" + version);
+    assert.equal(process.env.GITHUB_WORKFLOW_REF,
+      process.env.GITHUB_REPOSITORY + "/.github/workflows/macos-public.yml@refs/tags/v" + version);
+    for (const secret of ["TAURI_SIGNING_PRIVATE_KEY", "HATECUT_PUBLIC_UPDATER_PRIVATE_KEY",
+      "APPLE_CERTIFICATE", "GH_TOKEN", "GITHUB_TOKEN"]) {
+      assert.ok(!Object.hasOwn(process.env, secret), "builder must not receive signing secrets");
+    }
+  }
   if (intelPreview) {
     assert.ok(!armTag && !process.argv.includes("--speech-performance"), "验证包不走发布或模型流程");
     verifyIntelArtifactContext(process.env, arch);
   }
   let distribution;
-  if (armTag) {
-    validateTag(process.env.GITHUB_REF, version, arch);
+  if (armTag || publicTag) {
+    if (armTag) validateTag(process.env.GITHUB_REF, version, arch);
     distribution = JSON.parse(read("python3", "-B", "scripts/release_channel.py"));
     process.env.HATECUT_RELEASE_BUILD = "1";
   }
@@ -242,6 +255,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       ["speech", "punctuate", "media"]);
     if (intelPreview) run(process.execPath, "scripts/intel-artifact-smoke.mjs", join(mount, bundle));
     else verifyMedia(cli, Boolean(matrix));
+    if (distribution?.channel === "public" && process.env.HATECUT_PUBLIC_CATALOG === "1") verifyPublicSpeech(cli);
     run("hdiutil", "detach", mount);
     mounted = false;
     const updates = updateAssets(dmgOnly, () => signUpdate(contents, bundle, work, version, arch));

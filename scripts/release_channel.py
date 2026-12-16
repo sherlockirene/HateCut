@@ -49,6 +49,10 @@ def verification_key():
 
 def metadata():
     sources = [os.environ.get(k, '') for k in ('HATECUT_COMPONENT_REPOSITORY', 'HATECUT_OSS_BUCKET')]
+    if os.environ.get('HATECUT_PUBLIC_CATALOG') == '1':
+        sources.extend(os.environ.get(k, '') for k in (
+            'HATECUT_COMPONENT_TAG_ARM64', 'HATECUT_COMPONENT_TAG_X64',
+            'HATECUT_COMPONENT_ALIGN_TAG', 'HATECUT_COMPONENT_PUBLIC_KEY_B64'))
     return {'repository': repository(), 'repositoryId': os.environ['GITHUB_REPOSITORY_ID'],
             'channel': 'internal' if internal() else 'public',
             'sourceConfigSha256': sha256(json.dumps(sources).encode()).hexdigest(),

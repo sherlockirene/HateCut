@@ -1,4 +1,18 @@
 use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use std::borrow::Cow;
+
+pub(super) fn trust() -> Result<Cow<'static, [u8]>> {
+    let configured = env!("HATECUT_CLIENT_COMPONENT_KEY");
+    if configured.is_empty() {
+        Ok(Cow::Borrowed(include_bytes!("../components-public.pem")))
+    } else {
+        STANDARD
+            .decode(configured)
+            .map(Cow::Owned)
+            .map_err(|_| invalid())
+    }
+}
 
 pub(super) const GROUP: [&str; 4] = ["runtime", "sensevoice", "align", "vad"];
 pub(super) const ROWS: [&str; 6] = [
@@ -79,7 +93,11 @@ pub(super) fn plans(package: &Package, source: &str) -> Value {
                 (format!("{VAD_BASE}/silero_vad_v6.onnx"), e.size)
             } else {
                 let base = if online && id == "align" {
-                    format!("{}/v0.1.8-beta.1", github::DOWNLOAD)
+                    format!(
+                        "{}/{}",
+                        github::DOWNLOAD,
+                        github::component_asset_tag("speech-align.onnx.gz")
+                    )
                 } else {
                     source.trim_end_matches('/').to_owned()
                 };
