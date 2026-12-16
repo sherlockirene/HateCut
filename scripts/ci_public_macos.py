@@ -17,21 +17,49 @@ LIMIT = 2**28
 require = package.require
 
 
+def app_tag(v):
+    return 'v' + v + ('-reference' if channel.reference() else '')
+
+
+def fresh(v, rows):
+    if not channel.reference():
+        return package.fresh(app_tag(v), rows)
+    target = tuple(map(int, v.split('.')))
+    for row in rows:
+        tag = row['tag_name']
+        if tag.endswith('-reference') and package.TAG.fullmatch(tag[:-10]):
+            require(target > tuple(map(int, tag[1:-10].split('.'))),
+                    'duplicate, draft or downgraded reference release')
+
+
+def identity():
+    return ('HateCut Reference', 'com.hatecut.reference') if channel.reference() else (
+        package.PRODUCT, package.ID)
+
+
+def release_dmg(v, arch):
+    product = 'HateCut-Reference' if channel.reference() else 'podcast-desktop'
+    return f'{product}-{v}-{arch}.dmg'
+
+
 def context():
     env = os.environ
     repo = channel.repository()
     metadata = channel.validate('push')
-    require(metadata['channel'] == 'public' and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true'
-            and env.get('HATECUT_PUBLIC_CATALOG') == '1', 'public release must be explicitly enabled')
+    approved = env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1' if channel.reference() else (
+        metadata['channel'] == 'public' and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true')
+    require(approved and env.get('HATECUT_PUBLIC_CATALOG') == '1',
+            'public release track must be explicitly enabled')
     tag = env.get('GITHUB_REF_NAME', '')
-    require(package.TAG.fullmatch(tag) and env.get('GITHUB_REF') == 'refs/tags/'+tag
+    base = tag[:-10] if channel.reference() else tag
+    require(package.TAG.fullmatch(base) and tag == app_tag(base[1:]) and env.get('GITHUB_REF') == 'refs/tags/'+tag
             and env.get('GITHUB_WORKFLOW_REF') == f'{repo}/{WORKFLOW}@refs/tags/{tag}'
             and re.fullmatch(r'[a-f0-9]{40}', env.get('GITHUB_SHA', ''))
             and re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ID', ''))
             and re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ATTEMPT', ''))
             and env.get('GITHUB_ACTOR') == repo.split('/')[0], 'owner tag source')
     release_catalog.config()
-    v = tag[1:]
+    v = base[1:]
     require(json.loads(Path('package.json').read_text())['version'] == v, 'tag version matches reviewed tree')
     return v
 
@@ -43,7 +71,7 @@ def exact_commit(v):
             and str(repo['id']) == env['GITHUB_REPOSITORY_ID'] and repo['default_branch'] == 'main',
             'exact public release repository')
     commit = env['GITHUB_SHA']
-    for ref in ('heads/main', 'tags/v'+v):
+    for ref in ('heads/main', 'tags/'+app_tag(v)):
         obj = package.gh('/git/ref/'+ref)['object']
         if ref.startswith('tags/') and obj['type'] == 'tag':
             obj = package.gh('/git/tags/'+obj['sha'])['object']
@@ -72,10 +100,12 @@ def artifact(kind, arch, names):
 
 
 def dmg(v, arch, commit):
-    name = package.source_name(v, arch)
+    product, identifier = identity()
+    name = package.source_name(v, arch, product)
     files = artifact('release-dmg', arch, (name, 'manifest.json', 'checksums.txt', package.BUILD, package.MEDIA))
     body = files[name]
-    package.verify_manifest(json.loads(files['manifest.json']), v, commit, body, arch)
+    package.verify_manifest(json.loads(files['manifest.json']), v, commit, body, arch,
+                            identifier=identifier, product=product)
     require(files['checksums.txt'].decode().strip() == package.sha(body)+'  '+name
             and package.sha(files[package.MEDIA]) == package.MEDIA_SHA
             and files[package.BUILD] == Path('scripts', package.BUILD).read_bytes(),
@@ -88,7 +118,7 @@ def restore(v, arch, commit, folder):
     mounted = folder/f'{arch}.dmg'
     mounted.write_bytes(app)
     archive = folder/f'{arch}.app.tar.gz'
-    package.archive_app(mounted, v, archive, arch)
+    package.archive_app(mounted, v, archive, arch, identifier=identity()[1])
     return archive, app, media, recipe
 
 
@@ -113,7 +143,7 @@ def assemble(v, commit, folder):
         require(package.sha(archive.read_bytes()) == package.sha(approved), 'identical archive after signing')
         sig = artifact('signature', arch, (name+'.sig',))[name+'.sig'].decode()
         package.verify_signature(archive, v, sig, arch=arch)
-        all_files[f'podcast-desktop-{v}-{arch}.dmg'] = app
+        all_files[release_dmg(v, arch)] = app
         all_files[f'podcast-update-{v}-{arch}.zip'] = package.signed_zip(archive, sig, arch)
         for file, data in ((package.MEDIA, media), (package.BUILD, recipe)):
             require(all_files.get(file, data) == data, 'cross-architecture corresponding source mismatch')
@@ -128,25 +158,26 @@ def check_catalogs():
 
 
 def upload_complete_draft(v, commit, folder, files):
-    tag = 'v'+v
+    tag = app_tag(v)
+    reference = channel.reference()
     expected = {package.MEDIA, package.BUILD, 'SHA256SUMS.txt'}
     for arch in ARCHES:
-        expected.update((f'podcast-desktop-{v}-{arch}.dmg', f'podcast-update-{v}-{arch}.zip'))
+        expected.update((release_dmg(v, arch), f'podcast-update-{v}-{arch}.zip'))
     require(set(files) == expected and all(files.values()), 'complete two-architecture asset set')
-    notes = json.loads(Path('scripts/release-notes.json').read_text()).get(v)
+    notes = json.loads(Path('scripts/release-notes.json').read_text()).get(tag[1:])
     require(isinstance(notes, list) and 1 <= len(notes) <= 7 and all(
         isinstance(line, str) and 0 < len(line) <= 220 and '\n' not in line for line in notes),
-        'release notes for exact stable version')
+        'release notes for exact release tag')
     require(exact_commit(v) == commit, 'unchanged source before draft')
-    package.fresh(tag, releases())
+    fresh(v, releases())
     rel = package.gh('/releases', 'POST', dict(tag_name=tag, target_commitish=commit,
-        name=f'{package.PRODUCT} {v}（Intel / Apple Silicon）',
-        body='\n'.join('- '+line for line in notes), draft=True, prerelease=False))
+        name=f'{identity()[0]} {v}（Intel / Apple Silicon）',
+        body='\n'.join('- '+line for line in notes), draft=True, prerelease=reference))
     url = f'/releases/{rel["id"]}'
 
     def draft():
         seen = package.gh(url)
-        require(seen['draft'] and not seen['prerelease'] and seen['tag_name'] == tag
+        require(seen['draft'] and seen['prerelease'] == reference and seen['tag_name'] == tag
                 and seen['target_commitish'] == commit, 'same incomplete draft')
         return seen['assets']
 
@@ -159,13 +190,14 @@ def upload_complete_draft(v, commit, folder, files):
         uploaded[name] = files[name]
         package.verify_assets(draft(), uploaded)
     require(exact_commit(v) == commit, 'unchanged source before publication')
-    package.fresh(tag, [r for r in releases() if r['id'] != rel['id']])
+    fresh(v, [r for r in releases() if r['id'] != rel['id']])
     check_catalogs()
     package.verify_assets(draft(), files)
-    package.gh(url, 'PATCH', dict(draft=False, prerelease=False, make_latest='true'))
-    latest = package.gh('/releases/latest')
+    package.gh(url, 'PATCH', dict(draft=False, prerelease=reference,
+                                  make_latest='false' if reference else 'true'))
+    latest = package.gh(url if reference else '/releases/latest')
     require(latest['id'] == rel['id'] and latest['tag_name'] == tag
-            and not latest['draft'] and not latest['prerelease'], 'complete stable release')
+            and not latest['draft'] and latest['prerelease'] == reference, 'complete release on expected track')
     package.verify_assets(latest['assets'], files)
     print(f'Published both architectures; validated {len(files)} assets for {tag}.')
 
@@ -179,11 +211,11 @@ def run(action, arch=None):
     v = context()
     if action == 'gate':
         exact_commit(v)
-        package.fresh('v'+v, releases())
+        fresh(v, releases())
         check_catalogs()
     elif action == 'publish':
         commit = exact_commit(v)
-        package.fresh('v'+v, releases())
+        fresh(v, releases())
         check_catalogs()
         with TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
             folder = Path(tmp)

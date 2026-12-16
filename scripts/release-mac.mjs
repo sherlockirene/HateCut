@@ -17,11 +17,11 @@ const json = path => JSON.parse(readFileSync(path, "utf8"));
 const name = json("src-tauri/tauri.conf.json").productName;
 const identifier = "com.podcasteditor.desktop";
 
-export function releaseName(version, rustVersion, arch) {
+export function releaseName(version, rustVersion, arch, label = name) {
   assert.match(version, /^\d+\.\d+\.\d+(-[\w.-]+)?$/);
   assert.equal(version, rustVersion, "请同步 package.json 和 Cargo.toml 版本");
   assert.ok(["arm64", "x64"].includes(arch));
-  return `${name}-${version}-${arch}.dmg`;
+  return `${label}-${version}-${arch}.dmg`;
 }
 
 export function publish(file, output, info, extras = []) {
@@ -69,12 +69,12 @@ function verifyMatrix(bin, digest) {
   }
 }
 
-function verify(app, version, arch, matrix) {
+function verify(app, version, arch, matrix, identity = { name, identifier }) {
   run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app);
   const plist = join(app, "Contents/Info.plist");
   const value = key => read("plutil", "-extract", key, "raw", "-o", "-", plist);
-  assert.equal(value("CFBundleIdentifier"), identifier);
-  assert.equal(value("CFBundleName"), name);
+  assert.equal(value("CFBundleIdentifier"), identity.identifier);
+  assert.equal(value("CFBundleName"), identity.name);
   assert.equal(value("CFBundleShortVersionString"), version);
   assert.equal(value("CFBundleDocumentTypes.0.CFBundleTypeExtensions.0"), "podedit");
   const bin = join(app, "Contents/MacOS");
@@ -139,13 +139,16 @@ function release() {
   const armTag = process.argv.includes("--arm64-dmg");
   const intelPreview = process.argv.includes("--intel-artifact");
   const publicTag = process.argv.includes("--public-dmg");
+  const reference = publicTag && process.env.HATECUT_RELEASE_CHANNEL === "reference";
+  const identity = reference ? { name: "HateCut Reference", identifier: "com.hatecut.reference" } : { name, identifier };
   const dmgOnly = armTag || intelPreview || publicTag;
   if (publicTag) {
-    assert.ok(!armTag && !intelPreview && process.env.HATECUT_RELEASE_CHANNEL === "public");
+    assert.ok(!armTag && !intelPreview && ["public","reference"].includes(process.env.HATECUT_RELEASE_CHANNEL));
     assert.equal(process.env.HATECUT_PUBLIC_CATALOG, "1");
-    assert.equal(process.env.GITHUB_REF, "refs/tags/v" + version);
+    const tag = "v" + version + (reference ? "-reference" : "");
+    assert.equal(process.env.GITHUB_REF, "refs/tags/" + tag);
     assert.equal(process.env.GITHUB_WORKFLOW_REF,
-      process.env.GITHUB_REPOSITORY + "/.github/workflows/macos-public.yml@refs/tags/v" + version);
+      process.env.GITHUB_REPOSITORY + "/.github/workflows/macos-public.yml@refs/tags/" + tag);
     for (const secret of ["TAURI_SIGNING_PRIVATE_KEY", "HATECUT_PUBLIC_UPDATER_PRIVATE_KEY",
       "APPLE_CERTIFICATE", "GH_TOKEN", "GITHUB_TOKEN"]) {
       assert.ok(!Object.hasOwn(process.env, secret), "builder must not receive signing secrets");
@@ -161,7 +164,7 @@ function release() {
     distribution = JSON.parse(read("python3", "-B", "scripts/release_channel.py"));
     process.env.HATECUT_RELEASE_BUILD = "1";
   }
-  const dmg = releaseName(version, metadata.packages[0].version, arch);
+  const dmg = releaseName(version, metadata.packages[0].version, arch, identity.name);
   const output = intelPreview ? resolve("release/intel-preview") : resolve("release", version, arch);
   assert.ok(!existsSync(output), "已有产物，请先移走或提升版本号 " + output);
   run("pnpm", "test");
@@ -179,7 +182,11 @@ function release() {
     process.env.PODCAST_ARM_MATRIX_SHA256 = digest;
     matrix = { binary, digest };
   } else if (!intelPreview) {
+    // The shared regression suite includes regular-app-only behaviors.
+    // The exact reference configuration is then exercised using the mounted shipped application.
+    if (reference) delete process.env.HATECUT_RELEASE_BUILD;
     run("cargo", "test", ...cargo);
+    if (reference) process.env.HATECUT_RELEASE_BUILD = "1";
   }
   process.env.CI = "true";
   process.env.LC_ALL = "en_US.UTF-8";
@@ -187,8 +194,9 @@ function release() {
   if (intelPreview) process.env.VITE_HATECUT_INTEL_ARTIFACT = "1";
   const features = performance ? ["--features", "speech-perf-preview"] :
     intelPreview ? ["--features", "intel-artifact-preview"] : [];
-  const config = distribution?.channel === "public"
-    ? ["--config", JSON.stringify({ plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
+  const config = publicTag || distribution?.channel === "public"
+    ? ["--config", JSON.stringify({ ...(reference ? {productName: identity.name, identifier: identity.identifier} : {}),
+      plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
   run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
   if (performance) {
     // Exercise the same non-dev gates after Vite produced the embedded frontend.
@@ -199,16 +207,16 @@ function release() {
     verifySpeechBuild(js, readFileSync(executable));
   }
 
-  packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview);
+  packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview, identity);
 }
 
-export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false) {
+export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false, identity = { name, identifier }) {
   const media = read("bash", "scripts/build-media-mac.sh");
   const work = realpathSync(mkdtempSync(join(tmpdir(), "podcast-release-")));
   const contents = join(work, "contents");
   const mount = join(work, "mount");
   const file = join(work, dmg);
-  const bundle = name + ".app";
+  const bundle = identity.name + ".app";
   const app = join(contents, bundle);
   let mounted = false;
   try {
@@ -231,7 +239,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     for (const item of [join(app, "Contents/MacOS/podcastctl"), app]) {
       run("codesign", "--force", "--sign", "-", item);
     }
-    verify(app, version, arch, matrix);
+    verify(app, version, arch, matrix, identity);
     if (intelPreview) {
       for (const item of ["ffmpeg-8.1.4.tar.xz", "COPYING.LGPLv2.1", "LICENSE.md"]) {
         copyFileSync(join(media, item), join(contents, item));
@@ -241,25 +249,33 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       copyFileSync("docs/intel-artifact.md", join(contents, "验证包说明.md"));
     } else {
       symlinkSync("/Applications", join(contents, "应用程序"));
-      writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", name));
+      writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", identity.name));
     }
-    run("hdiutil", "create", "-volname", name, "-srcfolder", contents, "-format", "UDZO", file);
+    run("hdiutil", "create", "-volname", identity.name, "-srcfolder", contents, "-format", "UDZO", file);
     run("hdiutil", "verify", file);
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, file);
     mounted = true;
-    verify(join(mount, bundle), version, arch, matrix);
+    verify(join(mount, bundle), version, arch, matrix, identity);
     const cli = join(mount, bundle, "Contents/MacOS/podcastctl");
+    const reference = distribution?.channel === "reference";
     assert.match(read(cli, "storage", "--help"), /storage models/);
     assert.match(read(cli, "components", "--help"), /components inspect/);
     assert.deepEqual(JSON.parse(read(cli, "components", "list")).result.items.map(item => item.id),
       ["speech", "punctuate", "media"]);
     if (intelPreview) run(process.execPath, "scripts/intel-artifact-smoke.mjs", join(mount, bundle));
-    else verifyMedia(cli, Boolean(matrix));
-    if (distribution?.channel === "public" && process.env.HATECUT_PUBLIC_CATALOG === "1") verifyPublicSpeech(cli);
+    else verifyMedia(cli, Boolean(matrix), reference);
+    if ((reference || distribution?.channel === "public") && process.env.HATECUT_PUBLIC_CATALOG === "1")
+      verifyPublicSpeech(cli, reference);
+    if (reference) {
+      const installed = join(work, "Applications");
+      mkdirSync(installed);
+      run("ditto", join(mount, bundle), join(installed, bundle));
+      run("bash", "scripts/probe-reference-finder.sh", join(installed, bundle), work);
+    }
     run("hdiutil", "detach", mount);
     mounted = false;
     const updates = updateAssets(dmgOnly, () => signUpdate(contents, bundle, work, version, arch));
-    publish(file, output, { distribution, sourceSha: dmgOnly ? process.env.GITHUB_SHA : undefined, version, arch, identifier, signing: "ad-hoc",
+    publish(file, output, { distribution, sourceSha: dmgOnly ? process.env.GITHUB_SHA : undefined, version, arch, identifier: identity.identifier, signing: "ad-hoc",
       ffmpeg: "8.1.4", intelPreview: intelPreview || undefined, builtAt: new Date().toISOString() },
       [...updates, join(media, "ffmpeg-8.1.4.tar.xz"), "scripts/build-media-mac.sh"]);
     console.log(intelPreview ? "Intel 验证包已生成" : "内测包已生成", join(output, dmg));

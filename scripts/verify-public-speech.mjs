@@ -6,7 +6,7 @@ import { mkdtempSync, realpathSync, rmSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-export function verifyPublicSpeech(cli) {
+export function verifyPublicSpeech(cli, reference = false) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "hatecut-public-models-")));
   try {
     const sandbox = '(version 1)(allow default)(deny process-exec (regex #"/gh$"))';
@@ -20,7 +20,15 @@ export function verifyPublicSpeech(cli) {
     };
     const wanted = ["runtime", "sensevoice", "align", "vad", "punctuate"];
     const before = cliCall("components", "list");
-    assert.match(before.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);
+    if (reference) {
+      assert.equal(before.source, "");
+      assert.equal(before.referenceConsent?.accepted, false);
+      assert.equal(before.referenceConsent?.configured, true);
+      assert.equal(cliCall("components", "accept-reference", "--id", before.referenceConsent.terms)
+        .referenceConsent.accepted, true);
+    }
+    const ready = cliCall("components", "list");
+    assert.match(ready.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);
     assert.ok(wanted.every(id => before.models.some(x => x.id === id && !x.installed)));
     const after = cliCall("components", "setup");
     for (const id of wanted) assert.equal(after.models.find(x => x.id === id)?.installed, true, id);

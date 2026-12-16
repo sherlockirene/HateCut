@@ -93,7 +93,11 @@ def public(action):
     repo = env.get('GITHUB_REPOSITORY', '')
     arch = env.get('RELEASE_ARCH')
     version = env.get('VERSION', '')
-    tag = 'refs/tags/v'+version
+    mode = env.get('HATECUT_RELEASE_CHANNEL')
+    reference = mode == 'reference'
+    tag = 'refs/tags/v' + version + ('-reference' if reference else '')
+    approved = env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1' if reference else (
+        mode == 'public' and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true')
     require(arch in ('arm64', 'x64') and re.fullmatch(r'\d+\.\d+\.\d+', version)
             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', repo)
             and env.get('GITHUB_REPOSITORY_ID', '').isdigit()
@@ -102,8 +106,7 @@ def public(action):
             and env.get('GITHUB_EVENT_NAME') == 'push' and env.get('GITHUB_REF') == tag
             and env.get('GITHUB_WORKFLOW_REF') == repo+'/.github/workflows/macos-public.yml@'+tag
             and env.get('HATECUT_REPO_PRIVATE') == 'false' and env.get('HATECUT_REPO_FORK') == 'false'
-            and env.get('HATECUT_RELEASE_CHANNEL') == 'public'
-            and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true'
+            and approved
             and re.fullmatch(r'[a-f0-9]{64}', env.get('ARCHIVE_SHA', '')))
     folder = Path(env['RUNNER_TEMP'])/f'isolated-signer-{arch}'
     if action == 'fetch':

@@ -110,6 +110,18 @@ class PublicRelease(unittest.TestCase):
                 })
             gh.assert_not_called()
 
+    def test_reference_track_isolated_and_never_upgrades_stable_tags(self):
+        with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='reference'):
+            self.assertEqual(ci.app_tag('0.1.18'), 'v0.1.18-reference')
+            self.assertEqual(ci.identity()[1], 'com.hatecut.reference')
+            ci.fresh('0.1.18', [dict(tag_name='v9.1.0'), dict(tag_name='v0.1.17-reference')])
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                ci.fresh('0.1.18', [dict(tag_name='v0.1.18-reference')])
+        with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public'):
+            ci.fresh('0.1.18', [dict(tag_name='v99.1.0-reference')])
+            self.assertEqual(ci.app_tag('0.1.18'), 'v0.1.18')
+            self.assertEqual(ci.identity()[1], 'com.podcasteditor.desktop')
+
     def test_reject_foreign_or_modified_actions_container(self):
         with io.BytesIO() as out:
             with ZipFile(out,'w') as z:

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from release_channel import repository, require
+from release_channel import reference, repository, require
 
 GROUPS = {
     'speech': ('podcast-speech', 'libonnxruntime.dylib', 'libsherpa-onnx-c-api.dylib',
@@ -27,8 +27,9 @@ UPSTREAM = {
 def config():
     require(os.getenv('HATECUT_PUBLIC_CATALOG') == '1'
             and os.getenv('HATECUT_COMPONENT_REPOSITORY') == repository()
-            and os.getenv('HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED') == 'true',
-            'same public model repository and reviewed redistribution required')
+            and os.getenv('HATECUT_REFERENCE_COMPONENTS_APPROVED' if reference()
+                          else 'HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED') == 'true',
+            'same public model repository and distinct reviewed-use approval required')
     tags = {arch: os.environ.get('HATECUT_COMPONENT_TAG_'+arch.upper(), '')
             for arch in ARCHES}
     common = os.environ.get('HATECUT_COMPONENT_ALIGN_TAG', '')
@@ -90,7 +91,8 @@ def signed(repo, tag, arch, group, listing, key):
         subprocess.run(['/usr/bin/openssl', 'dgst', '-sha256', '-verify', pem,
             '-signature', sig, file], check=True, stdout=subprocess.DEVNULL)
     result = json.loads(body)
-    require(result.get('purpose', 'production') == 'production',
+    purpose = result.get('purpose', 'production')
+    require(purpose == ('reference-only' if reference() else 'production'),
             'reference-only manifests do not authorize the stable app catalog')
     require(result['arch'] == ARCHES[arch] and result['id'] == group
             and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', result['version'])

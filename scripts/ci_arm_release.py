@@ -33,8 +33,8 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_name(v, arch='arm64'):
-    return f'{PRODUCT}-{v}-{arch}.dmg'
+def source_name(v, arch='arm64', product=PRODUCT):
+    return f'{product}-{v}-{arch}.dmg'
 
 
 def validate_run(repo, run, tag_sha, main_sha, ref, event_sha, approval, live):
@@ -64,10 +64,10 @@ def fresh(tag, releases):
             require(semver(tag) > semver(other), 'duplicate, draft or downgrade')
 
 
-def verify_manifest(m, v, source, dmg, arch='arm64'):
-    fields = dict(arch=arch, version=v, sourceSha=source, identifier=ID, signing='ad-hoc',
+def verify_manifest(m, v, source, dmg, arch='arm64', *, identifier=ID, product=PRODUCT):
+    fields = dict(arch=arch, version=v, sourceSha=source, identifier=identifier, signing='ad-hoc',
                   distribution=channel.metadata(),
-                  ffmpeg='8.1.4', dmg=source_name(v, arch), sha256=sha(dmg))
+                  ffmpeg='8.1.4', dmg=source_name(v, arch, product), sha256=sha(dmg))
     require(all(m.get(k) == val for k, val in fields.items()), 'DMG and build manifest')
 
 
@@ -149,7 +149,7 @@ def verify_embedded_channel(binary, arch='arm64'):
     require(all(value.encode() in binary for value in expected), 'embedded key and release origins')
 
 
-def archive_app(dmg, v, target, arch='arm64'):
+def archive_app(dmg, v, target, arch='arm64', *, identifier=ID):
     """Never execute the mounted application or its binaries."""
     with TemporaryDirectory() as path:
         subprocess.run(['hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', path, dmg],
@@ -159,7 +159,7 @@ def archive_app(dmg, v, target, arch='arm64'):
             require(len(apps) == 1 and not apps[0].is_symlink(), 'one application')
             app = apps[0]
             subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)
-            for field, expected in [('CFBundleIdentifier', ID), ('CFBundleShortVersionString', v)]:
+            for field, expected in [('CFBundleIdentifier', identifier), ('CFBundleShortVersionString', v)]:
                 value = subprocess.check_output(['plutil', '-extract', field, 'raw', '-o', '-',
                                                  app/'Contents/Info.plist']).decode().strip()
                 require(value == expected, 'application '+field)

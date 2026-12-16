@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-export function verifyMedia(cli, matrix = false) {
+export function verifyMedia(cli, matrix = false, reference = false) {
   const cwd = mkdtempSync(join(tmpdir(), "podcast-media-"));
   try {
     const input = join(cwd, "双轨.mkv");
@@ -32,11 +32,15 @@ export function verifyMedia(cli, matrix = false) {
       assert.deepEqual(readdirSync(join(cwd, "Downloads")), []);
       console.log("ARM matrix: real CLI accepted synthetic input; missing models rejected offline.");
     }
-    const agent = call(cli, "agent", "install");
-    assert.equal(agent.connected, true);
-    assert.ok(agent.cliPath.startsWith(cwd + "/"));
+    let executable = cli;
+    if (!reference) {
+      const agent = call(cli, "agent", "install");
+      assert.equal(agent.connected, true);
+      assert.ok(agent.cliPath.startsWith(cwd + "/"));
+      executable = agent.cliPath;
+    }
     const project = join(cwd, "测试.podedit");
-    const run = (...args) => call(agent.cliPath, "--project", project, ...args);
+    const run = (...args) => call(executable, "--project", project, ...args);
     call(cli, "--project", project, "project", "create");
     run("asset", "add", "--input", input);
     const asset = ["--asset", "asset-1"];

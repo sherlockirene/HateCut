@@ -23,10 +23,14 @@ def repository():
 
 def internal():
     mode = os.environ.get('HATECUT_RELEASE_CHANNEL')
-    require(mode in ('internal', 'public'), 'set HATECUT_RELEASE_CHANNEL to internal or public')
+    require(mode in ('internal', 'public', 'reference'), 'expected internal, public stable, or reference preview channel')
     require(os.environ.get('HATECUT_REPO_PRIVATE') == ('true' if mode == 'internal' else 'false'),
             'visibility does not match channel')
     return mode == 'internal'
+
+
+def reference():
+    return os.environ.get('HATECUT_RELEASE_CHANNEL') == 'reference'
 
 
 def verification_key():
@@ -54,7 +58,7 @@ def metadata():
             'HATECUT_COMPONENT_TAG_ARM64', 'HATECUT_COMPONENT_TAG_X64',
             'HATECUT_COMPONENT_ALIGN_TAG', 'HATECUT_COMPONENT_PUBLIC_KEY_B64'))
     return {'repository': repository(), 'repositoryId': os.environ['GITHUB_REPOSITORY_ID'],
-            'channel': 'internal' if internal() else 'public',
+            'channel': os.environ['HATECUT_RELEASE_CHANNEL'],
             'sourceConfigSha256': sha256(json.dumps(sources).encode()).hexdigest(),
             'publicKeySha256': sha256(verification_key().encode()).hexdigest()}
 
@@ -66,7 +70,9 @@ def validate(event):
             and re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_REPOSITORY_ID', '')),
             'expected trusted GitHub Actions repository')
     if event == 'push':
-        pattern = r'refs/tags/v\d+\.\d+\.\d+' + (r'(?:-beta\.[1-9]\d*)?' if internal() else '')
+        pattern = r'refs/tags/v\d+\.\d+\.\d+' + (r'(?:-beta\.[1-9]\d*)?' if internal() else '-reference' if reference() else '')
+        if reference():
+            require(env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1', 'reference preview opt-in')
         require(re.fullmatch(pattern, env.get('GITHUB_REF', '')), 'expected release tag')
     components = env.get('HATECUT_COMPONENT_REPOSITORY', '')
     require(not components or SLUG.fullmatch(components), 'invalid component repository')
