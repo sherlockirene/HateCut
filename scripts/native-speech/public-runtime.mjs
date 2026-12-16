@@ -35,14 +35,58 @@ function fetch(input, to) {
   assert.equal(sha(to), input.sha256, "incorrect pinned source: " + basename(to));
 }
 
-export function proveVad(runtime, temporary, ffmpeg = "ffmpeg", data = runtime) {
+function wave16(samples) {
+  const wav = Buffer.alloc(44 + samples.length);
+  wav.write("RIFF", 0); wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write("data", 36); wav.writeUInt32LE(samples.length, 40);
+  samples.copy(wav, 44);
+  return wav;
+}
+
+function nativeVadSamples(talk, quiet, temporary) {
+  const converted = join(temporary, "native-source.wav");
+  execFileSync("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", fixturePath, converted]);
+  const source = readFileSync(converted);
+  assert.equal(source.toString("ascii", 0, 4), "RIFF");
+  assert.equal(source.toString("ascii", 8, 12), "WAVE");
+  let format, pcm;
+  for (let offset = 12; offset + 8 <= source.length;) {
+    const kind = source.toString("ascii", offset, offset + 4);
+    const bytes = source.readUInt32LE(offset + 4);
+    const start = offset + 8;
+    assert.ok(start + bytes <= source.length, "bounded WAVE chunk");
+    if (kind === "fmt ") format = source.subarray(start, start + bytes);
+    if (kind === "data") pcm = source.subarray(start, start + bytes);
+    offset = start + bytes + bytes % 2;
+  }
+  assert.ok(format && format.length >= 16 && pcm?.length >= 160000);
+  const kind = format.readUInt16LE(0);
+  const extensiblePcm = kind === 65534 && format.length >= 40 && format.readUInt16LE(18) === 16
+    && format.subarray(24, 40).toString("hex") === "0100000000001000800000aa00389b71";
+  assert.ok(kind === 1 || extensiblePcm, "PCM or extensible PCM WAVE");
+  assert.equal(format.readUInt16LE(2), 1);
+  assert.equal(format.readUInt32LE(4), 16000);
+  assert.equal(format.readUInt16LE(14), 16);
+  writeFileSync(talk, wave16(pcm.subarray(0, 160000)));
+  writeFileSync(quiet, wave16(Buffer.alloc(64000)));
+}
+
+export function proveVad(runtime, temporary, ffmpeg, data = runtime) {
   const talk = join(temporary, "fictional.wav");
   const quiet = join(temporary, "silent.wav");
   assert.equal(sha(fixturePath), fixtureHash);
-  execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-i", fixturePath,
-    "-t", "5", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", talk]);
-  execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
-    "-t", "2", "-c:a", "pcm_s16le", quiet]);
+  if (ffmpeg) {
+    execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-i", fixturePath,
+      "-t", "5", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", talk]);
+    execFileSync(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+      "-t", "2", "-c:a", "pcm_s16le", quiet]);
+  } else {
+    nativeVadSamples(talk, quiet, temporary);
+  }
   const requests = [talk, quiet, talk, quiet].map(audio =>
     JSON.stringify({ op: "vad", audio, ownedStartMs: 0, ownedEndMs: 5000 })).join("\n");
   const output = execFileSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)(deny network*)(deny process-fork)",

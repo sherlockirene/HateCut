@@ -1,0 +1,72 @@
+name: Standalone public speech runtime release (not app or model weights)
+on:
+  workflow_dispatch:
+    inputs:
+      publish_runtime:
+        description: Publish only the two architecture-specific runtime-only prereleases
+        required: true
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: public-speech-runtime-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: inputs.publish_runtime && github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+            host: arm64
+          - arch: x64
+            runner: macos-15-intel
+            host: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Validate native CPU and build with pinned anonymous inputs
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$HOST"
+          candidate="$(cd "$RUNNER_TEMP" && pwd -P)/speech-runtime-candidate"
+          node scripts/native-speech/public-runtime.mjs "$candidate"
+          # VAD was used in the transient test, but is retrieved from its existing upstream.
+          rm -- "$candidate/speech-vad.onnx.gz"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: speech-runtime-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/speech-runtime-candidate
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  publish-runtime:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    permissions:
+      actions: read
+      contents: write
+    env:
+      PUBLISH_RUNTIME: ${{ inputs.publish_runtime }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify both artifact archives then publish only the runtime files and legal notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/publish-speech-runtimes.py
