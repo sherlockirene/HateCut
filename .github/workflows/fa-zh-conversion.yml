@@ -7,6 +7,11 @@ on:
         type: boolean
         required: true
         default: false
+      upstream:
+        description: Candidate model source and license (official Apache release stays verification-only)
+        type: choice
+        options: [huggingface-reference, modelscope-apache]
+        default: huggingface-reference
 permissions:
   contents: read
 concurrency:
@@ -39,6 +44,7 @@ jobs:
           TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
           HF_HUB_OFFLINE: '1'
           PUBLISH_REFERENCE: ${{ inputs.publish_reference }}
+          MODEL_UPSTREAM: ${{ inputs.upstream }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -52,16 +58,30 @@ jobs:
               --retry 3 --max-filesize 250000000 -fsSL "$1" -o "$2"
             printf '%s  %s\n' "$3" "$2" | sha256sum -c -
           }
-          license=7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8
-          fetch 'https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE' MODEL_LICENSE "$license"
-          fetch 'https://raw.githubusercontent.com/modelscope/FunASR/main/MODEL_LICENSE' current-model-license "$license"
-          echo 'fa-zh (Alibaba Group), FunASR Model Open Source License Agreement 1.1. This build step does not publish.'
-          hf=https://huggingface.co/funasr/fa-zh/resolve/d7701644d6e336f093501241beca010519c0986f
-          fetch "$hf/model.pt" fa-zh/model.pt f34ede558af831fb504206b25f1c2f27ca2f77753c26c4dd38d03323153b6f73
-          fetch "$hf/config.yaml" fa-zh/config.yaml bf673207f2a2e2263403d64adec49666166c047dc74bc03153b0e7882f8d09b4
-          fetch "$hf/configuration.json" fa-zh/configuration.json fbb37220a629e1eb5468c8486fcd5f5650bc0817b28551530e5485db41662c73
-          fetch "$hf/am.mvn" fa-zh/am.mvn 29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5
-          fetch "$hf/tokens.json" fa-zh/tokens.json 2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127
+          case "$MODEL_UPSTREAM" in
+            huggingface-reference)
+              license=7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8
+              fetch 'https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE' MODEL_LICENSE "$license"
+              fetch 'https://raw.githubusercontent.com/modelscope/FunASR/main/MODEL_LICENSE' current-model-license "$license"
+              echo 'fa-zh (Alibaba Group), FunASR Model Open Source License Agreement 1.1.'
+              origin=https://huggingface.co/funasr/fa-zh/resolve/d7701644d6e336f093501241beca010519c0986f
+              source_for() { printf '%s/%s' "$origin" "$1"; }
+              ;;
+            modelscope-apache)
+              test "$PUBLISH_REFERENCE" = false
+              origin='https://www.modelscope.cn/api/v1/models/iic/speech_timestamp_prediction-v1-16k-offline/repo?Revision=v2.0.4'
+              source_for() { printf '%s&FilePath=%s' "$origin" "$1"; }
+              fetch "$(source_for README.md)" publisher-readme.md 3beaf34e000abef9c7ac3d4493179867c331d6fe2f4235dfbcf8c3861171a346
+              grep -Fxq 'license: Apache License 2.0' publisher-readme.md
+              echo 'fa-zh (Alibaba Group), official ModelScope v2.0.4; pinned publisher README explicitly identifies Apache-2.0. Verification only.'
+              ;;
+            *) exit 2 ;;
+          esac
+          fetch "$(source_for model.pt)" fa-zh/model.pt f34ede558af831fb504206b25f1c2f27ca2f77753c26c4dd38d03323153b6f73
+          fetch "$(source_for config.yaml)" fa-zh/config.yaml bf673207f2a2e2263403d64adec49666166c047dc74bc03153b0e7882f8d09b4
+          fetch "$(source_for configuration.json)" fa-zh/configuration.json fbb37220a629e1eb5468c8486fcd5f5650bc0817b28551530e5485db41662c73
+          fetch "$(source_for am.mvn)" fa-zh/am.mvn 29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5
+          fetch "$(source_for tokens.json)" fa-zh/tokens.json 2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127
           printf '%s  %s\n' 440b78485e7a15071d2f728f2dbe1113c23bad7f591af21d8b6fcf4d0b4991b4 "$repo/scripts/native-speech/export.py" | sha256sum -c -
           export S="$root"
           python "$repo/scripts/native-speech/export.py"
@@ -147,7 +167,7 @@ jobs:
           else
             echo 'Verified only; temporary weights and ONNX graph deleted on exit. No assets or Releases created.'
           fi
-      - if: inputs.publish_reference
+      - if: inputs.publish_reference && inputs.upstream == 'huggingface-reference'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: fa-zh-reference-${{ github.run_attempt }}
@@ -157,7 +177,7 @@ jobs:
           compression-level: 0
 
   publish-reference:
-    if: inputs.publish_reference
+    if: inputs.publish_reference && inputs.upstream == 'huggingface-reference'
     needs: convert-and-align
     runs-on: ubuntu-latest
     timeout-minutes: 12
