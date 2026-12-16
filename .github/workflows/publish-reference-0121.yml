@@ -1,0 +1,45 @@
+name: Continue signed reference 0.1.21 publication (Intel runner, no key)
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: public-macos-release
+  cancel-in-progress: false
+jobs:
+  publish-signed-reference:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    env:
+      HATECUT_RELEASE_CHANNEL: reference
+      HATECUT_REPO_PRIVATE: 'false'
+      HATECUT_REPO_FORK: 'false'
+      HATECUT_REFERENCE_PREVIEW_ENABLED: ${{ vars.HATECUT_REFERENCE_PREVIEW_ENABLED }}
+      HATECUT_REFERENCE_COMPONENTS_APPROVED: ${{ vars.HATECUT_REFERENCE_COMPONENTS_APPROVED }}
+      HATECUT_PUBLIC_CATALOG: '1'
+      HATECUT_UPDATER_PUBLIC_KEY: ${{ vars.HATECUT_REFERENCE_UPDATER_PUBLIC_KEY }}
+      HATECUT_COMPONENT_REPOSITORY: ${{ github.repository }}
+      HATECUT_COMPONENT_TAG_ARM64: dependencies
+      HATECUT_COMPONENT_TAG_X64: dependencies
+      HATECUT_COMPONENT_ALIGN_TAG: dependencies
+      HATECUT_COMPONENT_DEPENDENCY_PREFIX: speech-reference-0.1.0
+      HATECUT_COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Verify original A artifacts and signatures without any signing key, and promote complete draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = x86_64
+          python3 -B -m unittest discover -s scripts -p test_publish_reference_0121.py
+          python3 -B scripts/publish_reference_0121.py

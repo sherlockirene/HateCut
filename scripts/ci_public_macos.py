@@ -201,10 +201,11 @@ def verify(v, arch):
     print(f'Verified read-only {arch} DMG and deterministic update SHA-256: {digest}')
 
 
-def assemble(v, commit, folder, signed_artifact=artifact):
+def assemble(v, commit, folder, signed_artifact=artifact, *, restore_build=None):
+    restore_build = restore_build or restore
     all_files = {}
     for arch in ARCHES:
-        archive, app, media, recipe = restore(v, arch, commit, folder)
+        archive, app, media, recipe = restore_build(v, arch, commit, folder)
         name = f'{arch}.app.tar.gz'
         approved = signed_artifact('unsigned', arch, (name,))[name]
         require(package.sha(archive.read_bytes()) == package.sha(approved), 'identical archive after signing')
