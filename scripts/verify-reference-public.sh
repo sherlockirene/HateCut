@@ -6,14 +6,23 @@ set -euo pipefail
 case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x64;; *) exit 2;; esac
 phase="$1"
 case "$phase" in before|after) ;; *) exit 2;; esac
-A=0.1.20
-B=0.1.21
-tag="v$A-reference"
+tag="${ACCEPTANCE_A_TAG:-}"
+second="${ACCEPTANCE_B_TAG:-}"
+[ "${ACCEPTANCE_ARCH:-}" = "$arch" ]
+case "$arch" in
+  arm64) first_digest="${ACCEPTANCE_A_ARM64_DMG_SHA256:-}"
+         second_digest="${ACCEPTANCE_B_ARM64_ARCHIVE_SHA256:-}" ;;
+  x64)   first_digest="${ACCEPTANCE_A_X64_DMG_SHA256:-}"
+         second_digest="${ACCEPTANCE_B_X64_ARCHIVE_SHA256:-}" ;;
+esac
+python3 -I -B scripts/reference_receipts.py plan "$phase" "$tag" "$second" "$first_digest" "$second_digest"
+A="${tag#v}"; A="${A%-reference}"
+B="${second#v}"; B="${B%-reference}"
 filename="HateCut-Reference-$A-$arch.dmg"
 base=https://github.com/sherlockirene/HateCut/releases/download
 public_get() {
   /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/curl -q --proto '=https' --proto-redir '=https' \
-    --location --max-redirs 4 --fail --show-error --silent --connect-timeout 12 --max-time 180 --retry 2 "$1" -o "$2"
+    --location --max-redirs 4 --fail --show-error --silent --connect-timeout 12 --max-time 180 --retry 2 --max-filesize "$3" "$1" -o "$2"
 }
 scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/installed-reference.XXXXXX")"
 mount="$scratch/mount"
@@ -30,20 +39,10 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$mount" "$work" "$scratch/home"
-public_get "$base/$tag/$filename" "$scratch/$filename"
-public_get "$base/$tag/SHA256SUMS.txt" "$scratch/SHA256SUMS.txt"
-python3 - "$scratch" "$filename" <<'PY'
-import hashlib
-from pathlib import Path
-import sys
-root=Path(sys.argv[1])
-wanted=sys.argv[2]
-rows=[r.split() for r in (root/'SHA256SUMS.txt').read_text().splitlines() if r.endswith(f'  {wanted}')]
-assert len(rows)==1 and rows[0][1]==wanted
-with (root/wanted).open('rb') as f:
-    assert hashlib.file_digest(f,'sha256').hexdigest()==rows[0][0], wanted
-print('Released A DMG downloaded anonymously and verified:', wanted)
-PY
+public_get "$base/$tag/$filename" "$scratch/$filename" 268435456
+public_get "$base/$tag/SHA256SUMS.txt" "$scratch/SHA256SUMS.txt" 65536
+python3 -I -B scripts/reference_receipts.py check-dmg "$scratch" "$filename" "$first_digest"
+printf 'Pinned A DMG downloaded anonymously and verified: %s (%s).\n' "$filename" "$first_digest"
 /usr/bin/hdiutil attach "$scratch/$filename" -readonly -nobrowse -mountpoint "$mount" >/dev/null
 /usr/bin/ditto "$mount/HateCut Reference.app" "$app"
 /usr/bin/hdiutil detach "$mount" >/dev/null
@@ -79,26 +78,23 @@ print(f"Installed A checked anonymously: {result['current']} → {result['versio
 PY
 if test "$phase" = after; then
   client update download --output "$scratch/verified.app.tar.gz" > "$scratch/signed.json"
-  test -s "$scratch/verified.app.tar.gz"
-  echo 'Installed A downloaded and verified the real B updater.'
+  python3 -I -B scripts/reference_receipts.py check-update "$scratch/verified.app.tar.gz" "$second_digest"
+  printf 'Installed A verified the signature and pinned SHA-256 of the real B updater (%s).\n' "$second_digest"
   /usr/bin/swiftc scripts/public-reference-ota.swift -o "$scratch/ota"
   ax=0
   "$scratch/ota" --can-drive || ax=$?
   if test "$ax" = 77; then
-    echo "::warning::Runner lacks pre-existing Accessibility permission. Live UI install and restart not verified; no security settings changed."
-    exit 0
+    echo "::error::Runner lacks pre-existing Accessibility permission. Live UI install and restart were not verified; no security settings changed."
+    exit 77
   fi
   test "$ax" = 0
-  project="$scratch/Acceptance.podedit"
-  name="Reference update acceptance"
-  client --project "$project" project create > /dev/null
-  client --project "$project" snapshot create --text "$name" > /dev/null
-  before="$(/usr/bin/shasum -a 256 "$project" | awk '{print $1}')"
+fi
+python3 -E -s -B scripts/reference_persistence.py seed "$scratch" "$app"
+if test "$phase" = after; then
   /usr/bin/open -n "$app"
   "$scratch/ota" "$app" "$A" "$B"
-  after="$(/usr/bin/shasum -a 256 "$project" | awk '{print $1}')"
-  test "$before" = "$after"
-  client --project "$project" snapshot list > "$scratch/project.json"
-  grep -Fq "$name" "$scratch/project.json"
-  echo 'Installed B can still open the unchanged test project and its named snapshot.'
+  /usr/bin/codesign --verify --deep --strict "$app"
+  test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$B"
+  python3 -I -B scripts/reference_receipts.py check-installed "$scratch/verified.app.tar.gz" "$app"
+  python3 -E -s -B scripts/reference_persistence.py verify "$scratch" "$app"
 fi
