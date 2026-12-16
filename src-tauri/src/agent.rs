@@ -71,6 +71,8 @@ struct Installation {
     #[serde(default)]
     media: BTreeMap<String, [u8; 32]>,
     skill: BTreeMap<String, [u8; 32]>,
+    #[serde(default)]
+    speech_worker: Option<[u8; 32]>,
 }
 
 struct Paths {
@@ -120,9 +122,22 @@ impl Paths {
         let recorded = fs::read(self.manifest())
             .ok()
             .and_then(|raw| serde_json::from_slice::<Installation>(&raw).ok());
+        let worker_matches = if crate::components::worker_bundle::ENABLED {
+            use crate::components::worker_bundle;
+            worker_bundle::packaged_for(&self.cli())
+                .ok()
+                .flatten()
+                .and_then(|path| file_digest(&path).ok().flatten())
+                .is_some_and(|got| {
+                    recorded.as_ref().and_then(|record| record.speech_worker) == Some(got)
+                })
+        } else {
+            true
+        };
         let compatible = build_id.is_some()
             && build_id == installed_build_id
             && skill_matches
+            && worker_matches
             && recorded.is_some_and(|record| Some(hex(&record.cli)) == installed_build_id);
         Status {
             connected: self.manifest().is_file() && compatible,
@@ -189,6 +204,35 @@ pub fn status() -> Result<Status> {
     Ok(Paths::user()?.status())
 }
 
+fn sync_worker(
+    source: &Path,
+    target: &Path,
+    previously_owned: Option<[u8; 32]>,
+) -> Result<[u8; 32]> {
+    let version = target.parent().expect("versioned worker path");
+    let root = version.parent().expect("installed worker root");
+    for dir in [root, version] {
+        if fs::symlink_metadata(dir).is_ok_and(|item| !item.is_dir()) {
+            return Err(conflict(dir));
+        }
+    }
+    let digest = file_digest(source)?.ok_or_else(|| conflict(source))?;
+    let existing = file_digest(target)?;
+    if existing.is_some_and(|got| got != digest && Some(got) != previously_owned) {
+        return Err(conflict(target));
+    }
+    if existing != Some(digest) {
+        write_file(target, |out| {
+            std::io::copy(&mut File::open(source)?, out)?;
+            out.set_permissions(fs::metadata(source)?.permissions())
+        })?;
+    }
+    if file_digest(target)? != Some(digest) {
+        return Err(conflict(target));
+    }
+    Ok(digest)
+}
+
 pub fn install(source: &Path) -> Result<Status> {
     let paths = Paths::user()?;
     let source = source.canonicalize().map_err(|_| {
@@ -233,6 +277,7 @@ pub fn install(source: &Path) -> Result<Status> {
         cli: digest,
         media: saved.media.clone(),
         skill: BTreeMap::new(),
+        speech_worker: None,
     };
     let mut changes = Vec::new();
     for (name, content) in SKILL {
@@ -279,6 +324,17 @@ pub fn install(source: &Path) -> Result<Status> {
                 std::io::copy(&mut File::open(&from)?, out)?;
                 out.set_permissions(fs::metadata(&from)?.permissions())
             })?;
+        }
+    }
+    {
+        use crate::components::worker_bundle;
+        if let (Some(from), Some(to)) = (
+            worker_bundle::packaged_for(&source)?,
+            worker_bundle::standalone_destination(&cli)?,
+        ) {
+            // Content-addressed worker first, atomic executable switch second.
+            // A concurrent old invocation still sees its old matching worker.
+            record.speech_worker = Some(sync_worker(&from, &to, saved.speech_worker)?);
         }
     }
     if existing.as_ref() != Some(&record.cli) {
@@ -400,4 +456,32 @@ pub(crate) fn installed_skill_files(root: &Path, skill: &Path) -> Result<Vec<Pat
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod speech_worker_install_tests {
+    use super::*;
+
+    #[test]
+    fn standalone_refresh_keeps_old_worker_and_rejects_unowned_content() {
+        let root = tempfile::tempdir().unwrap();
+        let src_a = root.path().join("app-a");
+        let src_b = root.path().join("app-b");
+        fs::write(&src_a, b"built A").unwrap();
+        fs::write(&src_b, b"built B").unwrap();
+        let worker = root.path().join("integration/PodcastSpeech");
+        let a = worker.join("worker-a/podcast-speech");
+        let b = worker.join("worker-b/podcast-speech");
+        let owned_a = sync_worker(&src_a, &a, None).unwrap();
+        let owned_b = sync_worker(&src_b, &b, Some(owned_a)).unwrap();
+        assert_ne!(owned_a, owned_b);
+        assert_eq!(fs::read(&a).unwrap(), b"built A");
+        assert_eq!(fs::read(&b).unwrap(), b"built B");
+        fs::write(&b, b"unexpected standalone edit").unwrap();
+        assert_eq!(
+            sync_worker(&src_b, &b, Some(owned_b)).unwrap_err().code,
+            "AGENT_INSTALL_CONFLICT"
+        );
+        assert_eq!(fs::read(&b).unwrap(), b"unexpected standalone edit");
+    }
 }

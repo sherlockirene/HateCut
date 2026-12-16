@@ -1,6 +1,7 @@
 import { signUpdate } from "./update-package.mjs";
 import { verifyMedia } from "./verify-media-mac.mjs";
 import { verifyPublicSpeech } from "./verify-public-speech.mjs";
+import { prepareAppWorker, verifyExecutable } from "./native-speech/bundle-app-worker.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -209,20 +210,42 @@ function release() {
   const config = publicTag || distribution?.channel === "public"
     ? ["--config", JSON.stringify({ ...(reference ? {productName: identity.name, identifier: identity.identifier} : {}),
       plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
-  run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
-  if (performance) {
-    // Exercise the same non-dev gates after Vite produced the embedded frontend.
-    run("cargo", "test", ...cargo, "--features", "speech-perf-preview,tauri/custom-protocol");
-    const js = readdirSync("dist", { recursive: true }).filter(file => file.endsWith(".js"))
-      .map(file => readFileSync(join("dist", file), "utf8")).join("\n");
-    const executable = join(metadata.target_directory, "release/bundle/macos", name + ".app", "Contents/MacOS/podcast-desktop");
-    verifySpeechBuild(js, readFileSync(executable));
-  }
+  const speechStage = publicTag ? mkdtempSync(join(tmpdir(), "app-speech-")) : undefined;
+  try {
+    const bundledWorker = speechStage ? prepareAppWorker(speechStage, arch, version) : undefined;
+    if (bundledWorker) process.env.HATECUT_APP_SPEECH_METADATA = JSON.stringify(bundledWorker.metadata);
+    run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
+    if (performance) {
+      // Exercise the same non-dev gates after Vite produced the embedded frontend.
+      run("cargo", "test", ...cargo, "--features", "speech-perf-preview,tauri/custom-protocol");
+      const js = readdirSync("dist", { recursive: true }).filter(file => file.endsWith(".js"))
+        .map(file => readFileSync(join("dist", file), "utf8")).join("\n");
+      const executable = join(metadata.target_directory, "release/bundle/macos", name + ".app", "Contents/MacOS/podcast-desktop");
+      verifySpeechBuild(js, readFileSync(executable));
+    }
 
-  packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview, identity);
+    packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview, identity, bundledWorker);
+  } finally {
+    delete process.env.HATECUT_APP_SPEECH_METADATA;
+    if (speechStage) rmSync(speechStage, { recursive: true, force: true });
+  }
 }
 
-export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false, identity = { name, identifier }) {
+function verifySpeechInventory(app, arch, metadata) {
+  const dir = join(app, "Contents/MacOS/PodcastSpeech");
+  assert.deepEqual(readdirSync(dir), ["podcast-speech"]);
+  const worker = join(dir, "podcast-speech");
+  verifyExecutable(worker, arch);
+  const bytes = readFileSync(worker);
+  assert.equal(bytes.length, metadata.worker.size);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), metadata.worker.sha256);
+  for (const name of readdirSync(app, { recursive: true })) {
+    assert.doesNotMatch(name, /(?:libonnxruntime|libsherpa-onnx-c-api)\.dylib$|\.onnx(?:\.gz)?$/i);
+  }
+  console.log("App inventory verified: worker present; inference libraries and models absent.");
+}
+
+export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false, identity = { name, identifier }, bundledWorker = undefined) {
   const publicMedia = distribution && ["public", "reference"].includes(distribution.channel);
   const media = publicMedia ? process.env.HATECUT_PINNED_MEDIA_BASE : read("bash", "scripts/build-media-mac.sh");
   if (publicMedia) {
@@ -244,6 +267,11 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     const tools = join(app, "Contents/MacOS/PodcastMedia");
     mkdirSync(tools);
     if (matrix) copyFileSync(matrix.binary, join(tools, "podcast-speech"));
+    if (bundledWorker) {
+      const speech = join(app, "Contents/MacOS/PodcastSpeech");
+      mkdirSync(speech);
+      copyFileSync(bundledWorker.worker, join(speech, "podcast-speech"));
+    }
     const notices = join(app, "Contents/Resources/FFmpeg");
     mkdirSync(notices);
     for (const doc of ["COPYING.LGPLv2.1", "LICENSE.md"]) {
@@ -258,6 +286,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       run("codesign", "--force", "--sign", "-", item);
     }
     verify(app, version, arch, matrix, identity);
+    if (bundledWorker) verifySpeechInventory(app, arch, bundledWorker.metadata);
     if (intelPreview) {
       for (const item of ["ffmpeg-8.1.4.tar.xz", "COPYING.LGPLv2.1", "LICENSE.md"]) {
         copyFileSync(join(media, item), join(contents, item));
@@ -274,6 +303,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, file);
     mounted = true;
     verify(join(mount, bundle), version, arch, matrix, identity);
+    if (bundledWorker) verifySpeechInventory(join(mount, bundle), arch, bundledWorker.metadata);
     const cli = join(mount, bundle, "Contents/MacOS/podcastctl");
     const reference = distribution?.channel === "reference";
     assert.match(read(cli, "storage", "--help"), /storage models/);

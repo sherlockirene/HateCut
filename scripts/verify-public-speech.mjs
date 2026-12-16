@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -29,15 +29,18 @@ export function verifyPublicSpeech(cli, reference = false) {
     }
     const ready = cliCall("components", "list");
     const prefix = process.env.HATECUT_COMPONENT_DEPENDENCY_PREFIX;
+    const bundled = process.env.HATECUT_APP_SPEECH_METADATA
+      ? JSON.parse(process.env.HATECUT_APP_SPEECH_METADATA) : undefined;
     if (prefix) {
       const root = "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
       assert.equal(ready.source, root);
       const plans = cliCall("components", "inspect", "--id", "speech").models;
-      const punc = cliCall("components", "inspect", "--id", "punctuate").models.punctuate;
+      const punc = cliCall("components", "inspect", "--id", "punctuate");
       const arch = process.arch === "arm64" ? "arm64" : "x64";
-      assert.deepEqual(plans.runtime.urls.map(url => new URL(url).pathname.split("/").at(-1)).sort(), [
-        "speech-libonnxruntime.dylib.gz", "speech-libsherpa-onnx-c-api.dylib.gz", "speech-podcast-speech.gz",
-      ].map(name => `${prefix}-${arch}-${name}`).sort());
+      const names = ["speech-libonnxruntime.dylib.gz", "speech-libsherpa-onnx-c-api.dylib.gz"];
+      if (!bundled) names.push("speech-podcast-speech.gz");
+      assert.deepEqual(plans.runtime.urls.map(url => new URL(url).pathname.split("/").at(-1)).sort(),
+        names.map(name => `${prefix}-${arch}-${name}`).sort());
       assert.ok(plans.runtime.urls.every(url => url.startsWith(`${root}/`)));
       assert.deepEqual(plans.align.urls, [`${root}/${prefix}-speech-align.onnx.gz`]);
       assert.ok(plans.sensevoice.urls.length === 1 && plans.sensevoice.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
@@ -67,6 +70,18 @@ export function verifyPublicSpeech(cli, reference = false) {
       assert.ok(track[stage]?.done > 0 && track[stage]?.failed === 0, stage);
     }
     assert.ok(edit("document", "read").charCount > 0);
+    if (bundled) {
+      const store = join(home, "Library", "Application Support",
+        reference ? "com.hatecut.reference" : "com.podcasteditor.desktop", "components");
+      const active = readFileSync(join(store, "runtime-libs-v1.active"), "utf8");
+      assert.match(active, /^runtime-libs-v1-[A-Za-z0-9]+$/);
+      assert.deepEqual(readdirSync(join(store, active)).sort(), [
+        "libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib", "manifest.json", "public.pem", "signature",
+      ]);
+      const program = join(store, "speech-programs-v1", active, bundled.worker.sha256, "podcast-speech");
+      assert.equal(createHash("sha256").update(readFileSync(program)).digest("hex"), bundled.worker.sha256);
+      console.log("Cold library-only runtime and this exact bundled worker served all local speech tasks.");
+    }
     console.log("Anonymous first-run setup and real fictional-Mandarin transcription, alignment and punctuation verified.");
   } finally {
     rmSync(home, { recursive: true, force: true });

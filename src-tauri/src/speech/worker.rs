@@ -51,6 +51,7 @@ impl Profiles {
             && !self.transcribe.missing
     }
     pub(crate) fn from_native(route: crate::components::profiles::Route) -> Self {
+        let program = route.executable();
         let root = route.runtime;
         let profile = |op: &str, model: &str, dir: Option<PathBuf>| {
             let missing = dir.is_none();
@@ -58,7 +59,7 @@ impl Profiles {
             Profile {
                 missing,
                 identity: Some(route.identity.clone()),
-                program: root.join("podcast-speech"),
+                program: program.clone(),
                 args: vec![op.into(), dir.to_string_lossy().into_owned()],
                 model: if missing {
                     format!("{model} 未安装")
@@ -130,6 +131,12 @@ impl Profiles {
         } else {
             if let Some(profiles) = crate::components::profiles::effective()? {
                 return Ok(profiles);
+            }
+            if crate::components::worker_bundle::ENABLED {
+                return Err(Error::new(
+                    "COMPONENT_WORKER",
+                    "未找到此版本配套的语音程序或兼容运行库，请检查组件。",
+                ));
             }
             Self::default_path()
                 .ok_or_else(|| Error::new("SPEECH_CONFIG", "未配置转写和对齐模型。"))?

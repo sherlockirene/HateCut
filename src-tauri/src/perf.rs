@@ -623,6 +623,7 @@ pub(crate) mod tests {
             timeline: None,
             route: components::profiles::Route {
                 runtime: "test-runtime".into(),
+                program: None,
                 sensevoice: Some("test-asr".into()),
                 align: Some("test-align".into()),
                 vad: Some("test-vad".into()),

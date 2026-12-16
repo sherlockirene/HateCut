@@ -154,5 +154,11 @@ fn main() {
     println!("cargo:rustc-env=HATECUT_CLIENT_ALIGN_TAG={align_tag}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_KEY={component_key}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_PREFIX={component_prefix}");
+    let speech = setting("HATECUT_APP_SPEECH_METADATA");
+    if !speech.is_empty() {
+        assert!(!updates.is_empty() && setting("HATECUT_RELEASE_CHANNEL") != "internal");
+        assert!(speech.len() <= 4096 && !speech.contains(['\r', '\n']));
+    }
+    println!("cargo:rustc-env=HATECUT_CLIENT_SPEECH_METADATA={speech}");
     tauri_build::build()
 }

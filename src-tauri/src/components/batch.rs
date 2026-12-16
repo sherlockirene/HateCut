@@ -61,7 +61,12 @@ impl Job<'_> {
                 .iter()
                 .any(|e| e.name == "model.int8.onnx" && upstream(root, group, e).is_some());
         entries.iter().filter_map(move |e| {
-            if !selected.contains(&e.name.as_str()) || (bundled_tokens && e.name == "tokens.txt") {
+            if !selected.contains(&e.name.as_str())
+                || (bundled_tokens && e.name == "tokens.txt")
+                || (transfer.id == "runtime"
+                    && worker_bundle::ENABLED
+                    && self.prepared.0.path().join(&e.name).is_file())
+            {
                 return None;
             }
             let remote = upstream(root, group, e);
@@ -151,6 +156,9 @@ pub(super) fn setup(dir: &Path, id: &str, source: &str) -> Result<Value> {
                 for name in ["manifest.json", "signature", "public.pem"] {
                     fs::copy(manifest_dir.path().join(name), stage.path().join(name))
                         .map_err(io)?;
+                }
+                if part == "runtime" {
+                    let _ = worker_bundle::reuse_legacy_libraries(dir, stage.path(), package)?;
                 }
                 Ok((stage, package.clone()))
             })()

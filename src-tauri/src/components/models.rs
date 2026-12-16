@@ -33,7 +33,7 @@ pub(super) fn package(id: &str) -> &str {
 // their own files only. The old directory remains usable by other rows.
 pub(super) fn folder(dir: &Path, id: &str) -> Option<PathBuf> {
     current(dir, id).or_else(|| {
-        if GROUP.contains(&id) {
+        if GROUP.contains(&id) && !(id == "runtime" && worker_bundle::ENABLED) {
             current(dir, "speech")
         } else {
             None
@@ -114,7 +114,8 @@ pub(super) fn plans(package: &Package, source: &str) -> Value {
 }
 
 pub(super) fn retire_legacy_files(dir: &Path, id: &str) -> Result<()> {
-    if GROUP.contains(&id)
+    if !worker_bundle::ENABLED
+        && GROUP.contains(&id)
         && let Some(old) = current(dir, "speech")
     {
         if !fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
@@ -137,13 +138,16 @@ pub(super) fn retire_legacy_files(dir: &Path, id: &str) -> Result<()> {
 
 pub(super) fn remove(dir: &Path, id: &str) -> Result<()> {
     if let Some(old) = current(dir, id) {
+        if id == "runtime" {
+            worker_bundle::remove_capsules(&old)?;
+        }
         fs::remove_file(pointer(dir, id)).map_err(io)?;
         fs::remove_dir_all(old).map_err(io)?;
     }
     for e in fs::read_dir(dir).map_err(io)?.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&format!("{id}-")) && name.ends_with(".part") {
+        if name.starts_with(&format!("{}-", slot_key(id))) && name.ends_with(".part") {
             fs::remove_file(e.path()).map_err(io)?;
         }
     }

@@ -143,6 +143,10 @@ impl Layout {
                 hash.update(engine.key());
                 provider = Some(engine);
                 version = semver::Version::parse(&manifest.version).ok()?.to_string();
+                if let Some(fingerprint) = worker_bundle::fingerprint().ok()? {
+                    hash.update(fingerprint.as_bytes());
+                    worker = fingerprint[..8].to_owned();
+                }
             }
             for n in names(id).ok()? {
                 let entry = manifest.files.iter().find(|e| e.name == *n)?;
@@ -151,7 +155,7 @@ impl Layout {
                     return None;
                 }
                 hash.update(entry.sha256.as_bytes());
-                if *n == "podcast-speech" {
+                if *n == "podcast-speech" && !worker_bundle::ENABLED {
                     worker = entry.sha256[..8].into();
                 }
             }
@@ -197,8 +201,15 @@ impl Layout {
             identity
         });
         let [runtime, sensevoice, align, vad, punctuate] = self.0;
+        let runtime = runtime?;
+        let program = if worker_bundle::ENABLED {
+            Some(worker_bundle::program(&runtime).ok()?)
+        } else {
+            None
+        };
         Some(Route {
-            runtime: runtime?,
+            runtime,
+            program,
             sensevoice,
             align,
             vad,
@@ -211,6 +222,7 @@ impl Layout {
 #[derive(Clone)]
 pub(crate) struct Route {
     pub runtime: PathBuf,
+    pub program: Option<PathBuf>,
     pub sensevoice: Option<PathBuf>,
     pub align: Option<PathBuf>,
     pub vad: Option<PathBuf>,
@@ -228,8 +240,16 @@ struct Descriptor {
     punctuation: bool,
 }
 
+impl Route {
+    pub(crate) fn executable(&self) -> PathBuf {
+        self.program
+            .clone()
+            .unwrap_or_else(|| self.runtime.join("podcast-speech"))
+    }
+}
+
 fn probe(runtime: &Path, mode: &str, model: &Path) -> Result<()> {
-    let mut child = Command::new(runtime.join("podcast-speech"))
+    let mut child = Command::new(worker_bundle::program(runtime)?)
         .arg(mode)
         .arg(model)
         .stdin(Stdio::null())
@@ -352,6 +372,10 @@ fn verified(layout: &Layout, managed: bool, trusted: &[u8]) -> Option<Descriptor
 }
 
 fn independent(dir: &Path, default: &Layout) -> Vec<Layout> {
+    if worker_bundle::ENABLED {
+        // Bundled builds cannot select a legacy downloaded native program.
+        return Vec::new();
+    }
     let root = dir.join("native-profiles");
     let mut paths = BTreeSet::new();
     if let Some(bundle) = current(dir, "speech") {

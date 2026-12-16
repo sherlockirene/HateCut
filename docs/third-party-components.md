@@ -5,6 +5,7 @@
 | 组件 | 获取方式 |
 | --- | --- |
 | 基础 FFmpeg 和 ffprobe | 作为独立程序放入应用，附原许可和[构建脚本](../scripts/build-media-mac.sh)。公开打包从 [统一依赖页](https://github.com/sherlockirene/HateCut/releases/tag/dependencies) 获取并校验对应架构的 8.1.4 工具和配套源码，不重新编译；该页也提供对应源码和构建记录。CI 专用工具不装进应用。 |
+| HateCut 语音进程 | 公开 App 随当前源码构建并内置 `podcast-speech`，仍独立运行。匹配的两份第三方运行库通过原签名目录与 SHA-256 验证后获取；安装包不内置运行库或模型。已有且字节相同的运行库无需重新下载，旧版组件下载地址继续保留。 |
 | 完整 FFmpeg 和 ffprobe | 可另选组件源或离线包安装，当前默认源不提供。安装后优先使用完整版。 |
 | 前端和 Rust 依赖 | 部分代码会打进应用，例如 React 和内嵌的 SQLite。锁文件还包括开发工具及其他平台依赖，不能直接当作随包清单。 |
 | 原生语音运行库 | 在「模型与组件」中另装 ONNX Runtime 和 sherpa-onnx。启用性能测试的 Apple 芯片版会附带测试用的语音程序，但不附带这两份动态库或模型权重。 |

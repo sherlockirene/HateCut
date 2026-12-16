@@ -2,9 +2,11 @@
 #[cfg(all(test, target_os = "macos"))]
 mod acceptance;
 mod batch;
+mod manifest;
 mod metadata_transport;
 mod models;
 pub(crate) mod profiles;
+pub(crate) mod worker_bundle;
 use crate::github;
 use crate::live::{Error, Result};
 #[cfg(test)]
@@ -33,6 +35,7 @@ pub(crate) fn names(id: &str) -> Result<&'static [&'static str]> {
             "align.onnx",
             "vad.onnx",
         ]),
+        "runtime" if worker_bundle::ENABLED => Ok(&worker_bundle::LIBRARIES),
         "runtime" => Ok(&[
             "podcast-speech",
             "libonnxruntime.dylib",
@@ -90,12 +93,19 @@ pub(crate) fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     file.persist(path).map_err(io)?;
     Ok(())
 }
+fn slot_key(id: &str) -> &str {
+    if id == "runtime" && worker_bundle::ENABLED {
+        "runtime-libs-v1"
+    } else {
+        id
+    }
+}
 fn pointer(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("{id}.active"))
+    dir.join(format!("{}.active", slot_key(id)))
 }
 pub(crate) fn current(dir: &Path, id: &str) -> Option<PathBuf> {
     let leaf = fs::read_to_string(pointer(dir, id)).ok()?;
-    (leaf.starts_with(&format!("{id}-"))
+    (leaf.starts_with(&format!("{}-", slot_key(id)))
         && leaf.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
     .then(|| dir.join(leaf))
 }
@@ -195,7 +205,7 @@ fn upstream(source: &Path, id: &str, entry: &Entry) -> Option<Upstream> {
 }
 fn part_path(dir: &Path, id: &str, e: &Entry, remote: Option<Upstream>) -> PathBuf {
     let digest = remote.map_or(e.sha256.as_str(), |u| u.hash);
-    dir.join(format!("{id}-{digest}.part"))
+    dir.join(format!("{}-{digest}.part", slot_key(id)))
 }
 fn digest(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
@@ -386,6 +396,9 @@ impl Transfer<'_> {
         }
     }
     fn fetch_payload(&self, group: &str, entry: &Entry, remote: Option<Upstream>) -> Result<()> {
+        if worker_bundle::ENABLED && group == "speech" && entry.name == "podcast-speech" {
+            return Err(invalid());
+        }
         let dest = part_path(self.dir, self.id, entry, remote);
         if github::component_source(self.source) && group == "speech" && entry.name == "vad.onnx" {
             return Transfer {
@@ -420,95 +433,9 @@ impl Transfer<'_> {
 
     fn stage_dir(&self) -> Result<tempfile::TempDir> {
         tempfile::Builder::new()
-            .prefix(&format!("{}-", self.id))
+            .prefix(&format!("{}-", slot_key(self.id)))
             .tempdir_in(self.dir)
             .map_err(io)
-    }
-
-    fn prepare_manifest(&self) -> Result<(tempfile::TempDir, Package)> {
-        let group = models::package(self.id);
-        let stage = self.stage_dir()?;
-        let path = stage.path();
-        let manifest = path.join("manifest.json");
-        let sig = path.join("signature");
-        let key = path.join("public.pem");
-        let fixed = github::fixed_dependency_source(self.source.trim_end_matches('/'));
-        for (suffix, dest, limit, label) in [
-            ("json", &manifest, 65536, "组件目录 JSON"),
-            ("json.sig", &sig, 4096, "组件目录签名"),
-        ] {
-            self.fetch(&format!("{group}.{suffix}"), dest, limit, false)
-                .map_err(|mut error| {
-                    if fixed {
-                        error.message = format!("{label}：{}", error.message);
-                    }
-                    error
-                })?;
-        }
-        let material = models::trust()?;
-        let trusted = material.as_ref();
-        // No application/CLI build accepts a test key. Only an isolated unit test
-        // process can supply the in-memory signer's public half.
-        #[cfg(all(test, target_os = "macos"))]
-        let trusted = acceptance::fixture_or(trusted);
-        fs::write(&key, trusted).map_err(io)?;
-        let status = Command::new("/usr/bin/openssl")
-            .args(["dgst", "-sha256", "-verify"])
-            .arg(key)
-            .arg("-signature")
-            .arg(sig)
-            .arg(&manifest)
-            .stdout(Stdio::null())
-            .status()
-            .map_err(io)?;
-        if !status.success() {
-            return Err(invalid());
-        }
-        let data = fs::read(&manifest).map_err(io)?;
-        crate::distribution::check_reference_scope(group, &data)?;
-        let package: Package = serde_json::from_slice(&data).map_err(|_| invalid())?;
-        if package.id != group
-            || package.arch != std::env::consts::ARCH
-            || package.version.is_empty()
-            || !package
-                .files
-                .iter()
-                .map(|f| f.name.as_str())
-                .eq(names(group)?.iter().copied())
-            || package.files.iter().any(|e| {
-                e.size == 0
-                    || e.size > 4_000_000_000
-                    || e.packed == 0
-                    || e.packed > 4_000_000_000
-                    || e.sha256.len() != 64
-                    || !e.sha256.bytes().all(|c| c.is_ascii_hexdigit())
-            })
-        {
-            return Err(invalid());
-        }
-        Ok((stage, package))
-    }
-
-    fn check_version(&self, package: &Package) -> Result<()> {
-        let version = semver::Version::parse(&package.version).map_err(|_| invalid())?;
-        if let Some(local) = models::folder(self.dir, self.id)
-            .and_then(|d| fs::read(d.join("manifest.json")).ok())
-            .and_then(|data| serde_json::from_slice::<Package>(&data).ok())
-            .and_then(|p| semver::Version::parse(&p.version).ok())
-            && version < local
-        {
-            return Err(Error::new(
-                "COMPONENT_DOWNGRADE",
-                "组件源版本低于本机，已保留当前安装。",
-            ));
-        }
-        Ok(())
-    }
-
-    fn prepare(&self) -> Result<(tempfile::TempDir, Package)> {
-        let prepared = self.prepare_manifest()?;
-        self.check_version(&prepared.1)?;
-        Ok(prepared)
     }
 
     fn install(
@@ -574,9 +501,18 @@ impl Transfer<'_> {
                 return Ok(None);
             }
         }
+        if id == "runtime" && !downloaded {
+            let _ = worker_bundle::reuse_legacy_libraries(dir, path, &package)?;
+        }
         check_space(dir, if downloaded { bytes } else { needed })?;
         for &(e, remote) in &files {
             let part = part_path(dir, id, e, remote);
+            if id == "runtime" && worker_bundle::ENABLED && path.join(&e.name).exists() {
+                if size(&path.join(&e.name)) != e.size || digest(&path.join(&e.name))? != e.sha256 {
+                    return Err(invalid());
+                }
+                continue;
+            }
             if e.name == "tokens.txt" && tokens {
                 let (model, archive) = asr.unwrap();
                 archive.member(
@@ -681,7 +617,7 @@ impl Transfer<'_> {
                 c.arg("-version");
                 c
             } else {
-                let mut c = Command::new(speech.join("podcast-speech"));
+                let mut c = Command::new(worker_bundle::program(&speech)?);
                 c.arg(mode).arg(path);
                 c
             };
@@ -703,7 +639,7 @@ impl Transfer<'_> {
         if id == "speech"
             && let Some(punc) = active("punctuate")
         {
-            let status = Command::new(path.join("podcast-speech"))
+            let status = Command::new(worker_bundle::program(path)?)
                 .arg("punctuate")
                 .arg(punc)
                 .stdin(Stdio::null())
@@ -719,6 +655,9 @@ impl Transfer<'_> {
         atomic(&pointer(dir, id), leaf.as_bytes())?;
         let _ = stage.keep();
         if let Some(old) = old {
+            if id == "runtime" {
+                let _ = worker_bundle::remove_capsules(&old);
+            }
             let _ = fs::remove_dir_all(old);
         }
         if id == "speech" {
@@ -776,6 +715,15 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     if id == "setup" && op == "pause" && cfg!(target_os = "macos") {
         fs::create_dir_all(&dir).map_err(io)?;
         fs::write(dir.join("setup.pause"), []).map_err(io)?;
+        return Ok(list(&dir));
+    }
+    if worker_bundle::ENABLED && id == "speech" && matches!(op, "install" | "update" | "repair") {
+        if op == "install" {
+            return action("setup", "speech", input);
+        }
+        for part in models::GROUP {
+            action(op, part, input)?;
+        }
         return Ok(list(&dir));
     }
     if (op == "repair" && id.is_empty()) || op == "setup" {
@@ -973,6 +921,9 @@ fn verified_package(id: &str, path: &Path, trusted: &[u8]) -> Result<Package> {
         serde_json::from_slice(&fs::read(manifest).map_err(io)?).map_err(|_| invalid())?;
     if package.id != models::package(id) || package.arch != std::env::consts::ARCH {
         return Err(invalid());
+    }
+    if package.id == "speech" {
+        worker_bundle::matches_package(&package)?;
     }
     for name in names(id)? {
         let item = package
