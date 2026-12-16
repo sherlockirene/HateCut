@@ -39,6 +39,16 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$mount" "$work" "$scratch/home"
+client_home="$scratch/home"
+if test "$phase" = after; then
+  # Launch Services chooses the CI user's actual HOME on restart. A and B's
+  # packaged CLIs must read the same dedicated reference store as their GUIs.
+  test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+  client_home="$(cd "$HOME" && pwd -P)"
+  test "$client_home" = /Users/runner
+  test ! -e "$client_home/Library/Application Support/com.hatecut.reference/components"
+  export ACCEPTANCE_USE_HOSTED_HOME=1
+fi
 public_get "$base/$tag/$filename" "$scratch/$filename" 268435456
 public_get "$base/$tag/SHA256SUMS.txt" "$scratch/SHA256SUMS.txt" 65536
 python3 -I -B scripts/reference_receipts.py check-dmg "$scratch" "$filename" "$first_digest"
@@ -52,7 +62,7 @@ bash scripts/probe-reference-finder.sh "$app" "$scratch"
 cli="$app/Contents/MacOS/podcastctl"
 client() {
   local profile='(version 1)(allow default)(deny process-exec (regex #"/gh$"))'
-  /usr/bin/env -i HOME="$scratch/home" TMPDIR="$scratch/home" PATH=/usr/bin:/bin \
+  /usr/bin/env -i HOME="$client_home" TMPDIR="$scratch/home" PATH=/usr/bin:/bin \
     /usr/bin/sandbox-exec -p "$profile" "$cli" "$@"
 }
 checked=0
@@ -95,6 +105,10 @@ if test "$phase" = after; then
   "$scratch/ota" "$app" "$A" "$B"
   /usr/bin/codesign --verify --deep --strict "$app"
   test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$B"
+  test "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.hatecut.reference
+  for locale in en zh-Hans zh-Hant; do
+    test "$(/usr/bin/plutil -extract CFBundleDisplayName raw -o - "$app/Contents/Resources/$locale.lproj/InfoPlist.strings")" = HateCut
+  done
   python3 -I -B scripts/reference_receipts.py check-installed "$scratch/verified.app.tar.gz" "$app"
   python3 -E -s -B scripts/reference_persistence.py verify "$scratch" "$app"
 fi

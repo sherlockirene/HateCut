@@ -29,6 +29,28 @@ func button(_ root: AXUIElement, matching names: Set<String>) -> AXUIElement? {
     return nil
 }
 
+func containsText(_ root: AXUIElement, named text: String) -> Bool {
+    var pending = [root]
+    var count = 0
+    while let element = pending.popLast(), count < 3000 {
+        count += 1
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+            .compactMap { value(element, $0) as? String }
+        if labels.contains(text) { return true }
+        if let children = value(element, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: children.reversed())
+        }
+    }
+    return false
+}
+
+func readyWithoutAgreement(_ running: NSRunningApplication) -> Bool {
+    let root = AXUIElementCreateApplication(running.processIdentifier)
+    guard let windows = value(root, kAXWindowsAttribute) as? [AXUIElement] else { return false }
+    return windows.contains { button($0, matching: ["模型与组件"]) != nil }
+        && !windows.contains { containsText($0, named: "模型使用协议") }
+}
+
 func press(_ app: NSRunningApplication, names: Set<String>) -> Bool {
     let root = AXUIElementCreateApplication(app.processIdentifier)
     guard let windows = value(root, kAXWindowsAttribute) as? [AXUIElement] else { return false }
@@ -80,7 +102,17 @@ func install(from path: URL, a: String, b: String) -> Bool {
         fputs("Could not prove the real normal app installed and restarted as B.\n", stderr)
         return false
     }
-    print("Actual app UI installed B and restarted the same bundle from a new PID.")
+    guard wait(45, until: { process().map(readyWithoutAgreement) == true }) else {
+        fputs("B did not reach Home with the previous model consent preserved.\n", stderr)
+        return false
+    }
+    // Leave time for the first-launch check to resolve; a late agreement is still a failure.
+    RunLoop.current.run(until: Date().addingTimeInterval(2))
+    guard process().map(readyWithoutAgreement) == true else {
+        fputs("B reopened the model agreement after Home.\n", stderr)
+        return false
+    }
+    print("Actual app UI installed B and restarted the same bundle from a new PID; Home did not repeat model consent.")
     return true
 }
 

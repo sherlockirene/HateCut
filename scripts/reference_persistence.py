@@ -95,13 +95,18 @@ class Installed:
                 and self.app == self.scratch/'Applications'/BUNDLE,
                 'expected exact disposable hosted test copy')
         self.home = self.scratch/'home'
+        if os.environ.get('ACCEPTANCE_USE_HOSTED_HOME') == '1':
+            self.home = Path.home().resolve()
+            require(os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+                    and self.home == Path('/Users/runner'),
+                    'the live update must share HOME with the disposable hosted GUI')
         self.mac = self.app/'Contents'/'MacOS'
         self.store = self.home/'Library'/'Application Support'/'com.hatecut.reference'/'components'
         self.audio = self.scratch/'acceptance.wav'
         self.audio16 = self.scratch/'acceptance16.wav'
         self.project = self.scratch/'Acceptance.podedit'
         self.record = self.scratch/'a-persistence.json'
-        self.env = {'HOME': str(self.home), 'TMPDIR': str(self.home),
+        self.env = {'HOME': str(self.home), 'TMPDIR': str(self.scratch/'home'),
                     'PATH': '/usr/bin:/bin', 'LC_ALL': 'en_US.UTF-8'}
 
     def invoke(self, rules, program, *arguments, payload=None):
