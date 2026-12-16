@@ -241,7 +241,7 @@ def upload_complete_draft(v, commit, folder, files, source_check=None):
     require(source_check(v) == commit, 'unchanged source before draft')
     fresh(v, releases())
     rel = package.gh('/releases', 'POST', dict(tag_name=tag,
-        name=f'{identity()[0]} {v}（Intel / Apple Silicon）',
+        name=f'{package.PRODUCT if reference else identity()[0]} {v}（Intel / Apple Silicon）',
         body='\n'.join('- '+line for line in notes), draft=True, prerelease=reference))
     url = f'/releases/{rel["id"]}'
 

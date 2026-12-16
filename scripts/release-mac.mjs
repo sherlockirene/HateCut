@@ -76,6 +76,13 @@ function verify(app, version, arch, matrix, identity = { name, identifier }) {
   const value = key => read("plutil", "-extract", key, "raw", "-o", "-", plist);
   assert.equal(value("CFBundleIdentifier"), identity.identifier);
   assert.equal(value("CFBundleName"), identity.name);
+  if (identity.identifier === "com.hatecut.reference") {
+    assert.equal(value("CFBundleDisplayName"), identity.name);
+    for (const locale of ["en", "zh-Hans", "zh-Hant"]) {
+      const localized = join(app, "Contents/Resources", locale + ".lproj", "InfoPlist.strings");
+      assert.equal(read("plutil", "-extract", "CFBundleDisplayName", "raw", "-o", "-", localized), "HateCut");
+    }
+  }
   assert.equal(value("CFBundleShortVersionString"), version);
   assert.equal(value("CFBundleDocumentTypes.0.CFBundleTypeExtensions.0"), "podedit");
   const bin = join(app, "Contents/MacOS");
@@ -264,6 +271,19 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     mkdirSync(contents);
     mkdirSync(mount);
     run("ditto", join(target, "release/bundle/macos", bundle), app);
+    const reference = distribution?.channel === "reference";
+    if (reference) {
+      // Keep the existing reference bundle path and ID, but show HateCut in macOS.
+      // Finder only applies the localized name when the base display name matches the path.
+      const plist = join(app, "Contents/Info.plist");
+      run("plutil", "-replace", "CFBundleDisplayName", "-string", identity.name, plist);
+      for (const locale of ["en", "zh-Hans", "zh-Hant"]) {
+        const translated = join(app, "Contents/Resources", locale + ".lproj");
+        mkdirSync(translated, { recursive: true });
+        writeFileSync(join(translated, "InfoPlist.strings"),
+          '"CFBundleName" = "HateCut";\n"CFBundleDisplayName" = "HateCut";\n');
+      }
+    }
     const tools = join(app, "Contents/MacOS/PodcastMedia");
     mkdirSync(tools);
     if (matrix) copyFileSync(matrix.binary, join(tools, "podcast-speech"));
@@ -296,7 +316,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       copyFileSync("docs/intel-artifact.md", join(contents, "验证包说明.md"));
     } else {
       symlinkSync("/Applications", join(contents, "应用程序"));
-      writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", identity.name));
+      writeFileSync(join(contents, "安装说明.txt"), readFileSync("scripts/install-mac.txt", "utf8").replaceAll("{{productName}}", reference ? "HateCut" : identity.name));
     }
     run("hdiutil", "create", "-volname", identity.name, "-srcfolder", contents, "-format", "UDZO", file);
     run("hdiutil", "verify", file);
@@ -305,20 +325,29 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     verify(join(mount, bundle), version, arch, matrix, identity);
     if (bundledWorker) verifySpeechInventory(join(mount, bundle), arch, bundledWorker.metadata);
     const cli = join(mount, bundle, "Contents/MacOS/podcastctl");
-    const reference = distribution?.channel === "reference";
+    const guiCheck = reference && process.argv.includes("--reference-dependency-check") &&
+      process.env.HATECUT_REFERENCE_GUI_CHECK === "1";
     assert.match(read(cli, "storage", "--help"), /storage models/);
     assert.match(read(cli, "components", "--help"), /components inspect/);
     assert.deepEqual(JSON.parse(read(cli, "components", "list")).result.items.map(item => item.id),
       ["speech", "punctuate", "media"]);
     if (intelPreview) run(process.execPath, "scripts/intel-artifact-smoke.mjs", join(mount, bundle));
     else verifyMedia(cli, Boolean(matrix), reference);
-    if ((reference || distribution?.channel === "public") && process.env.HATECUT_PUBLIC_CATALOG === "1")
+    if (!guiCheck && (reference || distribution?.channel === "public") && process.env.HATECUT_PUBLIC_CATALOG === "1")
       verifyPublicSpeech(cli, reference);
     if (reference) {
       const installed = join(work, "Applications");
       mkdirSync(installed);
       run("ditto", join(mount, bundle), join(installed, bundle));
-      run("bash", "scripts/probe-reference-finder.sh", join(installed, bundle), work);
+      const copy = join(installed, bundle);
+      run("bash", "scripts/probe-reference-finder.sh", copy, work);
+      if (guiCheck) {
+        const home = mkdtempSync(join(realpathSync(process.env.RUNNER_TEMP), "hatecut-reference-gui-"));
+        try {
+          run(process.execPath, "scripts/verify-reference-model-gui.mjs", copy, home);
+          verifyPublicSpeech(cli, true, home);
+        } finally { rmSync(home, { recursive: true, force: true }); }
+      }
     }
     run("hdiutil", "detach", mount);
     mounted = false;

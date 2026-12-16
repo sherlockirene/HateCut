@@ -10,6 +10,8 @@ pub mod manuscript;
 pub mod media;
 pub mod perf;
 mod project;
+#[cfg(hatecut_reference_gui_check)]
+mod reference_gui_check;
 mod speech;
 mod startup;
 pub mod storage;
@@ -63,6 +65,13 @@ pub fn run() {
                     PageLoadEvent::Started => Step::Navigation,
                     PageLoadEvent::Finished => Step::Loaded,
                 });
+                #[cfg(hatecut_reference_gui_check)]
+                if payload.event() == PageLoadEvent::Finished
+                    && payload.url().scheme() == "tauri"
+                    && payload.url().host_str() == Some("localhost")
+                {
+                    reference_gui_check::start(web);
+                }
             }
         })
         .manage(agent::Windows::default())
@@ -123,6 +132,9 @@ pub fn run() {
             updates::update_download,
             updates::update_install,
             components::component_action,
+            distribution::open_reference_model_link,
+            #[cfg(hatecut_reference_gui_check)]
+            reference_gui_check::reference_gui_receipt,
             desktop::snapshot_commands::project_snapshot,
             desktop::agent_commands::active_project,
             desktop::agent_commands::project_cli_activity,

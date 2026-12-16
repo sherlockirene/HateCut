@@ -22,25 +22,30 @@ pub(crate) fn reference_consent_path(components: &Path) -> PathBuf {
     components.join("reference-terms")
 }
 
+fn reference_dismissal_path(components: &Path) -> PathBuf {
+    components.join("reference-terms-dismissed")
+}
+
+fn has_terms_marker(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == REFERENCE_TERMS.len() as u64)
+        && fs::read_to_string(path).is_ok_and(|contents| contents == REFERENCE_TERMS)
+}
+
 pub(crate) fn model_terms_accepted(components: &Path) -> bool {
-    if !REFERENCE {
-        return true;
-    }
-    let path = reference_consent_path(components);
-    fs::symlink_metadata(&path)
-        .is_ok_and(|m| m.is_file() && m.len() == REFERENCE_TERMS.len() as u64)
-        && fs::read_to_string(&path).is_ok_and(|contents| contents == REFERENCE_TERMS)
+    !REFERENCE || has_terms_marker(&reference_consent_path(components))
 }
 
 pub(crate) fn consent_status(dir: &Path, configured: bool) -> Value {
-    json!({"terms":REFERENCE_TERMS,"accepted":model_terms_accepted(dir),"configured":configured})
+    json!({"terms":REFERENCE_TERMS,"accepted":model_terms_accepted(dir),"configured":configured,
+        "dismissed":has_terms_marker(&reference_dismissal_path(dir))})
 }
 
-pub(crate) fn accept_reference(
+pub(crate) fn save_reference_choice(
     dir: &Path,
     id: &str,
     input: Option<&str>,
     configured: bool,
+    accepted: bool,
 ) -> Result<()> {
     if !REFERENCE || id != REFERENCE_TERMS || input.is_some() || !configured {
         return Err(Error::new(
@@ -49,7 +54,11 @@ pub(crate) fn accept_reference(
         ));
     }
     fs::create_dir_all(dir).map_err(|e| Error::new("COMPONENT_IO", e.to_string()))?;
-    let path = reference_consent_path(dir);
+    let path = if accepted {
+        reference_consent_path(dir)
+    } else {
+        reference_dismissal_path(dir)
+    };
     crate::storage::check(&path)?;
     crate::components::atomic(&path, REFERENCE_TERMS.as_bytes())
 }
@@ -67,4 +76,39 @@ pub(crate) fn check_reference_scope(group: &str, data: &[u8]) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn open_reference_model_link(id: String) -> Result<()> {
+    // Only the pinned links in this list are reachable; there is no URL parameter.
+    #[cfg(target_os = "macos")]
+    if REFERENCE {
+        let links: Value =
+            serde_json::from_str(include_str!("../../src/platform/referenceModelLinks.json"))
+                .expect("bundled reference model links");
+        if let Some(url) = links.get(&id).and_then(Value::as_str) {
+            let url = url.to_owned();
+            use std::process::{Command, Stdio};
+            let opened = tauri::async_runtime::spawn_blocking(move || {
+                Command::new("/usr/bin/open")
+                    .arg(url)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+            })
+            .await
+            .unwrap_or(false);
+            if opened {
+                return Ok(());
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
+    Err(Error::new(
+        "COMPONENT_REFERENCE",
+        "无法打开模型来源，请稍后重试。",
+    ))
 }

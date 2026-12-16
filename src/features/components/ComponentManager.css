@@ -48,10 +48,11 @@ dialog.component-manager button, .component-open {
 }
 dialog.component-manager button:hover:enabled { background: var(--surface-hover); }
 .component-manager button:disabled { opacity: .5; }
-.component-manager :focus-visible, .component-open:focus-visible {
+dialog.component-manager :is(button, input, select, summary, a):focus-visible, .component-open:focus-visible {
   outline: 2px solid var(--text-muted);
   outline-offset: 2px;
 }
+dialog.component-manager:focus { outline: none; }
 dialog.component-manager {
   box-sizing: border-box;
   border-radius: 24px;
@@ -79,6 +80,8 @@ dialog.component-manager::backdrop { background: var(--confirmation-scrim); }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin: 15px 0;
   font-size: 13px;
   color: var(--text-muted);
@@ -197,3 +200,13 @@ dialog.component-manager button.component-primary:enabled:hover { background: va
   .component-manager .component-engine { border-bottom: 0; }
   .component-manager .component-engine .component-actions { max-width: 48%; }
 }
+
+.component-summary > div { min-width: 0; }
+dialog.component-reference-confirm { width: min(420px, calc(100vw - 32px)); }
+.component-reference-confirm h2 { margin-bottom: 8px; }
+.component-reference-confirm a { color: var(--accent-text); text-underline-offset: 3px; }
+.component-reference-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.component-reference-sources { margin-top: 10px; }
+.component-reference-sources summary { cursor: pointer; width: fit-content; color: var(--text-muted); }
+.component-reference-sources ul { margin: 6px 0 0; padding-inline-start: 20px; }
+.component-reference-sources li + li { margin-top: 4px; }

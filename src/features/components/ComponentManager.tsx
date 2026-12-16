@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  chooseComponentDirectory, readOrSelectNativeProfiles, requestComponent as request,
-  type ComponentCatalog as State, type ComponentItem as Item, type ComponentId as Id, type NativeProfiles,
+  chooseComponentDirectory, openNativeReferenceModelLink, readOrSelectNativeProfiles, referenceModelLinks, requestComponent as request,
+  type ComponentCatalog as State, type ComponentItem as Item, type ComponentId as Id, type NativeProfiles, type ReferenceModelLink,
 } from "../../platform/nativeComponents";
 import { AudioLines, PackageOpen, Text, X, Cpu, ScanText, Activity, Captions, Trash2, ChevronDown } from "lucide-react";
 import { formatCacheBytes } from "../projects/projectFiles";
@@ -23,6 +23,10 @@ function modelOriginal(id: Id) {
 type Target = Id | "all";
 const models: Id[] = ["runtime", "sensevoice", "align", "vad", "punctuate"];
 const order = Object.keys(options) as Id[];
+const rows = (state?: State): Item[] => order.map(id =>
+  state?.models.find(item => item.id === id) ?? { id, installed: false, bytes: 0 });
+const installedIds = (items: Item[]): Id[] => items.filter(item => item.installed).map(item => item.id);
+const hasPlans = (items: Item[], ids: Id[]) => ids.every(id => items.find(item => item.id === id)?.available);
 export const speechReady = (installed: Id[]) => models.slice(0, 4).every(id => installed.includes(id));
 
 export function modelQueue(target: Target, installed: Id[]): Id[] {
@@ -48,10 +52,12 @@ function provider(url: string) {
 let selectedDirectory = "";
 let prompted = false;
 
-export default function ComponentManager({ onReady, suggest, onSubtitle }: {
-  onReady?: () => void; suggest?: boolean; onSubtitle?: () => void;
+export default function ComponentManager({ onReady, suggest, onSubtitle, welcomeReference }: {
+  onReady?: () => void; suggest?: boolean; onSubtitle?: () => void; welcomeReference?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const referenceDialog = useRef<HTMLDialogElement>(null);
+  const referenceCancel = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<State>();
   const [profiles, setProfiles] = useState<NativeProfiles>();
   const [switching, setSwitching] = useState(false);
@@ -70,6 +76,13 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
   const running = !!busy || batch.length > 0 || switching;
   const [confirm, setConfirm] = useState<Id>();
   const [error, setError] = useState("");
+  const [enablingReference, setEnablingReference] = useState(false);
+  const [retryReferenceInstall, setRetryReferenceInstall] = useState(false);
+  const [referenceAgreement, setReferenceAgreement] = useState(false);
+  const [referenceLocalOnly, setReferenceLocalOnly] = useState(false);
+  const welcomeProbed = useRef(false);
+  const [referenceRetryTarget, setReferenceRetryTarget] = useState<Target>();
+  const consentPending = useRef(false);
   const [paused, setPaused] = useState<Target>();
 
   const [choosing, setChoosing] = useState(false);
@@ -91,7 +104,11 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
     setConfirm(undefined);
     try {
       const catalog = await request("catalog", "", input);
-      if (token === sequence.current) setState(catalog);
+      if (token === sequence.current && mounted.current) {
+        setState(catalog);
+        setReferenceLocalOnly(false);
+        return catalog;
+      }
     } catch (e) { if (token === sequence.current) report(e); }
     finally { if (token === sequence.current) setChecking(false); }
   }
@@ -138,7 +155,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
       if (!onReady && !automatic) void loadProfiles();
       ref.current?.showModal();
       setSource(selectedDirectory);
-      void refresh(selectedDirectory);
+      if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
+      else void refresh(selectedDirectory);
     } catch (e) {
       if (!automatic) { ref.current?.showModal(); report(e); }
     }
@@ -149,6 +167,17 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
     if (suggest && !prompted && typeof window !== "undefined") void show(true);
     return () => { mounted.current = false; };
   }, [suggest]);
+  useEffect(() => {
+    if (!welcomeReference || welcomeProbed.current) return;
+    welcomeProbed.current = true;
+    void request("list").then(local => {
+      const terms = local.referenceConsent;
+      if (!mounted.current || !terms?.configured || terms.accepted || terms.dismissed ||
+        ref.current?.open || document.querySelector('dialog[open], [role="alertdialog"]')) return;
+      setState(local);
+      setReferenceAgreement(true);
+    }).catch(() => { /* The manually opened component panel can report unavailable local status. */ });
+  }, [welcomeReference]);
 
   async function pick() {
     setChoosing(true);
@@ -158,33 +187,121 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
       return dir;
     } catch (e) { report(e); } finally { setChoosing(false); }
   }
-  const items: Item[] = order.map(id => state?.models.find(i => i.id === id) ?? { id, installed: false, bytes: 0 });
-  const installed = items.filter(i => i.installed).map(i => i.id);
+  const items = rows(state);
+  const installed = installedIds(items);
   const complete = models.every(id => installed.includes(id));
   const missing = modelQueue("all", installed);
-  const canInstall = (ids: Id[]) => ids.every(id => items.find(i => i.id === id)?.available);
+  const canInstall = (ids: Id[]) => hasPlans(items, ids);
   const amount = items.reduce((sum, item) => sum + (missing.includes(item.id) ? item.available?.download ?? 0 : 0), 0);
-  const disabled = running || choosing || checking;
+  const disabled = running || choosing || checking || enablingReference;
   const needsRuntime = !installed.includes("runtime");
   const offline = state?.source?.startsWith("/");
   const noSource = state?.source === "";
+  const reference = state?.referenceConsent;
+  const referenceLocked = reference?.configured === true && !reference.accepted;
+  const referenceCatalogFailed = reference?.accepted === true && !referenceLocalOnly && (!!referenceRetryTarget || (!complete && !canInstall(missing)));
 
-  async function apply(target: Target, remove = false) {
+  useEffect(() => {
+    const dialog = referenceDialog.current;
+    if (referenceAgreement && dialog && !dialog.open) {
+      dialog.showModal();
+      referenceCancel.current?.focus();
+    }
+  }, [referenceAgreement]);
+
+  function dismissReference() {
+    referenceDialog.current?.close();
+    setReferenceAgreement(false);
+  }
+
+  function requestInstall(target: Target) {
     if (disabled) return;
-    const queue: Id[] = remove && target !== "all" ? [target] : modelQueue(target, installed);
-    const input = state?.source;
-    if (!remove && !speechReady(installed)) pendingResume.current = true;
-    let latest = state;
+    if (referenceLocked && target !== "media") {
+      setError("");
+      setReferenceAgreement(true);
+      return;
+    }
+    if (reference?.accepted && referenceLocalOnly) {
+      setReferenceRetryTarget(target);
+      void installAfterConsent(target, reference.terms).catch(report);
+      return;
+    }
+    setReferenceRetryTarget(undefined);
+    void apply(target);
+  }
+
+  async function installAfterConsent(target: Target, terms: string) {
+    const checked = await refresh(selectedDirectory);
+    if (mounted.current) setReferenceLocalOnly(false);
+    if (!checked || !mounted.current) return;
+    if (checked.referenceConsent?.accepted !== true || checked.referenceConsent.terms !== terms) {
+      throw new Error("模型使用条款已经变化，请重新确认。");
+    }
+    const available = rows(checked);
+    const present = installedIds(available);
+    if (!checked.source || !hasPlans(available, modelQueue(target, present))) return;
+    setReferenceRetryTarget(undefined);
+    await apply(target, false, checked);
+  }
+
+  async function saveReferenceChoice(agreed: boolean) {
+    if (!referenceLocked || !reference?.terms || enablingReference || consentPending.current) return;
+    consentPending.current = true;
+    setEnablingReference(true);
+    setError("");
+    try {
+      const next = await request(agreed ? "accept-reference" : "dismiss-reference", reference.terms);
+      const receipt = next.referenceConsent;
+      if (receipt?.terms !== reference.terms || (agreed ? receipt.accepted !== true :
+        receipt.dismissed !== true || receipt.accepted !== false)) {
+        throw new Error(agreed ? "未能保存参考用途确认，请重试。" : "未能保存这次选择，请重试。");
+      }
+      if (!mounted.current) return;
+      dismissReference();
+      setState(next);
+      if (agreed) {
+        setReferenceLocalOnly(true);
+        setSource(selectedDirectory);
+        if (!ref.current?.open) ref.current?.showModal();
+      }
+      // No catalog fetch and no download until an install button is clicked.
+    } catch (e) {
+      if (mounted.current) report(e);
+    } finally {
+      consentPending.current = false;
+      if (mounted.current) setEnablingReference(false);
+    }
+  }
+
+  async function retryReferenceCheck() {
+    if (!reference?.accepted || !referenceRetryTarget || disabled) { await refresh(); return; }
+    try { await installAfterConsent(referenceRetryTarget, reference.terms); }
+    catch (e) { if (mounted.current) report(e); }
+  }
+
+  async function apply(target: Target, remove = false, checked?: State) {
+    if (running || choosing || (!checked && disabled)) return;
+    const initial = checked ?? state;
+    const initialItems = checked ? rows(checked) : items;
+    const initialInstalled = checked ? installedIds(initialItems) : installed;
+    const allInstalled = models.every(id => initialInstalled.includes(id));
+    const queue: Id[] = remove && target !== "all" ? [target] : modelQueue(target, initialInstalled);
+    const input = initial?.source;
+    if (!remove && !speechReady(initialInstalled)) pendingResume.current = true;
+    let latest = initial;
     let changed = false;
     setError("");
     setNotice("");
     setPlan(undefined);
     setConfirm(undefined);
     setPaused(undefined);
+    setRetryReferenceInstall(false);
     function merge(snapshot: State) {
-      setState(old => old && ({ ...old, models: old.models.map(item => ({
-        ...item, ...snapshot.models.find(i => i.id === item.id),
-      })) }));
+      setState(old => old && ({ ...old, models: old.models.map(item => {
+        const local = snapshot.models.find(row => row.id === item.id);
+        // Local status has no download plan; a partial install must not discard the signed catalog.
+        return { ...item, ...local, available: local?.available ?? item.available };
+      }) }));
     }
     function resume(snapshot: State) {
       if (!remove && !snapshot.override && mounted.current && pendingResume.current &&
@@ -194,7 +311,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
       }
     }
     try {
-      if (target === "all" && !complete && !offline && input) {
+      if (target === "all" && !allInstalled && input && !input.startsWith("/")) {
         setBatch(queue);
         let active = true;
         let polling = false;
@@ -230,7 +347,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
       for (const [index, id] of queue.entries()) {
         setBusy(id);
         setQueued(queue.slice(index + 1));
-        const item = items.find(i => i.id === id)!;
+        const item = initialItems.find(i => i.id === id)!;
         const op = remove ? "remove" : !item.installed ? "install"
           : item.version === item.available?.version ? "repair" : "update";
         let active = true;
@@ -257,9 +374,12 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
           window.clearInterval(timer);
         }
       }
-      if (target === "all") setNotice(complete ? "模型已校验并修复" : "所有模型已就绪");
+      if (target === "all") setNotice(allInstalled ? "模型已校验并修复" : "所有模型已就绪");
       if (latest) resume(latest);
     } catch (e) {
+      if (target === "all" && initial?.referenceConsent?.accepted && (e as { code?: string })?.code !== "COMPONENT_PAUSED") {
+        setRetryReferenceInstall(true);
+      }
       report(e);
     } finally {
       if (changed) {
@@ -283,34 +403,29 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
         <button type="button" aria-label={running ? "后台继续" : "关闭"} onClick={() => ref.current?.close()}><X size={16} /></button>
       </div>
       <div className="component-summary">
-        <span role="status">{switching ? "正在切换推理后端…" : checking ? "正在检查版本…" : busy ? "正在处理 " + options[busy].name :
-          batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
-          notice || (complete ? "四个模型已就绪" : state?.referenceConsent?.configured && !state.referenceConsent.accepted ? "参考模型未启用" : noSource ? "未配置组件下载源" : canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
+        <div>
+          <span role="status">{switching ? "正在切换推理后端…" : busy ? "正在处理 " + options[busy].name :
+            batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
+            checking ? "正在核对下载来源…" :
+            enablingReference ? "正在确认参考用途…" :
+            notice || (complete ? "四个模型已就绪" : referenceLocked || referenceLocalOnly ? "可安装推荐模型" :
+              referenceCatalogFailed ? "未能核对模型下载来源" : noSource ? "未配置组件下载源" :
+              canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
+        </div>
         {batch.length > 0 ? <button type="button" className="component-primary"
           disabled={pausing || !items.some(item => batch.includes(item.id) && item.progress)}
           onClick={() => {
             setPausing(true);
             void request("pause", "setup").catch(e => { setPausing(false); report(e); });
-          }}>暂停全部</button> : <button type="button" className="component-primary" disabled={disabled || !canInstall(missing)}
-          onClick={() => void apply("all")}>{paused === "all" ? "继续" : complete ? "一键修复" : "一键安装"}</button>}
+          }}>暂停全部</button> : referenceCatalogFailed ? <button type="button" className="component-primary"
+          disabled={disabled} onClick={() => void retryReferenceCheck()}>重试检查</button> :
+          <button type="button" className="component-primary" disabled={disabled || (!referenceLocked && !referenceLocalOnly && !canInstall(missing))}
+            onClick={() => requestInstall("all")}>{paused === "all" ? "继续" : complete ? "一键修复" : retryReferenceInstall ? "重试安装" :
+              reference?.configured ? "安装推荐模型" : "一键安装"}</button>}
       </div>
-      {state?.referenceConsent?.configured && !state.referenceConsent.accepted && (
-        <div className="component-reference-terms">
-          <p>参考模型供参考和学习；正常剪辑和导入字幕不需要启用。</p>
-          <details>
-            <summary>适用的原模型协议</summary>
-            <p>FunASR 模型协议 1.1：注明出处、作者并保留模型名；模型仅作为参考和学习使用。</p>
-            <p>可在浏览器查看原文：github.com/modelscope/FunASR/blob/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE</p>
-          </details>
-          <button type="button" disabled={running || checking} onClick={() => {
-            const terms = state.referenceConsent?.terms;
-            if (terms) void request("accept-reference", terms).then(() => refresh()).catch(report);
-          }}>同意按参考用途使用模型</button>
-        </div>
-      )}
       {profileError && <p role="alert">{profileError}</p>}
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !referenceAgreement && <p role="alert">{error}</p>}
       <div className="component-list">
         {profiles && !onReady ? <NativeProfileControl data={profiles}
           busy={running || choosing || !!plan || !!confirm} onChange={id => void loadProfiles(id)} /> :
@@ -323,7 +438,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
           const selected = expanded === id;
           const batching = batch.includes(id);
           const working = busy === id || (batching && !!progress);
-          const blocked = !canInstall(modelQueue(id, installed));
+          const mayRequest = (referenceLocked || referenceLocalOnly) && id !== "media" && !present;
+          const blocked = !mayRequest && !canInstall(modelQueue(id, installed));
           const percent = progress?.total ? Math.min(100, Math.floor(100 * progress.received / progress.total)) : undefined;
           const phase = progress?.phase === "load" ? "加载自检" : progress?.phase === "verify" ? "校验中" :
             progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
@@ -345,9 +461,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
                   </button>
                 </> : <>
                   {present && <button type="button" aria-label={"移除" + name} disabled={disabled} onClick={() => { setPlan(undefined); setConfirm(id); }}><Trash2 size={14} /></button>}
-                  {!available && !checking ? <small>{present ? "已安装" : id === "media" ? "暂未提供" : "不可用"}</small> :
+                  {!available && !checking && !mayRequest ? <small>{present ? "已安装" : id === "media" ? "暂未提供" : "暂不可用"}</small> :
                     <button type="button" title={blocked && available ? "运行库来源不可用" : undefined} disabled={disabled || blocked} className={present ? "" : "component-install"}
-                      onClick={() => { setConfirm(undefined); if (present && paused !== id) setPlan(id); else void apply(id); }}>
+                      aria-label={present ? undefined : "安装" + name}
+                      onClick={() => { setConfirm(undefined); if (present && paused !== id) setPlan(id); else requestInstall(id); }}>
                       {paused === id ? "继续" : present ? same ? "修复" : "更新" : "推荐安装"}
                     </button>}
                 </>}
@@ -360,27 +477,59 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
           </div>;
         })}
       </div>
-      {!checking && noSource && <p>已安装的模型仍可使用。要安装或修复组件，请在「高级选项」选择已签名的离线目录或指定下载源。</p>}
+      {!checking && noSource && !referenceLocked && <p>已安装的模型仍可使用。要安装或修复组件，请在「高级选项」选择已签名的离线目录或指定下载源。</p>}
       {!checking && !noSource && <p>{needsRuntime ? "首次安装模型会自动安装共用运行库。" : ""}基础 FFmpeg 已内置。</p>}
       {!checking && [...new Set(items.filter(i => i.id !== "media").map(i => i.error?.message).filter(Boolean))].map(message =>
         <p key={message} role="alert">{message}</p>)}
       <details className="component-settings">
         <summary>高级选项 · 组件来源</summary>
-        <button type="button" disabled={running || choosing} onClick={() => void pick()}>选择目录</button>
-        <button type="button" disabled={running || checking} onClick={() => { selectedDirectory = ""; setSource(""); void refresh(""); }}>恢复默认</button>
+        <button type="button" disabled={disabled} onClick={() => void pick()}>选择目录</button>
+        <button type="button" disabled={disabled} onClick={() => { selectedDirectory = ""; setSource(""); void refresh(""); }}>恢复默认</button>
         <div className="component-source">
-          <input aria-label="组件源" placeholder="默认下载源" value={source} disabled={running}
+          <input aria-label="组件源" placeholder="默认下载源" value={source} disabled={running || enablingReference}
             onChange={event => { setSource(event.target.value); setPlan(undefined); }} />
-          <button type="button" disabled={running || checking} onClick={() => { selectedDirectory = source.trim().startsWith("/") ? source.trim() : ""; void refresh(); }}>应用</button>
+          <button type="button" disabled={disabled} onClick={() => { selectedDirectory = source.trim().startsWith("/") ? source.trim() : ""; void refresh(); }}>应用</button>
         </div>
         <p>清单来源 · {state?.source || "未配置"}</p>
       </details>
       <div className="component-bottom">
-        <button type="button" disabled={running || checking} onClick={() => { void refresh(); if (!onReady) void loadProfiles(); }}>重新检查</button>
+        <button type="button" disabled={disabled} onClick={() => { void refresh(); if (!onReady) void loadProfiles(); }}>重新检查</button>
         {suggest && onSubtitle && !running && <button type="button" onClick={() => { ref.current?.close(); onSubtitle(); }}>选择已有字幕</button>}
         <button type="button" onClick={() => ref.current?.close()}>{running ? "后台继续" : "完成"}</button>
       </div>
       {running && <p>关闭此窗口后会继续处理。</p>}
     </dialog>
+    {referenceAgreement && <dialog ref={referenceDialog} className="component-manager component-reference-confirm"
+      aria-label="模型使用协议" onCancel={event => { event.preventDefault(); void saveReferenceChoice(false); }}>
+      <h2>模型使用协议</h2>
+      <p>本参考版的语音识别和字级对齐模型仅供参考与学习。其他模型遵循各自的协议。</p>
+      <p>也可以暂不启用，照常剪辑和导入字幕。</p>
+      <details className="component-reference-sources">
+        <summary>查看各模型协议与来源</summary>
+        <ul>
+          {([
+            ["funasr-terms", "FunASR 模型协议 1.1（原文）"],
+            ["sensevoice", "语音识别：SenseVoiceSmall · FunAudioLLM / Alibaba Group"],
+            ["alignment", "字级对齐：fa-zh · FunASR / Alibaba Group"],
+            ["vad", "语音检测：Silero VAD · Silero Team（上游标注 MIT）"],
+            ["punctuation", "智能标点：CT-Transformer · FunASR（上游模型卡标注 Apache 2.0）"],
+          ] as [ReferenceModelLink, string][]).map(([id, text]) => <li key={id}>
+            <a href={referenceModelLinks[id]} target="_blank" rel="noopener noreferrer" onClick={event => {
+              const opening = openNativeReferenceModelLink(id);
+              if (!opening) return;
+              event.preventDefault();
+              void opening.catch(report);
+            }}>{text}</a>
+          </li>)}
+        </ul>
+      </details>
+      {error && <p role="alert">{error}</p>}
+      <div className="component-reference-actions">
+        <button ref={referenceCancel} type="button" disabled={enablingReference}
+          onClick={() => void saveReferenceChoice(false)}>暂不启用</button>
+        <button type="button" className="component-primary" disabled={enablingReference}
+          onClick={() => void saveReferenceChoice(true)}>同意并继续</button>
+      </div>
+    </dialog>}
   </>;
 }

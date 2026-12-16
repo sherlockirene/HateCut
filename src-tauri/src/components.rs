@@ -705,8 +705,14 @@ pub(crate) fn operation_lock(dir: &Path) -> Result<File> {
 
 pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     let dir = root()?;
-    if op == "accept-reference" && crate::distribution::REFERENCE {
-        crate::distribution::accept_reference(&dir, id, input, !github::BASE.is_empty())?;
+    if matches!(op, "accept-reference" | "dismiss-reference") && crate::distribution::REFERENCE {
+        crate::distribution::save_reference_choice(
+            &dir,
+            id,
+            input,
+            !github::BASE.is_empty(),
+            op == "accept-reference",
+        )?;
         return Ok(list(&dir));
     }
     if matches!(op, "profiles" | "select") {

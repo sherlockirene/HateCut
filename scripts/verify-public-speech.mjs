@@ -6,21 +6,22 @@ import { mkdtempSync, realpathSync, rmSync, readFileSync, readdirSync } from "no
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-export function verifyPublicSpeech(cli, reference = false) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "hatecut-public-models-")));
+export function verifyPublicSpeech(cli, reference = false, installedHome) {
+  const home = installedHome ?? realpathSync(mkdtempSync(join(tmpdir(), "hatecut-public-models-")));
   try {
     const sandbox = '(version 1)(allow default)(deny process-exec (regex #"/gh$"))';
     const env = { HOME: home, PATH: "/usr/bin:/bin", TMPDIR: home, LC_ALL: "en_US.UTF-8" };
-    const cliCall = (...args) => {
-      const output = execFileSync("/usr/bin/sandbox-exec", ["-p", sandbox, cli, ...args],
+    const invoke = (rule, ...args) => {
+      const output = execFileSync("/usr/bin/sandbox-exec", ["-p", rule, cli, ...args],
         { cwd: home, env, encoding: "utf8", timeout: 900000 });
       const reply = JSON.parse(output);
       assert.equal(reply.ok, true);
       return reply.result;
     };
+    const cliCall = (...args) => invoke(sandbox, ...args);
     const wanted = ["runtime", "sensevoice", "align", "vad", "punctuate"];
     const before = cliCall("components", "list");
-    if (reference) {
+    if (reference && !installedHome) {
       assert.equal(before.source, "");
       assert.equal(before.referenceConsent?.accepted, false);
       assert.equal(before.referenceConsent?.configured, true);
@@ -50,8 +51,8 @@ export function verifyPublicSpeech(cli, reference = false) {
     } else {
       assert.match(ready.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);
     }
-    assert.ok(wanted.every(id => before.models.some(x => x.id === id && !x.installed)));
-    const after = cliCall("components", "setup");
+    if (!installedHome) assert.ok(wanted.every(id => before.models.some(x => x.id === id && !x.installed)));
+    const after = installedHome ? before : cliCall("components", "setup");
     for (const id of wanted) assert.equal(after.models.find(x => x.id === id)?.installed, true, id);
 
     const asset = join(dirname(cli), "../Resources/intro-demo/recording.flac");
@@ -61,7 +62,8 @@ export function verifyPublicSpeech(cli, reference = false) {
     execFileSync(join(dirname(cli), "PodcastMedia/ffmpeg"),
       ["-v", "error", "-i", asset, "-t", "27", "-c:a", "pcm_s16le", "-y", sample], { env });
     const project = join(home, "check.podedit");
-    const edit = (...args) => cliCall("--project", project, ...args);
+    const inferPolicy = installedHome ? sandbox + "(deny network*)" : sandbox;
+    const edit = (...args) => invoke(inferPolicy, "--project", project, ...args);
     edit("project", "create");
     edit("asset", "add", "--input", sample);
     edit("speech", "prepare");
@@ -82,8 +84,9 @@ export function verifyPublicSpeech(cli, reference = false) {
       assert.equal(createHash("sha256").update(readFileSync(program)).digest("hex"), bundled.worker.sha256);
       console.log("Cold library-only runtime and this exact bundled worker served all local speech tasks.");
     }
-    console.log("Anonymous first-run setup and real fictional-Mandarin transcription, alignment and punctuation verified.");
+    console.log(installedHome ? "GUI-installed models served real fictional-Mandarin transcription, alignment and punctuation." :
+      "Anonymous first-run setup and real fictional-Mandarin transcription, alignment and punctuation verified.");
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    if (!installedHome) rmSync(home, { recursive: true, force: true });
   }
 }

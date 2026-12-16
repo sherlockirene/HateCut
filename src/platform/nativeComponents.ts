@@ -1,13 +1,14 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import referenceModelLinks from "./referenceModelLinks.json";
 
 export type ComponentId = "sensevoice" | "align" | "vad" | "punctuate" | "runtime" | "media";
 type ComponentPlan = { version: string; download: number; bytes: number; required: number; urls: string[] };
 export type ComponentItem = { available?: ComponentPlan; error?: { message: string }; id: ComponentId;
   installed: boolean; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
 export type ComponentCatalog = { models: ComponentItem[]; source?: string; override: boolean; hasSpeechPreference?: boolean;
-  referenceConsent?: { terms: string; accepted: boolean; configured: boolean } };
-type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference";
+  referenceConsent?: { terms: string; accepted: boolean; configured: boolean; dismissed?: boolean } };
+type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference" | "dismiss-reference";
 type Profile = { id: string; name: string; version: string; worker: string; managed: boolean; punctuation: boolean };
 export type NativeProfiles = {
   profiles: Profile[];
@@ -29,4 +30,11 @@ export function readOrSelectNativeProfiles(id?: string) {
 
 export function chooseComponentDirectory() {
   return open({ directory: true, multiple: false, title: "选择已签名的组件目录" });
+}
+
+export { referenceModelLinks };
+export type ReferenceModelLink = keyof typeof referenceModelLinks;
+
+export function openNativeReferenceModelLink(id: ReferenceModelLink) {
+  return isTauri() ? invoke<void>("open_reference_model_link", { id }) : undefined;
 }

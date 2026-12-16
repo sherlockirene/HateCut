@@ -26,6 +26,7 @@ fn repository(slug: &str) -> bool {
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(hatecut_internal)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_preview)");
+    println!("cargo:rustc-check-cfg=cfg(hatecut_reference_gui_check)");
     // Only the tag packaging step sets this. A checkout, a PR or a
     // GITHUB_REPOSITORY value by itself cannot opt the client into updates.
     let mut updates = String::new();
@@ -56,6 +57,11 @@ fn main() {
                     "{repo}/.github/workflows/public-reference-app-build.yml@refs/heads/main"
                 );
         assert!(event == "push" || reference_check);
+        if reference_check && setting("HATECUT_REFERENCE_GUI_CHECK") == "1" {
+            assert_eq!(repo, "sherlockirene/HateCut");
+            assert_eq!(setting("GITHUB_REPOSITORY_ID"), "1498136827");
+            println!("cargo:rustc-cfg=hatecut_reference_gui_check");
+        }
         assert_eq!(setting("HATECUT_REPO_FORK"), "false");
         assert_eq!(
             setting("HATECUT_REPO_PRIVATE"),

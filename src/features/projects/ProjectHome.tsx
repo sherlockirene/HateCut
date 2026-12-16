@@ -166,7 +166,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
         </div>
         <div className="project-toolbar-group">
           {onConnectCodex && <UpdateDialog disabled={creating || busy || Boolean(menu || confirmation || rename)} />}
-          {onConnectCodex && <ComponentManager />}
+          {onConnectCodex && <ComponentManager welcomeReference={!creating} />}
           {onConnectCodex && <StorageDialog disabled={busy || creating || Boolean(loading)} projects={projects} onRefresh={onReload} />}
           {onConnectCodex && <button type="button" disabled={busy} title="安装本地 CLI 和播客剪辑技能"
             onClick={() => void act(onConnectCodex)}><Plug size={14} aria-hidden />连接 Codex</button>}
