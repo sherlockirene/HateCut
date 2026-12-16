@@ -1,6 +1,12 @@
-name: fa-zh ONNX conversion (verification only)
+name: fa-zh ONNX verification and opt-in reference release
 on:
   workflow_dispatch:
+    inputs:
+      publish_reference:
+        description: Publish the fixed standalone fa-zh reference/learning component (not the app)
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -32,6 +38,7 @@ jobs:
           OMP_NUM_THREADS: '4'
           TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
           HF_HUB_OFFLINE: '1'
+          PUBLISH_REFERENCE: ${{ inputs.publish_reference }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -48,7 +55,7 @@ jobs:
           license=7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8
           fetch 'https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE' MODEL_LICENSE "$license"
           fetch 'https://raw.githubusercontent.com/modelscope/FunASR/main/MODEL_LICENSE' current-model-license "$license"
-          echo 'fa-zh (Alibaba Group), FunASR Model Open Source License Agreement 1.1. Verification only; no distribution.'
+          echo 'fa-zh (Alibaba Group), FunASR Model Open Source License Agreement 1.1. This build step does not publish.'
           hf=https://huggingface.co/funasr/fa-zh/resolve/d7701644d6e336f093501241beca010519c0986f
           fetch "$hf/model.pt" fa-zh/model.pt f34ede558af831fb504206b25f1c2f27ca2f77753c26c4dd38d03323153b6f73
           fetch "$hf/config.yaml" fa-zh/config.yaml bf673207f2a2e2263403d64adec49666166c047dc74bc03153b0e7882f8d09b4
@@ -126,4 +133,45 @@ jobs:
               start = end
           assert checked == 2 and len(lengths) == 2
           PY
-          echo 'Verified only; temporary weights and ONNX graph deleted on exit. No assets or Releases created.'
+          if [ "$PUBLISH_REFERENCE" = true ]; then
+            sha=7d196f7d3be148b6a0add92754467d1e647d0fccd4c59e5e53e89beef97b2d00
+            printf '%s  align.onnx\n' "$sha" | sha256sum -c -
+            stage="$RUNNER_TEMP/fa-zh-reference"
+            mkdir "$stage"
+            gzip -1 -n -c align.onnx > "$stage/speech-align.onnx.gz"
+            gzip -cd "$stage/speech-align.onnx.gz" | sha256sum | grep -F "$sha "
+            cp MODEL_LICENSE "$stage/MODEL_LICENSE"
+            cp "$repo/docs/fa-zh-reference.md" "$stage/SOURCE.md"
+            (cd "$stage"; sha256sum MODEL_LICENSE SOURCE.md speech-align.onnx.gz > SHA256SUMS.txt)
+            echo 'Verified reference files prepared. Original weights and uncompressed export deleted.'
+          else
+            echo 'Verified only; temporary weights and ONNX graph deleted on exit. No assets or Releases created.'
+          fi
+      - if: inputs.publish_reference
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: fa-zh-reference-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fa-zh-reference/*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish-reference:
+    if: inputs.publish_reference
+    needs: convert-and-align
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      PUBLISH_REFERENCE: ${{ inputs.publish_reference }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Publish the verified single model as a non-latest prerelease
+        run: python3 -B scripts/publish-fa-zh-reference.py
+        env:
+          GH_TOKEN: ${{ github.token }}
