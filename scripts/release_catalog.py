@@ -90,6 +90,8 @@ def signed(repo, tag, arch, group, listing, key):
         subprocess.run(['/usr/bin/openssl', 'dgst', '-sha256', '-verify', pem,
             '-signature', sig, file], check=True, stdout=subprocess.DEVNULL)
     result = json.loads(body)
+    require(result.get('purpose', 'production') == 'production',
+            'reference-only manifests do not authorize the stable app catalog')
     require(result['arch'] == ARCHES[arch] and result['id'] == group
             and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', result['version'])
             and tuple(e['name'] for e in result['files']) == GROUPS[group], 'complete signed model manifest')

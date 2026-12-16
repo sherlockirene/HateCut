@@ -72,6 +72,14 @@ class PublicCatalog(unittest.TestCase):
 
             with patch.object(catalog, 'get', side_effect=[body,sig]):
                 self.assertEqual(catalog.signed(REPO, 'tag', 'x64', GROUP, meta(body,sig), pub.read_bytes()), rows)
+            reference = json.dumps(dict(arch='x86_64', id=GROUP, version='2.0.0',
+                                        files=rows, purpose='reference-only')).encode()
+            doc.write_bytes(reference)
+            subprocess.run(['/usr/bin/openssl', 'dgst', '-sha256', '-sign', pem, '-out', file, doc], check=True)
+            ref_sig = file.read_bytes()
+            with patch.object(catalog, 'get', side_effect=[reference,ref_sig]):
+                with self.assertRaisesRegex(ValueError, 'reference-only'):
+                    catalog.signed(REPO, 'tag', 'x64', GROUP, meta(reference,ref_sig), pub.read_bytes())
             with patch.object(catalog, 'get', side_effect=[body,sig]):
                 with self.assertRaises(ValueError):
                     catalog.signed(REPO, 'tag','arm64', GROUP, meta(body,sig), pub.read_bytes())

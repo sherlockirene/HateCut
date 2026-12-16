@@ -5,7 +5,8 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { groups, nativeArch, writePayload } from "../manifest.mjs";
+import { nativeArch } from "../manifest.mjs";
+import { referenceManifests } from "../reference-manifests.mjs";
 
 const wanted = ["runtime", "sensevoice", "align", "vad", "punctuate"];
 const fixture = "src-tauri/resources/intro-demo/recording.flac";
@@ -13,15 +14,9 @@ const hash = data => createHash("sha256").update(data).digest("hex");
 
 async function reference(root, sourceMedia, cargoTarget) {
   const dir = join(root, "catalog");
-  const entries = JSON.parse(readFileSync(join(root, "entries.json"), "utf8"));
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const runtime = Object.fromEntries(entries.runtime.map(row => [row.name, row]));
   assert.equal(hash(readFileSync(fixture)), "559f34d40b5fb3e4aa1144a6ed1ec8a6b704e171ea4b0614ec08e8f68793d432");
-  for (const group of ["speech", "punctuate"]) {
-    const files = [];
-    for (const name of groups[group])
-      files.push(runtime[name] ?? entries.models[name] ?? await writePayload(group, name, join(root, "files"), dir));
-    const body = Buffer.from(JSON.stringify({ id: group, version: "0.1.0", arch: nativeArch(), files }));
+  for (const [group,body] of Object.entries(await referenceManifests(root, nativeArch(), dir))) {
     writeFileSync(join(dir, group + ".json"), body, { flag: "wx" });
     writeFileSync(join(dir, group + ".json.sig"), sign("sha256", body, privateKey), { flag: "wx" });
     console.log("Reference manifest SHA-256", group, hash(body));

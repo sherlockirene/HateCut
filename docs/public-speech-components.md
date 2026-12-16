@@ -27,3 +27,10 @@ node scripts/native-speech/test/qualify-runtime-install.mjs /private/tmp/my-runt
 If existing-model terms cannot be resolved, the [official Whisper model weights](https://github.com/openai/whisper#license) are MIT and [Qwen3-ForcedAligner-0.6B revision c7cbfc2](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/tree/c7cbfc2048c462b0d63a45797104fc9db3ad62b7) is Apache-2.0 (the original alignment checkpoint is about 1.84 GB). [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/5eb144179a02acc5e5ba31e748d22b0cf3e303b0) is also Apache-2.0. They are different runtimes/interfaces, not drop-in replacements for the current SenseVoice/CIF models. Switching would require a separate adapter, Chinese punctuation strategy, and correctness, disk and speed comparisons on Intel and Apple Silicon.
 
 Only after the exact entire model set is qualified for the intended use: build the complete manifests, sign with a **separate** component key, set the architecture-specific model prerelease configuration, then run a fresh anonymous full pipeline. A released build must not silently use the runtime fixture, the Tauri updater key, or a private source.
+
+## 公共 Release 与下一步
+
+- [Intel 运行库](https://github.com/sherlockirene/HateCut/releases/tag/v0.1.0-components-x64)和 [Apple Silicon 运行库](https://github.com/sherlockirene/HateCut/releases/tag/v0.1.0-components-arm64)只有三项本机运行库与许可、SHA-256 等说明，没有模型权重、签名组件清单或应用安装包。
+- [公共 fa-zh 参考下载](https://github.com/sherlockirene/HateCut/releases/tag/v0.1.0-components-common)适用于两种架构，带原模型名称、作者、固定原始来源与完整许可；这不是允诺商业或默认下发的普通使用许可。
+- [完整参考首装验收](../.github/workflows/public-speech-reference-check.yml)使用这些真实公开地址，在独立用户目录以一次性 RSA 签署临时清单，再通过真实 CLI 完成安装和处理。SenseVoice/CT 标点由原厂固定归档提供，Silero 也取上游原件。这些验收清单、签名和权重不会上传。清单上写明参考用途，正式 App 的发行前检查即使看到有效签名，也不能接受它。
+- 有完整正式使用许可后，采用独立的长期模型签名，仅签已审核的清单原始字节；发行前审核 Intel 和 Apple Silicon 两边的完整清单以及当前许可。单独的组件签名 Environment 不能替代对分发用途的批准，不能用应用的更新私钥签模型。
