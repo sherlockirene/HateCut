@@ -4,14 +4,14 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-reference'
-      - 'v0.1.20-rescue-reference'
+      - 'v0.1.20-finish-reference'
 permissions: {}
 concurrency:
   group: public-macos-release
   cancel-in-progress: false
 env:
   HATECUT_RELEASE_CHANNEL: ${{ endsWith(github.ref_name, '-reference') && 'reference' || 'public' }}
-  HATECUT_RECOVERY_SOURCE_RUN: ${{ github.ref_name == 'v0.1.20-rescue-reference' && '49735545420' || '' }}
+  HATECUT_RECOVERY_SOURCE_RUN: ${{ github.ref_name == 'v0.1.20-finish-reference' && '49735545420' || '' }}
   HATECUT_REPO_PRIVATE: 'false'
   HATECUT_REPO_FORK: 'false'
   HATECUT_PUBLIC_RELEASE_ENABLED: ${{ vars.HATECUT_PUBLIC_RELEASE_ENABLED }}
@@ -46,7 +46,7 @@ jobs:
 
   package:
     needs: gate
-    if: github.ref_name != 'v0.1.20-rescue-reference'
+    if: github.ref_name != 'v0.1.20-finish-reference'
     name: Build credential-free ${{ matrix.arch }} DMG
     strategy:
       fail-fast: false
@@ -130,7 +130,7 @@ jobs:
 
   verify:
     needs: [gate, package]
-    if: always() && needs.gate.result == 'success' && (needs.package.result == 'success' || github.ref_name == 'v0.1.20-rescue-reference')
+    if: always() && needs.gate.result == 'success' && (needs.package.result == 'success' || github.ref_name == 'v0.1.20-finish-reference')
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -170,6 +170,7 @@ jobs:
 
   sign:
     needs: verify
+    if: ${{ always() && !cancelled() && needs.verify.result == 'success' }}
     environment: ${{ endsWith(github.ref_name, '-reference') && 'public-reference-signing' || 'public-release-signing' }}
     runs-on: macos-26
     timeout-minutes: 12
@@ -194,7 +195,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           version="${version%-reference}"
-          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-fetch
+          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Verify exact x64 archive and pinned signing CLI without the secret
         env:
           GH_TOKEN: ${{ github.token }}
@@ -204,7 +205,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           version="${version%-reference}"
-          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-fetch
+          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Sign only verified arm64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -216,7 +217,7 @@ jobs:
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
           version="${version%-reference}"
-          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-sign
+          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-sign
       - name: Sign only verified x64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -228,7 +229,7 @@ jobs:
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
           version="${version%-reference}"
-          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-sign
+          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-sign
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-arm64-${{ github.run_attempt }}
@@ -244,6 +245,7 @@ jobs:
 
   publish:
     needs: sign
+    if: ${{ always() && !cancelled() && needs.sign.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 25
     permissions:

@@ -178,6 +178,13 @@ class PublicRelease(unittest.TestCase):
                     with self.assertRaises(subprocess.CalledProcessError):
                         package.verify_signature(path, version, sig, arch=arch)
 
+    def test_verified_recovery_is_not_skipped_merely_because_build_was_not_requested(self):
+        workflow = Path('.github/workflows/macos-public.yml').read_text()
+        _, after = workflow.split('\n  sign:\n')
+        signing, publish = after.split('\n  publish:\n')
+        self.assertIn("always() && !cancelled() && needs.verify.result == 'success'", signing)
+        self.assertIn("always() && !cancelled() && needs.sign.result == 'success'", publish)
+
     def test_only_protected_signer_and_promotion_have_extra_permissions(self):
         workflow = Path('.github/workflows/macos-public.yml').read_text()
         before, tail = workflow.split('\n  sign:\n')

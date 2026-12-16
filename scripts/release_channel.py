@@ -34,7 +34,7 @@ def reference():
 
 
 RECOVERY_RUN = '49735545420'
-RECOVERY_TRACK = 'v0.1.20-rescue-reference'
+RECOVERY_TRACK = 'v0.1.20-finish-reference'
 RECOVERY_RELEASE = 'v0.1.20-reference'
 RECOVERY_COMMIT = 'a4f78f80171ba22ce22dc3a84ef3b672145468b2'
 RECOVERY_REPO = 'sherlockirene/HateCut'
