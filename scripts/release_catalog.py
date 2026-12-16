@@ -16,6 +16,7 @@ GROUPS = {
                'model.int8.onnx', 'tokens.txt', 'align.onnx', 'vad.onnx'),
     'punctuate': ('punc.onnx',),
 }
+DEPENDENCY_PREFIX = 'speech-reference-0.1.0'
 ARCHES = {'arm64': 'aarch64', 'x64': 'x86_64'}
 UPSTREAM = {
     'model.int8.onnx': 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
@@ -33,7 +34,13 @@ def config():
     tags = {arch: os.environ.get('HATECUT_COMPONENT_TAG_'+arch.upper(), '')
             for arch in ARCHES}
     common = os.environ.get('HATECUT_COMPONENT_ALIGN_TAG', '')
+    dependencies = reference() and repository() == 'sherlockirene/HateCut'
+    prefix = os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX', '')
+    require(not prefix or (dependencies and prefix == DEPENDENCY_PREFIX and
+            set(tags.values()) == {common} == {'dependencies'}), 'exact reference dependency namespace')
     for arch, tag in {**tags, **({'common': common} if common else {})}.items():
+        if prefix:
+            continue
         require(re.fullmatch(r'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}-components-'+arch, tag)
                 and len(tag) < 80, f'configured public component tag ({arch})')
     try:
@@ -77,10 +84,10 @@ def require_file(items, name, size=None, digest=None):
             'missing or changed public model asset: '+name)
 
 
-def signed(repo, tag, arch, group, listing, key, expected=None):
+def signed(repo, tag, arch, group, listing, key, expected=None, prefix=''):
     root = f'https://github.com/{repo}/releases/download/{tag}'
-    body = get(f'{root}/{group}.json', 65536)
-    signing = get(f'{root}/{group}.json.sig', 4096)
+    body = get(f'{root}/{prefix}{group}.json', 65536)
+    signing = get(f'{root}/{prefix}{group}.json.sig', 4096)
     if expected is not None:
         require(reference() and sha256(body).hexdigest() == expected, 'exact reviewed reference manifest')
     else:
@@ -181,9 +188,39 @@ def reviewed_reference(arch, repo, tag, common, key, shared=None):
     print(f'Exact signed reference catalog and pinned native assets fetched anonymously: {arch}')
 
 
+
+def reference_dependencies(arch, repo, key, shared=None):
+    require(reference() and repo == 'sherlockirene/HateCut'
+            and os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX') == DEPENDENCY_PREFIX,
+            'only the explicit reference dependency namespace')
+    root = f'https://github.com/{repo}/releases/download/dependencies'
+    prefix = f'{DEPENDENCY_PREFIX}-{arch}-'
+    proof = get(f'{root}/{prefix}runtime-candidate.json', 65536)
+    require(sha256(proof).hexdigest() == REFERENCE_RUNTIME[arch], 'exact original native runtime proof')
+    compiled = json.loads(proof)['files'][:3]
+    require(tuple(row['name'] for row in compiled) == GROUPS['speech'][:3], 'exact dependency runtime inventory')
+    for group in GROUPS:
+        rows = signed(repo,'dependencies',arch,group,None,key,expected=REFERENCE_MANIFESTS[arch,group],prefix=prefix)
+        if group == 'speech':
+            for entry, built in zip(rows[:3],compiled,strict=True):
+                require(all(entry[k] == built[k] for k in ('name','size','packed','sha256')),
+                        'signed dependency runtime identity')
+                payload = get(f'{root}/{prefix}speech-{entry["name"]}.gz', entry['packed'])
+                require(len(payload)==entry['packed'] and sha256(payload).hexdigest()==built['packedSha256'],
+                        'direct dependency runtime compressed checksum')
+    shared = set() if shared is None else shared
+    if root not in shared:
+        # The actual app acceptance downloads and verifies the complete compressed and uncompressed model.
+        asset_head(f'{root}/{DEPENDENCY_PREFIX}-speech-align.onnx.gz', ALIGN_SIZE)
+        shared.add(root)
+    print(f'Exact signed reference dependency catalog fetched anonymously: {arch}')
+
+
 def main(arch, shared=None):
     tags, common, key = config()
     repo = repository()
+    if tags[arch] == 'dependencies':
+        return reference_dependencies(arch,repo,key,shared)
     if reference() and repo == 'sherlockirene/HateCut' and tags[arch] == 'v0.1.1-components-'+arch:
         return reviewed_reference(arch,repo,tags[arch],common,key,shared)
     listing = assets(repo, tags[arch])

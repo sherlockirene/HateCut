@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 SLUG = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}')
 INTERNAL_KEY_SHA = '55355ba846654e599f6e9cf621b1c6be0913d8cf4ac292a3c6b9ce828a0e69c3'
@@ -75,6 +76,8 @@ def metadata():
         sources.extend(os.environ.get(k, '') for k in (
             'HATECUT_COMPONENT_TAG_ARM64', 'HATECUT_COMPONENT_TAG_X64',
             'HATECUT_COMPONENT_ALIGN_TAG', 'HATECUT_COMPONENT_PUBLIC_KEY_B64'))
+    if os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX'):
+        sources.append(os.environ['HATECUT_COMPONENT_DEPENDENCY_PREFIX'])
     return {'repository': repository(), 'repositoryId': os.environ['GITHUB_REPOSITORY_ID'],
             'channel': os.environ['HATECUT_RELEASE_CHANNEL'],
             'sourceConfigSha256': sha256(json.dumps(sources).encode()).hexdigest(),
@@ -103,4 +106,4 @@ def validate(event):
 
 
 if __name__ == '__main__':
-    print(json.dumps(validate('push')))
+    print(json.dumps(validate(sys.argv[1] if len(sys.argv) > 1 else 'push')))

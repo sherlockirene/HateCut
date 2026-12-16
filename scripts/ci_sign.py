@@ -74,7 +74,22 @@ def fetch_unsigned(folder, arch='arm64', public=False):
     meta = json.loads(subprocess.check_output(['gh', 'api', path]))
     archive = f'{arch}.app.tar.gz'
     prefix = f'unsigned-{arch}-' if public else 'unsigned-'
-    require(meta['name'] == prefix + os.environ['GITHUB_RUN_ATTEMPT']
+    attempt = os.environ['GITHUB_RUN_ATTEMPT']
+    if public and meta['name'] != prefix + attempt:
+        match = re.fullmatch(re.escape(prefix)+r'([1-9][0-9]*)',meta['name'])
+        require(match and int(match[1]) < int(attempt))
+        previous = match[1]
+        run_id = os.environ['GITHUB_RUN_ID']
+        jobs = json.loads(subprocess.check_output(['gh','api',
+            f'repos/{repo}/actions/runs/{run_id}/attempts/{previous}/jobs?per_page=100']))['jobs']
+        checked = [job for job in jobs if job['name'] == 'verify']
+        require(len(checked) == 1 and checked[0]['conclusion'] == 'success'
+                and checked[0]['status'] == 'completed' and str(checked[0]['run_attempt']) == previous
+                and str(checked[0]['run_id']) == run_id and checked[0]['head_sha'] == os.environ['GITHUB_SHA']
+                and any(step['name'].startswith('Validate source and readonly DMG')
+                        and step['conclusion'] == 'success' for step in checked[0]['steps']))
+        attempt = previous
+    require(meta['name'] == prefix + attempt
             and str(meta['workflow_run']['id']) == os.environ['GITHUB_RUN_ID']
             and meta['workflow_run']['head_sha'] == os.environ['GITHUB_SHA']
             and not meta['expired'] and 0 < meta['size_in_bytes'] <= 2**28)

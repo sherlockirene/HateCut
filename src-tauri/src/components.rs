@@ -323,11 +323,7 @@ impl Transfer<'_> {
                     "此版本仅提供内置基础音频工具。",
                 ));
             }
-            github::resolve(
-                github::COMPONENT_REPO,
-                github::component_asset_tag(name),
-                name,
-            )?
+            github::component_asset(name)?
         } else {
             (format!("{base}/{name}"), None)
         };

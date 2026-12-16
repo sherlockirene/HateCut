@@ -35,6 +35,7 @@ fn main() {
     let mut component_tag = String::new();
     let mut align_tag = String::new();
     let mut component_key = String::new();
+    let mut component_prefix = String::new();
     if setting("HATECUT_RELEASE_BUILD") == "1" {
         let channel = setting("HATECUT_RELEASE_CHANNEL");
         let internal = channel == "internal";
@@ -118,8 +119,15 @@ fn main() {
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
                 };
-                assert!(catalog_tag(&component_tag, suffix));
-                assert!(align_tag.is_empty() || catalog_tag(&align_tag, "common"));
+                if component_tag == "dependencies" {
+                    assert!(reference_preview && components == "sherlockirene/HateCut");
+                    assert_eq!(align_tag, component_tag);
+                    component_prefix = setting("HATECUT_COMPONENT_DEPENDENCY_PREFIX");
+                    assert_eq!(component_prefix, "speech-reference-0.1.0");
+                } else {
+                    assert!(catalog_tag(&component_tag, suffix));
+                    assert!(align_tag.is_empty() || catalog_tag(&align_tag, "common"));
+                }
                 component_key = setting("HATECUT_COMPONENT_PUBLIC_KEY_B64");
                 assert!(
                     (128..=4096).contains(&component_key.len())
@@ -145,5 +153,6 @@ fn main() {
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_TAG={component_tag}");
     println!("cargo:rustc-env=HATECUT_CLIENT_ALIGN_TAG={align_tag}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_KEY={component_key}");
+    println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_PREFIX={component_prefix}");
     tauri_build::build()
 }

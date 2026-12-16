@@ -113,12 +113,43 @@ def recovery_source(repository_id):
     return channel.RECOVERY_COMMIT
 
 
+def passed_artifact_attempt(kind, arch, artifacts, run_id, current, commit):
+    if int(current) <= 1:
+        return current
+    prefix = f'{kind}-{arch}-'
+    attempts = sorted({int(a['name'][len(prefix):]) for a in artifacts
+        if a['name'].startswith(prefix) and a['name'][len(prefix):].isdigit()
+           and not a['expired'] and 0 < int(a['name'][len(prefix):]) < int(current)}, reverse=True)
+    if not attempts:
+        return current
+    candidate = attempts[0]
+    job_name, step_prefix = {
+        'release-dmg': (f'Build credential-free {arch} DMG','Verify unsigned artifact inventory'),
+        'unsigned': ('verify','Validate source and readonly DMG'),
+        'signature': ('sign',f'Sign only verified {arch} bytes'),
+    }[kind]
+    rows = package.gh(f'/actions/runs/{run_id}/attempts/{candidate}/jobs?per_page=100')['jobs']
+    matches = [job for job in rows if job['name'] == job_name]
+    require(len(matches) == 1 and matches[0]['conclusion'] == 'success'
+            and matches[0]['status'] == 'completed' and matches[0]['run_attempt'] == candidate
+            and str(matches[0]['run_id']) == run_id and matches[0]['head_sha'] == commit
+            and any(step['name'].startswith(step_prefix) and step['conclusion'] == 'success'
+                    for step in matches[0]['steps']),
+            'previous same-run artifact step and its exact source completed successfully')
+    print(f'Using verified {kind} {arch} from attempt {candidate} of the same run and commit.')
+    return str(candidate)
+
+
 def artifact(kind, arch, names, origin=None):
     env = os.environ
     run_id, attempt, commit = origin or (env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT'], env['GITHUB_SHA'])
     name = f'{kind}-{arch}-{attempt}'
     rows = package.gh('/actions/runs/'+run_id+'/artifacts?per_page=100')['artifacts']
     matches = [a for a in rows if a['name'] == name]
+    if not matches and origin is None:
+        previous = passed_artifact_attempt(kind,arch,rows,run_id,attempt,commit)
+        name = f'{kind}-{arch}-{previous}'
+        matches = [a for a in rows if a['name'] == name]
     require(len(matches) == 1, 'single expected artifact: '+name)
     item = matches[0]
     run = item['workflow_run']

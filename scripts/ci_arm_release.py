@@ -141,6 +141,8 @@ def verify_embedded_channel(binary, arch='arm64'):
             tag = os.environ['HATECUT_COMPONENT_TAG_'+arch.upper()]
             expected.append(f'https://github.com/{source}/releases/download/{tag}')
             expected.append(os.environ['HATECUT_COMPONENT_PUBLIC_KEY_B64'])
+            if prefix := os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX'):
+                expected.append(prefix)
             alignment = os.getenv('HATECUT_COMPONENT_ALIGN_TAG', '')
             if alignment:
                 expected.append(alignment)

@@ -92,16 +92,18 @@ pub(super) fn plans(package: &Package, source: &str) -> Value {
             } else if online && id == "vad" {
                 (format!("{VAD_BASE}/silero_vad_v6.onnx"), e.size)
             } else {
-                let base = if online && id == "align" {
+                let name = format!("{}-{}.gz", package.id, e.name);
+                let url = if online {
                     format!(
-                        "{}/{}",
+                        "{}/{}/{}",
                         github::DOWNLOAD,
-                        github::component_asset_tag("speech-align.onnx.gz")
+                        github::component_asset_tag(&name),
+                        github::component_asset_name(&name),
                     )
                 } else {
-                    source.trim_end_matches('/').to_owned()
+                    format!("{}/{name}", source.trim_end_matches('/'))
                 };
-                (format!("{base}/{}-{}.gz", package.id, e.name), e.packed)
+                (url, e.packed)
             };
             urls.push(url);
             download += n;

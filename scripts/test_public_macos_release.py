@@ -41,6 +41,26 @@ class PublicCatalog(unittest.TestCase):
                 with patch.dict(os.environ, bad), self.assertRaises(ValueError):
                     catalog.config()
 
+    def test_dependencies_require_canonical_signed_reference_namespace(self):
+        fixture = b'-----BEGIN PUBLIC KEY-----\n' + b'x'*100 + b'\n-----END PUBLIC KEY-----\n'
+        with patch.dict(os.environ,GITHUB_REPOSITORY='sherlockirene/HateCut',
+            HATECUT_COMPONENT_REPOSITORY='sherlockirene/HateCut',
+            HATECUT_RELEASE_CHANNEL='reference',HATECUT_REFERENCE_COMPONENTS_APPROVED='true',
+            HATECUT_COMPONENT_TAG_ARM64='dependencies',HATECUT_COMPONENT_TAG_X64='dependencies',
+            HATECUT_COMPONENT_ALIGN_TAG='dependencies',
+            HATECUT_COMPONENT_DEPENDENCY_PREFIX=catalog.DEPENDENCY_PREFIX,
+            HATECUT_COMPONENT_PUBLIC_KEY_B64=base64.b64encode(fixture).decode()):
+            self.assertEqual(catalog.config()[1],'dependencies')
+            with patch.object(catalog,'reference_dependencies') as check:
+                catalog.main('arm64')
+                check.assert_called_once_with('arm64','sherlockirene/HateCut',fixture,None)
+            for bad in [dict(HATECUT_RELEASE_CHANNEL='public'),
+                        dict(HATECUT_COMPONENT_ALIGN_TAG='different'),
+                        dict(HATECUT_COMPONENT_DEPENDENCY_PREFIX=''),
+                        dict(HATECUT_COMPONENT_DEPENDENCY_PREFIX='another-prefix')]:
+                with patch.dict(os.environ,bad), self.assertRaises(ValueError):
+                    catalog.config()
+
     def test_direct_reference_fallback_cannot_authorize_a_stable_catalog(self):
         with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public'):
             with self.assertRaisesRegex(ValueError,'exact approved public reference catalog'):
@@ -153,6 +173,20 @@ class PublicRelease(unittest.TestCase):
             bad['jobs'][0][field] = value
             with patch.object(package, 'gh', side_effect=[origin,ref,arm,bad]), self.assertRaises(ValueError):
                 ci.recovery_source(1498136827)
+
+    def test_arm_reuses_only_a_successful_original_same_run_attempt(self):
+        rows = [dict(name='release-dmg-x64-2',expired=False),
+                dict(name='release-dmg-arm64-1',expired=False)]
+        original = dict(name='Build credential-free arm64 DMG',run_id=202,run_attempt=1,head_sha=SHA,
+                        conclusion='success',status='completed',
+                        steps=[dict(name='Verify unsigned artifact inventory',conclusion='success')])
+        with patch.object(package,'gh',return_value={'jobs':[original]}) as github:
+            self.assertEqual(ci.passed_artifact_attempt('release-dmg','arm64',rows,'202','2',SHA),'1')
+            self.assertIn('/attempts/1/jobs',github.call_args.args[0])
+        for field,value in [('head_sha','f'*40),('run_id',1),('run_attempt',2),('conclusion','failure')]:
+            with patch.object(package,'gh',return_value={'jobs':[dict(original,**{field:value})]}):
+                with self.assertRaises(ValueError):
+                    ci.passed_artifact_attempt('release-dmg','arm64',rows,'202','2',SHA)
 
     def test_reject_foreign_or_modified_actions_container(self):
         with io.BytesIO() as out:

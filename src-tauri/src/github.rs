@@ -33,6 +33,7 @@ pub const DOWNLOAD: &str = concat!(
     "/releases/download"
 );
 pub(crate) const CATALOG_TAG: &str = env!("HATECUT_CLIENT_COMPONENT_TAG");
+const COMPONENT_PREFIX: &str = env!("HATECUT_CLIENT_COMPONENT_PREFIX");
 pub(crate) const ALIGN_TAG: &str = env!("HATECUT_CLIENT_ALIGN_TAG");
 pub const BASE: &str = if COMPONENT_REPO.is_empty() {
     ""
@@ -67,6 +68,33 @@ pub(crate) fn component_asset_tag(name: &str) -> &str {
         }
     }
     BASE.rsplit('/').next().unwrap_or("")
+}
+
+fn dependency_name<'a>(prefix: &str, arch: &str, name: &'a str) -> std::borrow::Cow<'a, str> {
+    if prefix.is_empty() {
+        name.into()
+    } else if name == "speech-align.onnx.gz" {
+        format!("{prefix}-{name}").into()
+    } else {
+        format!("{prefix}-{arch}-{name}").into()
+    }
+}
+
+pub(crate) fn component_asset_name(name: &str) -> std::borrow::Cow<'_, str> {
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    dependency_name(COMPONENT_PREFIX, arch, name)
+}
+
+pub(crate) fn component_asset(name: &str) -> Result<(String, Option<String>)> {
+    resolve(
+        COMPONENT_REPO,
+        component_asset_tag(name),
+        &component_asset_name(name),
+    )
 }
 
 pub fn component_source(value: &str) -> bool {
@@ -155,7 +183,12 @@ pub fn resolve(repo: &'static str, tag: &str, name: &str) -> Result<(String, Opt
         || !tag
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-        || !tag.starts_with('v')
+        || (!tag.starts_with('v')
+            && !(tag == "dependencies"
+                && CATALOG_TAG == tag
+                && !COMPONENT_PREFIX.is_empty()
+                && repo == COMPONENT_REPO
+                && !cfg!(hatecut_internal)))
         || matches!(name, "" | "." | "..")
         || !name
             .bytes()
@@ -252,5 +285,32 @@ fn release_and_components_do_not_share_an_implicit_origin() {
         assert!(BASE.starts_with(&format!(
             "https://github.com/{COMPONENT_REPO}/releases/download/"
         )));
+    }
+}
+
+#[test]
+fn dependency_asset_names_keep_signed_architectures_separate() {
+    let prefix = "speech-reference-0.1.0";
+    assert_eq!(
+        dependency_name(prefix, "x64", "speech.json.sig"),
+        "speech-reference-0.1.0-x64-speech.json.sig"
+    );
+    assert_eq!(
+        dependency_name(prefix, "arm64", "speech.json"),
+        "speech-reference-0.1.0-arm64-speech.json"
+    );
+    assert_eq!(
+        dependency_name(prefix, "arm64", "speech-align.onnx.gz"),
+        "speech-reference-0.1.0-speech-align.onnx.gz"
+    );
+    assert_eq!(dependency_name("", "x64", "speech.json"), "speech.json");
+    if CATALOG_TAG == "dependencies" {
+        let (url, auth) = component_asset("speech-align.onnx.gz").unwrap();
+        assert_eq!(
+            url,
+            "https://github.com/sherlockirene/HateCut/releases/download/dependencies/speech-reference-0.1.0-speech-align.onnx.gz"
+        );
+        assert!(auth.is_none());
+        assert!(component_asset("../speech.json").is_err());
     }
 }
