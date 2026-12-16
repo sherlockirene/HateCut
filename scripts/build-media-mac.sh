@@ -30,7 +30,23 @@ if [ ! -d "$dest" ]; then
     if [ "$mode" = full ]; then
       ./configure --disable-autodetect --disable-network --disable-doc --disable-debug --enable-zlib
     else
-      ./configure --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug --disable-avdevice --disable-swscale --enable-zlib --enable-protocol=file,pipe --enable-demuxer=matroska,mov,wav,mp3,aac,flac,ogg,aiff,pcm_f32le --enable-decoder=aac,aac_latm,alac,ac3,eac3,mp3,mp3float,mp2,opus,vorbis,flac,pcm_* --enable-parser=aac,aac_latm,ac3,mpegaudio,opus,vorbis,flac --enable-filter=aresample,atrim,asetpts,apad,asettb,aformat,abuffer,abuffersink,anull --enable-encoder=pcm_f32le,pcm_s16le --enable-muxer=wav,pcm_s16le,pcm_f32le
+      base=(--disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug
+        --enable-zlib --enable-protocol=file,pipe
+        --enable-demuxer=matroska,mov,wav,mp3,aac,flac,ogg,aiff,pcm_f32le
+        --enable-decoder=aac,aac_latm,alac,ac3,eac3,mp3,mp3float,mp2,opus,vorbis,flac,pcm_\*
+        --enable-parser=aac,aac_latm,ac3,mpegaudio,opus,vorbis,flac
+        --enable-filter=aresample,atrim,asetpts,apad,asettb,aformat,abuffer,abuffersink,anull
+        --enable-encoder=pcm_f32le,pcm_s16le --enable-muxer=wav,pcm_s16le,pcm_f32le)
+      if [ "$mode" = ci-test ]; then
+        # Existing native test fixtures need lavfi, AAC, FLAC, and FFV1.
+        # These features are for tests only; the bundled profile stays unchanged.
+        ./configure "${base[@]}" --enable-avdevice --enable-swscale --enable-indev=lavfi \
+          --enable-filter=sine,aevalsrc,asetnsamples,aselect,anoisesrc,anullsrc,color,format,scale,null \
+          --enable-encoder=aac,flac,ffv1,wrapped_avframe --enable-decoder=ffv1,rawvideo,wrapped_avframe \
+          --enable-muxer=matroska,matroska_audio,mov,mp4,ipod,flac,adts,null
+      else
+        ./configure "${base[@]}" --disable-avdevice --disable-swscale
+      fi
     fi
     make -j6 ffmpeg ffprobe
     for tool in ffmpeg ffprobe; do

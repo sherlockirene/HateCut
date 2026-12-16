@@ -83,6 +83,27 @@ jobs:
             command -v ffmpeg >/dev/null || brew install ffmpeg
             ffprobe -version
           fi
+      - name: Build the pinned tools needed by the existing native fixture tests
+        if: env.HATECUT_RELEASE_CHANNEL == 'reference'
+        run: |
+          set -euo pipefail
+          temp="$(cd "$RUNNER_TEMP" && pwd -P)"
+          fixture_home="$(mktemp -d "$temp/reference-fixture-home.XXXXXX")"
+          target="$(mktemp -d "$temp/reference-cargo.XXXXXX")"
+          tools="$(HOME="$fixture_home" bash scripts/build-media-mac.sh ci-test)"
+          "$tools/ffmpeg" -version
+          "$tools/ffprobe" -version
+          "$tools/ffmpeg" -nostdin -v error -f lavfi -i 'sine=d=0.1,aselect=gte(t\,0)' \
+            -c:a aac "$fixture_home/fixture.mka"
+          test "$("$tools/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 "$fixture_home/fixture.mka")" = aac
+          mkdir -p "$target/debug/deps"
+          # Native fixtures first resolve the instance's own media tools; bare
+          # ffmpeg and ffprobe also use these exact bytes via GitHub PATH.
+          ln -s "$tools" "$target/debug/PodcastMedia"
+          ln -s "$tools" "$target/debug/deps/PodcastMedia"
+          printf 'CARGO_TARGET_DIR=%s\nPODCAST_TEST_FFMPEG=%s/ffmpeg\nPODCAST_TEST_FFPROBE=%s/ffprobe\n' \
+            "$target" "$tools" "$tools" >> "$GITHUB_ENV"
+          printf '%s\n' "$tools" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - name: Test, build normal Finder app and verify real anonymous model use
         run: node scripts/release-mac.mjs --public-dmg
