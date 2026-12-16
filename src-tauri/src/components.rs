@@ -100,7 +100,7 @@ fn slot_key(id: &str) -> &str {
         id
     }
 }
-fn pointer(dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn pointer(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{}.active", slot_key(id)))
 }
 pub(crate) fn current(dir: &Path, id: &str) -> Option<PathBuf> {

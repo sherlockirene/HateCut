@@ -558,6 +558,17 @@ fn confirmed(
 }
 
 impl Store {
+    pub(crate) fn reserve_idle_cache(
+        path: &Path,
+        owner: &str,
+    ) -> Result<(Maintenance, Option<File>)> {
+        let path = checked(path)?;
+        let maintenance = Maintenance::lock_idle(&path, owner)?;
+        ensure_detached(&path)?;
+        let speech = lock_if_present(&path.with_extension("speech.lock"))?;
+        Ok((maintenance, speech))
+    }
+
     pub(crate) fn home_preview(path: &Path, owner: &str) -> Result<DeletePreview> {
         let path = checked(path)?;
         if let Some((serial, work)) = background::preview(&path, owner)? {

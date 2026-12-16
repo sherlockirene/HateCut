@@ -41,11 +41,11 @@ pub(super) fn parts(dir: &Path) -> Result<Vec<Stamp>> {
             .file_name()
             .and_then(|s| s.to_str())
             .and_then(|s| s.strip_suffix(".part"))
-            .and_then(|s| s.split_once('-'))
+            .and_then(|s| s.rsplit_once('-'))
         else {
             continue;
         };
-        if IDS.contains(&id)
+        if (IDS.contains(&id) || id == "runtime-libs-v1")
             && digest.len() == 64
             && digest.bytes().all(|b| b.is_ascii_hexdigit())
             && let Ok(f) = Stamp::ordinary(&path)
@@ -57,18 +57,14 @@ pub(super) fn parts(dir: &Path) -> Result<Vec<Stamp>> {
     Ok(files)
 }
 
-pub(super) fn downloads(home: &Path, apply: bool) -> Result<Value> {
-    let dir = home
-        .join("Library/Application Support")
-        .join(ID)
-        .join("components");
-    check(&dir)?;
+pub(super) fn downloads(dir: &Path, apply: bool) -> Result<Value> {
+    check(dir)?;
     let _lock = if apply && dir.try_exists().map_err(failed)? {
-        Some(installer_guard(&dir)?)
+        Some(installer_guard(dir)?)
     } else {
         None
     };
-    let files = parts(&dir)?;
+    let files = parts(dir)?;
     let bytes: u64 = files.iter().map(|f| f.len).sum();
     let items = files
         .iter()
@@ -104,7 +100,7 @@ fn basic_media() -> bool {
 }
 
 fn installed(dir: &Path, id: &str) -> Option<PathBuf> {
-    let pointer = dir.join(format!("{id}.active"));
+    let pointer = components::pointer(dir, id);
     check(&pointer).ok()?;
     if !fs::metadata(&pointer).is_ok_and(|m| m.is_file() && m.len() < 160) {
         return None;
@@ -153,7 +149,7 @@ pub(super) fn verify(dir: &Path, id: &str, path: &Stamp, files: &[Stamp]) -> Res
     components::verify_installed(id, &path.path)
 }
 
-pub(super) fn rows(dir: &Path) -> Result<Vec<Row>> {
+pub(super) fn rows(dir: &Path, can_remove_models: bool) -> Result<Vec<Row>> {
     let mut result = vec![];
     let parts = parts(dir)?;
     let installer_busy = check(&dir.join("lock")).is_err()
@@ -213,7 +209,16 @@ pub(super) fn rows(dir: &Path) -> Result<Vec<Row>> {
         };
         let Ok(parts) = components::names(id)?
             .iter()
-            .map(|n| Stamp::ordinary(&path.join(n)))
+            .map(|n| {
+                let path = path.join(n);
+                if can_remove_models {
+                    Stamp::ordinary(&path)
+                } else if fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+                    Stamp::new(&path)
+                } else {
+                    Err(stale())
+                }
+            })
             .collect::<Result<Vec<_>>>()
         else {
             continue;
@@ -226,7 +231,9 @@ pub(super) fn rows(dir: &Path) -> Result<Vec<Row>> {
             parts.iter().map(|s| s.path.clone()).collect(),
             bytes,
         );
-        if matches!(id, "vad" | "punctuate" | "media") {
+        if !can_remove_models {
+            row.note.push_str(" 请在「模型与组件」管理。");
+        } else if matches!(id, "vad" | "punctuate" | "media") {
             let reason = if installer_busy || in_use {
                 Some("语音、媒体或安装任务进行中，稍后重试。")
             } else if id == "media" && !basic_media() {

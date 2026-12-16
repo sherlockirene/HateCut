@@ -16,7 +16,12 @@ const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 const name = json("src-tauri/tauri.conf.json").productName;
-const identifier = "com.podcasteditor.desktop";
+const identifier = json("src-tauri/tauri.conf.json").identifier;
+
+export function macIdentity(channel) {
+  if (channel === "reference") return { name: "HateCut Reference", identifier: "com.hatecut.reference" };
+  return { name, identifier: channel === "public" ? "com.hatecut.desktop" : identifier };
+}
 
 export function releaseName(version, rustVersion, arch, label = name) {
   assert.match(version, /^\d+\.\d+\.\d+(-[\w.-]+)?$/);
@@ -149,7 +154,7 @@ function release() {
   const dependencyCheck = process.argv.includes("--reference-dependency-check");
   const publicTag = process.argv.includes("--public-dmg") || dependencyCheck;
   const reference = publicTag && process.env.HATECUT_RELEASE_CHANNEL === "reference";
-  const identity = reference ? { name: "HateCut Reference", identifier: "com.hatecut.reference" } : { name, identifier };
+  const identity = macIdentity(reference ? "reference" : publicTag ? "public" : "internal");
   const dmgOnly = armTag || intelPreview || publicTag;
   if (publicTag) {
     assert.ok(!armTag && !intelPreview && ["public","reference"].includes(process.env.HATECUT_RELEASE_CHANNEL));
@@ -202,11 +207,11 @@ function release() {
     process.env.PODCAST_ARM_MATRIX_SHA256 = digest;
     matrix = { binary, digest };
   } else if (!intelPreview) {
-    // The shared regression suite includes regular-app-only behaviors.
-    // The exact reference configuration is then exercised using the mounted shipped application.
-    if (reference) delete process.env.HATECUT_RELEASE_BUILD;
+    // Source/legacy regression first. Both public identities are then checked
+    // through the actual assembled app's read-only storage command.
+    if (publicTag) delete process.env.HATECUT_RELEASE_BUILD;
     run("cargo", "test", ...cargo);
-    if (reference) process.env.HATECUT_RELEASE_BUILD = "1";
+    if (publicTag) process.env.HATECUT_RELEASE_BUILD = "1";
   }
   process.env.CI = "true";
   process.env.LC_ALL = "en_US.UTF-8";
@@ -215,7 +220,7 @@ function release() {
   const features = performance ? ["--features", "speech-perf-preview"] :
     intelPreview ? ["--features", "intel-artifact-preview"] : [];
   const config = publicTag || distribution?.channel === "public"
-    ? ["--config", JSON.stringify({ ...(reference ? {productName: identity.name, identifier: identity.identifier} : {}),
+    ? ["--config", JSON.stringify({ productName: identity.name, identifier: identity.identifier,
       plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
   const speechStage = publicTag ? mkdtempSync(join(tmpdir(), "app-speech-")) : undefined;
   try {

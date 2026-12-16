@@ -1,5 +1,6 @@
 mod optional;
 mod projects;
+mod scoped;
 mod selection;
 mod webkit;
 
@@ -126,19 +127,19 @@ fn home() -> Result<PathBuf> {
         .canonicalize()
         .map_err(failed)
 }
-fn require_regular_storage() -> Result<()> {
-    if crate::distribution::REFERENCE {
-        return Err(Error::new(
-            "STORAGE_REFERENCE_ISOLATED",
-            "参考预览不清理正式版的系统存储。可在「模型与组件」管理预览模型。",
-        ));
-    }
-    Ok(())
-}
+const SCOPED: Option<&str> = if crate::distribution::REFERENCE || crate::distribution::PUBLIC {
+    Some(ID)
+} else {
+    None
+};
 
 pub fn run(op: &str, apply: bool) -> Result<Value> {
-    require_regular_storage()?;
-    run_at(&home()?, op, apply)
+    let home = home()?;
+    if let Some(id) = SCOPED {
+        scoped::run(&home, id, op, apply)
+    } else {
+        run_at(&home, op, apply)
+    }
 }
 
 fn run_at(home: &Path, op: &str, apply: bool) -> Result<Value> {
@@ -160,7 +161,13 @@ fn run_at(home: &Path, op: &str, apply: bool) -> Result<Value> {
         None
     };
     if op == "downloads" {
-        return optional::downloads(home, apply);
+        return optional::downloads(
+            &home
+                .join("Library/Application Support")
+                .join(ID)
+                .join("components"),
+            apply,
+        );
     }
     let data = home.join("Library/Application Support").join(ID);
     let components = data.join("components");
@@ -300,10 +307,10 @@ pub async fn storage_action(
     projects: Option<Vec<String>>,
     token: Option<String>,
 ) -> Result<Value> {
-    require_regular_storage()?;
     if webview.label() != "main" {
         return Err(unsafe_path());
     }
+    scoped::check_action(SCOPED, &op)?;
     let window = webview.label().to_owned();
     let namespace = if matches!(op.as_str(), "inspect" | "clean") {
         webkit::namespace(&webview).await
@@ -317,6 +324,7 @@ pub async fn storage_action(
         if matches!(op.as_str(), "inspect" | "clean") {
             return selection::select(
                 &home,
+                SCOPED,
                 namespace,
                 window,
                 &op,

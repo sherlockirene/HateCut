@@ -100,7 +100,26 @@ pub(super) fn lock(db: &Stamp, sources: &[Stamp], guard: &Stamp, files: &[Stamp]
     Ok(file)
 }
 
-fn row(id: &str, path: &Path, home: &Path) -> Result<Option<Row>> {
+pub(super) fn protected_location(home: &Path, path: &Path) -> bool {
+    [
+        "Library",
+        ".config",
+        ".local/share",
+        ".agents",
+        ".Trash",
+        "Applications",
+    ]
+    .iter()
+    .any(|root| path.starts_with(home.join(root)))
+        || ["/Applications", "/Library", "/System", "/private", "/usr"]
+            .iter()
+            .any(|root| !home.starts_with(root) && path.starts_with(root))
+}
+
+fn row(id: &str, path: &Path, home: &Path, scoped: Option<&str>) -> Result<Option<Row>> {
+    if scoped.is_some() && protected_location(home, path) {
+        return Ok(None);
+    }
     check(path)?;
     let root = pcm_cache::directory(path);
     check(&root)?;
@@ -136,7 +155,11 @@ fn row(id: &str, path: &Path, home: &Path) -> Result<Option<Row>> {
     let mut row = Row::info(
         id,
         &name,
-        "清理试听音频和波形，关闭本项目全量缓存，之后按需重建。保留剪辑和逐字稿。",
+        if scoped.is_some() {
+            "清理试听音频和波形；按项目原有设置重建。保留剪辑和逐字稿。"
+        } else {
+            "清理试听音频和波形，关闭本项目全量缓存，之后按需重建。保留剪辑和逐字稿。"
+        },
         vec![root.clone()],
         bytes,
     );
@@ -144,8 +167,11 @@ fn row(id: &str, path: &Path, home: &Path) -> Result<Option<Row>> {
         row.note = "原始素材不全或无法读取，暂不清理项目缓存。".into();
         return Ok(Some(row));
     };
+    let idle = scoped
+        .map(|_| Store::reserve_idle_cache(path, "main"))
+        .transpose();
     let guard = Stamp::ordinary(&root.join("guard"))?;
-    if guard_file(&guard).is_err() {
+    if idle.is_err() || guard_file(&guard).is_err() {
         row.note = "正在使用项目缓存，请待试听、导出或处理结束。".into();
         return Ok(Some(row));
     }
@@ -154,10 +180,11 @@ fn row(id: &str, path: &Path, home: &Path) -> Result<Option<Row>> {
         sources,
         guard,
         files,
+        disable_retention: scoped.is_none(),
     })))
 }
 
-pub(super) fn rows(ids: &[String], home: &Path) -> Result<Vec<Row>> {
+pub(super) fn rows(ids: &[String], home: &Path, scoped: Option<&str>) -> Result<Vec<Row>> {
     let known = KNOWN.lock().map_err(|_| busy())?.clone();
     let mut seen = HashSet::new();
     let mut rows = vec![];
@@ -165,7 +192,7 @@ pub(super) fn rows(ids: &[String], home: &Path) -> Result<Vec<Row>> {
         let Some((_, path)) = known.iter().find(|(key, _)| key == id) else {
             continue;
         };
-        match row(id, path, home) {
+        match row(id, path, home, scoped) {
             Ok(Some(item)) => rows.push(item),
             Ok(None) => {}
             Err(_) => rows.push(Row::info(

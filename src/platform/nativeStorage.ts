@@ -10,6 +10,8 @@ export type StoragePlan = {
   bytes: number;
   items: StorageItem[];
   projectBytes?: number;
+  cleanableBytes?: number;
+  scoped?: boolean;
   applied?: boolean;
   token?: string;
   results?: StorageResult[];

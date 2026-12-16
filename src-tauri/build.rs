@@ -26,6 +26,7 @@ fn repository(slug: &str) -> bool {
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(hatecut_internal)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_preview)");
+    println!("cargo:rustc-check-cfg=cfg(hatecut_public_release)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_gui_check)");
     // Only the tag packaging step sets this. A checkout, a PR or a
     // GITHUB_REPOSITORY value by itself cannot opt the client into updates.
@@ -82,6 +83,8 @@ fn main() {
         );
         if reference_preview {
             println!("cargo:rustc-cfg=hatecut_reference_preview");
+        } else if channel == "public" {
+            println!("cargo:rustc-cfg=hatecut_public_release");
         }
         updates = repo;
         assert!(repository(&updates), "invalid GitHub repository");

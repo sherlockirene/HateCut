@@ -34,7 +34,7 @@ def fresh(v, rows):
 
 def identity():
     return ('HateCut Reference', 'com.hatecut.reference') if channel.reference() else (
-        package.PRODUCT, package.ID)
+        package.PRODUCT, 'com.hatecut.desktop')
 
 
 def release_dmg(v, arch):

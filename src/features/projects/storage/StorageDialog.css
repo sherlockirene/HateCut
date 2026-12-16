@@ -88,6 +88,7 @@ dialog.storage-dialog button:disabled { opacity: .5; }
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
 }
+.storage-dialog .storage-totals[data-scoped] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .storage-totals > div { padding: 0 20px; }
 .storage-totals > div + div { border-left: 1px solid var(--border-control); }
 .storage-totals span, .storage-section h3, .storage-danger summary, .storage-copy strong {

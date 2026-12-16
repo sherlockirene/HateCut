@@ -54,3 +54,13 @@ test("重置与卸载明确永久影响并保留 Codex", () => {
     expect(page).toContain(op === "reset" ? "保留应用程序" : "当前应用也会被删除");
   }
 });
+
+test("公开版展示本版占用和可清理估算，不提供全量重置或卸载", () => {
+  const plan = { bytes: 8192, projectBytes: 2048, cleanableBytes: 3072, scoped: true, items };
+  const noop = () => {};
+  const page = renderToStaticMarkup(<StoragePlanView action="inspect" plan={plan} selected={[]}
+    onToggle={noop} onPreview={noop} onConfirm={noop} onClose={noop} />);
+  for (const label of ["本版应用数据", "已知项目缓存", "可清理估算", "3 KiB"]) expect(page).toContain(label);
+  expect(page).not.toContain("重置应用数据");
+  expect(page).not.toContain("退出并卸载");
+});

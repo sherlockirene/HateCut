@@ -7,8 +7,11 @@ use std::{
 };
 
 pub(crate) const REFERENCE: bool = cfg!(hatecut_reference_preview);
+pub(crate) const PUBLIC: bool = cfg!(hatecut_public_release);
 pub(crate) const BUNDLE: &str = if REFERENCE {
     "com.hatecut.reference"
+} else if PUBLIC {
+    "com.hatecut.desktop"
 } else {
     "com.podcasteditor.desktop"
 };

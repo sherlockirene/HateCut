@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { releaseName, publish } from "./release-mac.mjs";
+import { releaseName, publish, macIdentity } from "./release-mac.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,4 +94,10 @@ test("Intel 验证包只接受手动公开主分支运行，拒绝发布和密�
     { TAURI_SIGNING_PRIVATE_KEY: "synthetic-blocked-key" }]) {
     assert.throws(() => verifyIntelArtifactContext({ ...env, ...patch }, "x64"));
   }
+});
+
+test("public stable has its own permanent identity without moving the reference or legacy app", () => {
+  assert.deepEqual(macIdentity("public"), { name: "HateCut", identifier: "com.hatecut.desktop" });
+  assert.deepEqual(macIdentity("reference"), { name: "HateCut Reference", identifier: "com.hatecut.reference" });
+  assert.equal(macIdentity("internal").identifier, "com.podcasteditor.desktop");
 });

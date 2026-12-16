@@ -154,7 +154,7 @@ class PublicRelease(unittest.TestCase):
         with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public'):
             ci.fresh('0.1.18', [dict(tag_name='v99.1.0-reference')])
             self.assertEqual(ci.app_tag('0.1.18'), 'v0.1.18')
-            self.assertEqual(ci.identity()[1], 'com.podcasteditor.desktop')
+            self.assertEqual(ci.identity()[1], 'com.hatecut.desktop')
 
     def test_recovery_requires_exact_origin_and_independently_approved_attempts(self):
         origin = dict(head_sha=ci.channel.RECOVERY_COMMIT, head_branch=ci.channel.RECOVERY_RELEASE,

@@ -117,6 +117,7 @@ pub(super) enum Target {
         sources: Vec<Stamp>,
         guard: Stamp,
         files: Vec<Stamp>,
+        disable_retention: bool,
     },
 }
 
@@ -246,7 +247,7 @@ fn inventory(
         let path = PathBuf::from(item["path"].as_str().ok_or_else(stale)?);
         let mut bytes = item["bytes"].as_u64().unwrap_or_default();
         if name == "模型与组件" {
-            for row in optional::rows(&path)? {
+            for row in optional::rows(&path, true)? {
                 bytes = bytes.saturating_sub(row.bytes);
                 rows.push(row);
             }
@@ -317,7 +318,7 @@ fn inventory(
         row.bytes += bytes;
         row.paths.push(path);
     }
-    let projects = projects::rows(known, home)?;
+    let projects = projects::rows(known, home, None)?;
     let external = projects.iter().map(|r| r.bytes).sum();
     rows.extend(projects);
     rows.extend(info.into_values());
@@ -357,19 +358,27 @@ fn chosen(rows: Vec<Row>, selected: &[String]) -> Result<Vec<Row>> {
     Ok(result)
 }
 
-fn execute(rows: &[Row], home: &Path, namespace: Option<&str>) -> Result<(bool, Vec<Value>)> {
+fn execute(
+    rows: &[Row],
+    home: &Path,
+    scoped: Option<&str>,
+    namespace: Option<&str>,
+) -> Result<(bool, Vec<Value>)> {
     let mut disk = false;
     let mut locks = Vec::<File>::new();
+    let mut idle_projects = Vec::new();
 
     let components = home
         .join("Library/Application Support")
-        .join(ID)
+        .join(scoped.unwrap_or(ID))
         .join("components");
     let changes_components = rows
         .iter()
         .any(|r| matches!(&r.target, Target::Optional { .. } | Target::Downloads(_)));
     if changes_components {
-        check_activity(&home.join(".local/share/podcast-desktop/agent/activity"))?;
+        if scoped.is_none() {
+            check_activity(&home.join(".local/share/podcast-desktop/agent/activity"))?;
+        }
         locks.push(optional::installer_guard(&components)?);
         if rows
             .iter()
@@ -383,7 +392,7 @@ fn execute(rows: &[Row], home: &Path, namespace: Option<&str>) -> Result<(bool, 
         match &row.target {
             Target::Locked => return Err(stale()),
             Target::Disk(scope, stamp) => {
-                if namespace != Some(scope.as_str()) {
+                if namespace != Some(scope.as_str()) || scoped.is_some_and(|id| id != scope) {
                     return Err(stale());
                 }
                 stamp.verify()?;
@@ -395,6 +404,9 @@ fn execute(rows: &[Row], home: &Path, namespace: Option<&str>) -> Result<(bool, 
                 }
             }
             Target::Optional { name, dir, files } => {
+                if scoped.is_some() {
+                    return Err(stale());
+                }
                 dir.verify()?;
                 optional::verify(&components, name, dir, files)?;
             }
@@ -403,7 +415,17 @@ fn execute(rows: &[Row], home: &Path, namespace: Option<&str>) -> Result<(bool, 
                 sources,
                 guard,
                 files,
+                disable_retention,
             } => {
+                if scoped.is_some() {
+                    if *disable_retention || projects::protected_location(home, &database.path) {
+                        return Err(stale());
+                    }
+                    idle_projects.push(crate::live::Store::reserve_idle_cache(
+                        &database.path,
+                        "main",
+                    )?);
+                }
                 locks.push(projects::lock(database, sources, guard, files)?);
             }
         }
@@ -434,7 +456,12 @@ fn apply_row(target: &Target) -> Result<()> {
         Target::Downloads(files)
         | Target::Optional { files, .. }
         | Target::Project { files, .. } => {
-            if let Target::Project { database, .. } = target {
+            if let Target::Project {
+                database,
+                disable_retention: true,
+                ..
+            } = target
+            {
                 crate::project::retention::disable(&database.path)?;
             }
             for stamp in files {
@@ -456,6 +483,7 @@ fn apply_row(target: &Target) -> Result<()> {
 )]
 pub(super) fn select(
     home: &Path,
+    scoped: Option<&str>,
     namespace: Option<&str>,
     window: String,
     op: &str,
@@ -476,12 +504,23 @@ pub(super) fn select(
     if apply && op == "inspect" {
         return Err(unsafe_path());
     }
-    let (rows, bytes, project_bytes) = inventory(home, namespace, &known)?;
+    let (rows, bytes, project_bytes) = if let Some(id) = scoped {
+        scoped::inventory(home, id, namespace, &known)?
+    } else {
+        inventory(home, namespace, &known)?
+    };
     if op == "inspect" {
-        return Ok((
-            json!({"items":rows,"bytes":bytes,"projectBytes":project_bytes}),
-            false,
-        ));
+        let mut view = json!({"items":rows,"bytes":bytes,"projectBytes":project_bytes});
+        if scoped.is_some() {
+            view["scoped"] = json!(true);
+            view["cleanableBytes"] = json!(
+                rows.iter()
+                    .filter(|row| row.group != "locked")
+                    .map(|row| row.bytes)
+                    .sum::<u64>()
+            );
+        }
+        return Ok((view, false));
     }
     let rows = chosen(rows, &selected)?;
     // Verify the specific selected package before offering confirmation. Files
@@ -506,7 +545,7 @@ pub(super) fn select(
     if !permit.matches(&window, op, token) || permit.rows != rows {
         return Err(stale());
     }
-    let (disk, results) = execute(&rows, home, namespace)?;
+    let (disk, results) = execute(&rows, home, scoped, namespace)?;
     result["results"] = json!(results);
     Ok((result, disk))
 }

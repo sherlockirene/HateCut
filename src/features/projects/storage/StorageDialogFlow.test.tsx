@@ -312,3 +312,27 @@ it("检查中阻止原生 cancel，检查完成与关闭时把焦点交给安全
   expect(dialog.open).toBe(false);
   expect(document.activeElement).toBe(getButton("存储与卸载"));
 });
+
+it("公开版入口仅按所选清理，并刷新本版占用与已知项目缓存", async () => {
+  const scoped = { ...inventory, scoped: true, cleanableBytes: 3072 };
+  const selected = { items: [items[0]], token: "scope-clean", bytes: 1024, applied: false };
+  const after = { ...scoped, bytes: 4096, items: items.slice(1), cleanableBytes: 2048 };
+  invoke.mockResolvedValueOnce(scoped).mockResolvedValueOnce(selected)
+    .mockResolvedValueOnce({ ...selected, applied: true, results: [receipt.results[0]] })
+    .mockResolvedValueOnce(after);
+  await open();
+  expect(host.textContent).toContain("本版应用数据");
+  expect(host.textContent).toContain("已知项目缓存");
+  expect(host.textContent).toContain("可清理估算");
+  expect(host.textContent).not.toMatch(/重置应用数据|退出并卸载/);
+  await choose("测试下载");
+  await press("查看清理清单");
+  await press("确认清理");
+  expect(invoke.mock.calls).toEqual([
+    request("inspect"), request("clean", { selected: ["downloads"] }),
+    request("clean", { selected: ["downloads"], apply: true, token: "scope-clean" }), request("inspect"),
+  ]);
+  expect(host.textContent).toContain("本版应用数据4 KiB");
+  expect(host.textContent).toContain("可清理估算2 KiB");
+  expect(refresh).toHaveBeenCalledOnce();
+});

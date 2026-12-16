@@ -520,6 +520,8 @@ podcastctl components remove --id media
 
 ## macOS 存储与卸载
 
+公开参考版和公开正式版的 `storage inspect` 仅盘点本版本，返回 `scoped: true`、`bytes`、`projectBytes`、`cleanableBytes` 和 `items[]`（`id`、`name`、`note`、`group`、`paths`、`bytes`）。无窗口的 CLI 不统计外部项目缓存、不清理 WebKit；`storage downloads` 可预览本版本的中断下载，显式 `--apply` 才放弃断点。共享 CLI 和技能不计入总量。公开两版拒绝全量 `models`、`reset`、`uninstall`（`STORAGE_SCOPE`），模型在「模型与组件」管理。以下旧版兼容命令仅适用于非公开构建。
+
 不传工程路径。以下命令只预览，返回 `items[]`（`name`、`path`、`bytes`）、合计 `bytes` 和 `applied`。按文件逻辑长度统计，嵌套路径及同一设备上的同一 inode 只计一次；实际释放量可能受其他硬链接、文件系统共享块和快照影响。
 
 | 命令 | 范围 |
@@ -542,7 +544,7 @@ podcastctl components remove --id media
 
 ### Apple Silicon 离线组件目录
 
-如果已有适用于 macOS 14 或更高版本的签名组件包（完整或精简），解压后使用 `podcastctl components catalog --input DIRECTORY` 查看语音、标点。通过 `components install --id speech --input DIRECTORY` 安装语音，再以相同方式安装 punctuate。精简目录中的 upstream.txt 指示从 sherpa-onnx 官方 GitHub 获取标准权重。只匹配内置哈希，校验压缩归档和签名清单中的目标文件。完整包不联网。download 和 required 计入上游归档及本地压缩文件。暂停后使用同一目录重试，网络失败返回 COMPONENT_SOURCE，校验或模型加载失败返回 COMPONENT_INVALID。语音包不提供可选的完整 FFmpeg。先移除标点再移除语音，或执行 storage models 清理全部组件。
+如果已有适用于 macOS 14 或更高版本的签名组件包（完整或精简），解压后使用 `podcastctl components catalog --input DIRECTORY` 查看语音、标点。通过 `components install --id speech --input DIRECTORY` 安装语音，再以相同方式安装 punctuate。精简目录中的 upstream.txt 指示从 sherpa-onnx 官方 GitHub 获取标准权重。只匹配内置哈希，校验压缩归档和签名清单中的目标文件。完整包不联网。download 和 required 计入上游归档及本地压缩文件。暂停后使用同一目录重试，网络失败返回 COMPONENT_SOURCE，校验或模型加载失败返回 COMPONENT_INVALID。语音包不提供可选的完整 FFmpeg。先移除标点再移除语音。仅旧版兼容构建提供 storage models 清理全部组件。
 
 ### 一键准备语音
 

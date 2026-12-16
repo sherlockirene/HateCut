@@ -8,7 +8,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   demo status|preview --live              仅 macOS 开发版；空闲首页使用临时工程预览，不接收文件路径
   storage inspect                         查看应用存储
   storage downloads [--apply]             仅清理中断下载，放弃续传
-  storage models|reset|uninstall [--apply]  默认预览，清理全部模型、重置或卸载；保留 Codex 技能和集成
+  storage models|reset|uninstall [--apply]  仅旧版兼容构建；默认预览，保留 Codex 技能和集成
   update verify --input DIRECTORY        验证本地签名更新包
   update check [--input LOOPBACK_URL]     检查构建时指定的更新源（未配置时不联网）
   update download --output FILE [--input LOOPBACK_URL]  下载并验证升级包

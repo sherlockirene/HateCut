@@ -83,11 +83,12 @@ export function StoragePlanView({ action, plan, selected, results, onToggle, onP
   return <>
     <div className="storage-body">
       {overview ? <>
-        <div className="storage-totals">
-          <div><span><HardDrive size={15} aria-hidden />应用数据</span><strong>{format(plan.bytes)}</strong></div>
+        <div className="storage-totals" data-scoped={plan.scoped || undefined}>
+          <div><span><HardDrive size={15} aria-hidden />{plan.scoped ? "本版应用数据" : "应用数据"}</span><strong>{format(plan.bytes)}</strong></div>
           <div><span><Files size={15} aria-hidden />已知项目缓存</span><strong>{format(plan.projectBytes ?? 0)}</strong></div>
+          {plan.scoped && <div><span><ArrowDown size={15} aria-hidden />可清理估算</span><strong>{format(plan.cleanableBytes ?? 0)}</strong></div>}
         </div>
-        <p className="storage-caption">按文件大小估算，不含应用本体。仅统计最近列表中可读取的外部项目缓存。</p>
+        <p className="storage-caption">按文件大小估算，不含应用本体。仅统计最近列表中可读取的外部项目缓存。{plan.scoped && "共享工具和其他版本不计入，实际释放量可能不同。"}</p>
         {!!results?.length && <div className="storage-feedback" role="status">
           <strong>{settled === results.length ? "已处理所选项目" : "部分项目未完成"} · {settled} / {results.length}</strong>
           {results.filter(r => !r.success).map(r => <p key={r.id}>{r.name}：{r.message || "请重新检查。"}</p>)}
@@ -123,7 +124,7 @@ export function StoragePlanView({ action, plan, selected, results, onToggle, onP
             overview={overview} checked={overview && picked.includes(item)} onToggle={onToggle} />)}</div>
         </section>;
       })}
-      {overview && <details className="storage-danger">
+      {overview && !plan.scoped && <details className="storage-danger">
         <summary><TriangleAlert size={15} aria-hidden />重置与卸载<ChevronRight size={14} aria-hidden /></summary>
         <p>两项操作都会退出应用并永久删除内部工程和媒体副本，请先备份。保留 Codex 技能和集成。</p>
         <div className="storage-buttons">

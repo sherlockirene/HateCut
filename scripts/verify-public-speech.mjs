@@ -72,9 +72,14 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
       assert.ok(track[stage]?.done > 0 && track[stage]?.failed === 0, stage);
     }
     assert.ok(edit("document", "read").charCount > 0);
+    const store = join(home, "Library", "Application Support",
+      reference ? "com.hatecut.reference" : "com.hatecut.desktop", "components");
+    const storage = invoke(sandbox + "(deny network*)", "storage", "inspect");
+    assert.equal(storage.scoped, true);
+    assert.equal(storage.projectBytes, 0);
+    assert.ok(storage.items.some(row => row.id === "runtime" && row.group === "locked" && row.bytes > 0
+      && row.paths.every(path => path.startsWith(store + "/"))));
     if (bundled) {
-      const store = join(home, "Library", "Application Support",
-        reference ? "com.hatecut.reference" : "com.podcasteditor.desktop", "components");
       const active = readFileSync(join(store, "runtime-libs-v1.active"), "utf8");
       assert.match(active, /^runtime-libs-v1-[A-Za-z0-9]+$/);
       assert.deepEqual(readdirSync(join(store, active)).sort(), [

@@ -77,7 +77,7 @@
 - `platform/nativeProjects.ts` 核验工程、读取缺失素材信息、接入系统打开事件和活跃工程标记；`AppShell` 决定何时挂载、何时切回首页，以及如何提示。开发演示不进入真实最近记录。
 - `manuscript/speech/speechSession.ts` 串行任务写入并淘汰过期读回；`nativeSpeechQueue.ts` 封装进度、句子复核和队列协议；`nativeSpeechWorker.ts` 负责工作进程事件通道及租约、焦点、播放预算传输。前端 `useSpeechJobs.ts` 仍拥有轮询、计时和文稿版本发布；`useProjectExit.tsx` 拥有退回首页的确认与继续/暂停，`nativeProjectAudio.ts` 只接收会话号和选择。Rust 仍决定何时真正取消后台任务。
 - `features/projects/recent/` 按列表刷新和显示分工：`useRecentProjects` 先交付基础项目，再经 `platform/nativeProjects.ts` 补齐缓存与标题；`RecentProjectsView` 用 props 呈现列表和转发操作。`AppShell` 仍决定何时加载、维护路由和原生文件打开订阅；`ProjectHome` 保留菜单、确认和首页诊断。
-- `features/projects/storage/` 负责存储与卸载：`StorageDialog` 管原生模态和焦点，`StoragePlanView` 显示清单，`useStorageDialog` 管预览、确认与刷新的顺序。`platform/nativeStorage.ts` 适配 `storage_action` 请求与返回类型，原生仍是令牌和实际清理的权威。
+- `features/projects/storage/` 负责存储与卸载：`StorageDialog` 管原生模态和焦点，`StoragePlanView` 显示清单，`useStorageDialog` 管预览、确认与刷新的顺序。`platform/nativeStorage.ts` 适配 `storage_action` 请求与返回类型，原生仍是令牌和实际清理的权威。 公开参考版与正式版由原生 `storage/scoped.rs` 盘点各自目录，旧版清理兼容路径不共享。
 - 首页「体验示例」由用户主动打开。`project/intro_demo.rs` 从内置录音和时间表创建独立工程，沿用正常标记、剪辑、快照和导出服务；不把带本机路径的数据库打进应用。它与开发期的测试信号演示无关。
 - 文稿同步：`SharedSourceEditor` 接收轮询和语音通知，`manuscript/document/useMainDocument.ts` 按工程、版本合并读取，增量断档才重读整稿。`platform/nativeManuscript.ts` 适配原生文稿协议，删字/历史重试复用原操作 ID。CLI 与界面都读 Rust 已提交的数据。见[文稿同步规格](spec/2026-12-15-manuscript-sync-spec.md)。
 - `project/store.rs` 管工程与 SQLite 事务，`history.rs` 管撤销与重做，`files.rs` 管工程文件，`snapshots.rs` 管工程快照。`track_documents.rs` 管轨道文稿。`editing/manuscript_projection.rs` 生成桌面与 CLI 共用的主序列文稿投影，`project/render.rs` 协调试听与导出。`live.rs` 是兼容导出，不是第二套引擎。

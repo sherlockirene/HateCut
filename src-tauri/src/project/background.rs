@@ -225,6 +225,16 @@ impl Maintenance {
             work: e.work.clone(),
         })
     }
+    // Disk cleanup never pauses a job. Reserve the project while it is idle,
+    // so a queued desktop decoder cannot start between checking and unlinking.
+    pub(crate) fn lock_idle(path: &Path, owner: &str) -> Result<Self> {
+        let guard = Self::lock(path, owner)?;
+        if Arc::strong_count(&guard.work) > 2 {
+            return Err(busy());
+        }
+        Ok(guard)
+    }
+
     pub(crate) fn work(&self) -> &Work {
         &self.work
     }
