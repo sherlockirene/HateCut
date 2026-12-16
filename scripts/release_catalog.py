@@ -17,6 +17,7 @@ GROUPS = {
     'punctuate': ('punc.onnx',),
 }
 DEPENDENCY_PREFIX = 'speech-reference-0.1.0'
+PRODUCTION_PREFIX = 'speech-production-0.1.0'
 ARCHES = {'arm64': 'aarch64', 'x64': 'x86_64'}
 UPSTREAM = {
     'model.int8.onnx': 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
@@ -34,10 +35,10 @@ def config():
     tags = {arch: os.environ.get('HATECUT_COMPONENT_TAG_'+arch.upper(), '')
             for arch in ARCHES}
     common = os.environ.get('HATECUT_COMPONENT_ALIGN_TAG', '')
-    dependencies = reference() and repository() == 'sherlockirene/HateCut'
+    expected_prefix = DEPENDENCY_PREFIX if reference() else PRODUCTION_PREFIX
     prefix = os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX', '')
-    require(not prefix or (dependencies and prefix == DEPENDENCY_PREFIX and
-            set(tags.values()) == {common} == {'dependencies'}), 'exact reference dependency namespace')
+    require(not prefix or (repository() == 'sherlockirene/HateCut' and prefix == expected_prefix and
+            set(tags.values()) == {common} == {'dependencies'}), 'exact channel dependency namespace')
     for arch, tag in {**tags, **({'common': common} if common else {})}.items():
         if prefix:
             continue
@@ -92,7 +93,7 @@ def signed(repo, tag, arch, group, listing, key, expected=None, prefix=''):
         require(reference() and sha256(body).hexdigest() == expected, 'exact reviewed reference manifest')
     else:
         for name, data in [(group+'.json', body), (group+'.json.sig', signing)]:
-            require_file(listing, name, len(data), sha256(data).hexdigest())
+            require_file(listing, prefix + name, len(data), sha256(data).hexdigest())
     with TemporaryDirectory() as tmp:
         file = Path(tmp)/'manifest.json'
         sig = Path(tmp)/'manifest.sig'
@@ -101,9 +102,9 @@ def signed(repo, tag, arch, group, listing, key, expected=None, prefix=''):
         subprocess.run(['/usr/bin/openssl', 'dgst', '-sha256', '-verify', pem,
             '-signature', sig, file], check=True, stdout=subprocess.DEVNULL)
     result = json.loads(body)
-    purpose = result.get('purpose', 'production')
+    purpose = result.get('purpose')
     require(purpose == ('reference-only' if reference() else 'production'),
-            'reference-only manifests do not authorize the stable app catalog')
+            'only an explicit matching purpose is valid; reference-only manifests cannot authorize stable')
     require(result['arch'] == ARCHES[arch] and result['id'] == group
             and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', result['version'])
             and tuple(e['name'] for e in result['files']) == GROUPS[group], 'complete signed model manifest')
@@ -216,11 +217,48 @@ def reference_dependencies(arch, repo, key, shared=None):
     print(f'Exact signed reference dependency catalog fetched anonymously: {arch}')
 
 
+
+def production_dependencies(arch, repo, key, shared=None):
+    require(not reference() and repo == 'sherlockirene/HateCut'
+            and os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX') == PRODUCTION_PREFIX,
+            'only the explicit stable dependency namespace')
+    listing = assets(repo, 'dependencies')
+    prefix = f'{PRODUCTION_PREFIX}-{arch}-'
+    runtime_prefix = f'{DEPENDENCY_PREFIX}-{arch}-'
+    root = f'https://github.com/{repo}/releases/download/dependencies'
+    proof = get(f'{root}/{runtime_prefix}runtime-candidate.json', 65536)
+    require(sha256(proof).hexdigest() == REFERENCE_RUNTIME[arch], 'pinned native runtime proof')
+    compiled = {row['name']:row for row in json.loads(proof)['files'][:3]}
+    for group in GROUPS:
+        rows = signed(repo, 'dependencies', arch, group, listing, key, prefix=prefix)
+        for entry in rows:
+            name = entry['name']
+            if name == 'vad.onnx':
+                require(entry['sha256'] == UPSTREAM[name] and entry['size'] == 1245151,
+                        'pinned upstream Silero VAD')
+            elif name in compiled:
+                pinned = compiled[name]
+                require(all(entry[k] == pinned[k] for k in ('name', 'size', 'packed','sha256')),
+                        'production uses existing reviewed native ABI')
+                if name != 'podcast-speech':
+                    require_file(listing, f'{runtime_prefix}speech-{name}.gz', entry['packed'],
+                                 pinned['packedSha256'])
+            else:
+                archive = f'{PRODUCTION_PREFIX}-{group}-{name}.gz'
+                require_file(listing, archive, entry['packed'])
+                checked = set() if shared is None else shared
+                if archive not in checked:
+                    asset_head(f'{root}/{archive}', entry['packed'])
+                    checked.add(archive)
+    print(f'Exact production catalog verified anonymously: {arch}')
+
+
 def main(arch, shared=None):
     tags, common, key = config()
     repo = repository()
     if tags[arch] == 'dependencies':
-        return reference_dependencies(arch,repo,key,shared)
+        check = reference_dependencies if reference() else production_dependencies
+        return check(arch, repo, key, shared)
     if reference() and repo == 'sherlockirene/HateCut' and tags[arch] == 'v0.1.1-components-'+arch:
         return reviewed_reference(arch,repo,tags[arch],common,key,shared)
     listing = assets(repo, tags[arch])

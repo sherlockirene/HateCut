@@ -66,16 +66,26 @@ pub(crate) fn save_reference_choice(
     crate::components::atomic(&path, REFERENCE_TERMS.as_bytes())
 }
 
-pub(crate) fn check_reference_scope(group: &str, data: &[u8]) -> Result<()> {
-    if REFERENCE
-        && group != "media"
-        && serde_json::from_slice::<Value>(data)
-            .ok()
-            .is_none_or(|source| source["purpose"] != "reference-only")
+pub(crate) fn check_model_scope(group: &str, data: &[u8]) -> Result<()> {
+    if group == "media" || (!REFERENCE && !PUBLIC) {
+        return Ok(());
+    }
+    let required = if REFERENCE {
+        "reference-only"
+    } else {
+        "production"
+    };
+    if serde_json::from_slice::<Value>(data)
+        .ok()
+        .is_none_or(|source| source["purpose"] != required)
     {
         return Err(Error::new(
             "COMPONENT_SCOPE",
-            "参考预览仅安装标明参考用途的签名模型。",
+            if REFERENCE {
+                "参考版只安装明确标注参考用途的签名模型。"
+            } else {
+                "正式版只安装经审核并明确标注正式用途的签名模型。"
+            },
         ));
     }
     Ok(())
@@ -114,4 +124,21 @@ pub(crate) async fn open_reference_model_link(id: String) -> Result<()> {
         "COMPONENT_REFERENCE",
         "无法打开模型来源，请稍后重试。",
     ))
+}
+
+#[test]
+fn signed_model_scope_does_not_admit_the_other_channel() {
+    let reference = br#"{"purpose":"reference-only"}"#;
+    let production = br#"{"purpose":"production"}"#;
+    let unlabelled = br#"{}"#;
+    assert_eq!(check_model_scope("speech", reference).is_ok(), !PUBLIC);
+    assert_eq!(
+        check_model_scope("punctuate", production).is_ok(),
+        !REFERENCE
+    );
+    assert_eq!(
+        check_model_scope("speech", unlabelled).is_ok(),
+        !PUBLIC && !REFERENCE
+    );
+    assert!(check_model_scope("media", unlabelled).is_ok());
 }

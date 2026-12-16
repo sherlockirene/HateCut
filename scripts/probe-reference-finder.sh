@@ -4,9 +4,14 @@
 set -euo pipefail
 app="$1"
 scratch="$2"
+identifier="${3:-com.hatecut.reference}"
+case "$identifier" in
+  com.hatecut.desktop|com.hatecut.reference) ;;
+  *) exit 2 ;;
+esac
 exe="$app/Contents/MacOS/podcast-desktop"
 test -x "$exe"
-test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.hatecut.reference
+test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = "$identifier"
 cat > "$scratch/windows.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation

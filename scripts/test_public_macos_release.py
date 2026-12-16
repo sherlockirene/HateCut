@@ -61,6 +61,23 @@ class PublicCatalog(unittest.TestCase):
                 with patch.dict(os.environ,bad), self.assertRaises(ValueError):
                     catalog.config()
 
+    def test_official_stable_dependency_namespace_never_dispatches_reference_preflight(self):
+        fixture = b'-----BEGIN PUBLIC KEY-----\n' + b'x'*100 + b'\n-----END PUBLIC KEY-----\n'
+        with patch.dict(os.environ, GITHUB_REPOSITORY='sherlockirene/HateCut',
+            HATECUT_COMPONENT_REPOSITORY='sherlockirene/HateCut', HATECUT_RELEASE_CHANNEL='public',
+            HATECUT_COMPONENT_TAG_ARM64='dependencies', HATECUT_COMPONENT_TAG_X64='dependencies',
+            HATECUT_COMPONENT_ALIGN_TAG='dependencies',
+            HATECUT_COMPONENT_DEPENDENCY_PREFIX=catalog.PRODUCTION_PREFIX,
+            HATECUT_COMPONENT_PUBLIC_KEY_B64=base64.b64encode(fixture).decode()):
+            with patch.object(catalog, 'production_dependencies') as check, \
+                    patch.object(catalog, 'reference_dependencies') as rejected:
+                catalog.main('x64')
+                check.assert_called_once_with('x64','sherlockirene/HateCut',fixture,None)
+                rejected.assert_not_called()
+            with patch.dict(os.environ, HATECUT_COMPONENT_DEPENDENCY_PREFIX=catalog.DEPENDENCY_PREFIX), \
+                    self.assertRaises(ValueError):
+                catalog.config()
+
     def test_direct_reference_fallback_cannot_authorize_a_stable_catalog(self):
         with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public'):
             with self.assertRaisesRegex(ValueError,'exact approved public reference catalog'):
@@ -90,7 +107,7 @@ class PublicCatalog(unittest.TestCase):
     def test_dual_arch_signed_manifest_and_missing_common_alignment(self):
         rows = [dict(name=n, size=1245151 if n=='vad.onnx' else 7, packed=3,
                      sha256=catalog.UPSTREAM.get(n, 'a'*64)) for n in catalog.GROUPS[GROUP]]
-        body = json.dumps(dict(arch='x86_64', id=GROUP, version='2.0.0', files=rows)).encode()
+        body = json.dumps(dict(arch='x86_64', id=GROUP, version='2.0.0', files=rows, purpose='production')).encode()
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             pem, pub, doc, file = [root/name for name in ('fixture.key','fixture.pem','test.json','test.sig')]

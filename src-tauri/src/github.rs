@@ -70,14 +70,36 @@ pub(crate) fn component_asset_tag(name: &str) -> &str {
     BASE.rsplit('/').next().unwrap_or("")
 }
 
+const PRODUCTION_DEPENDENCIES: &str = "speech-production-0.1.0";
+const REFERENCE_DEPENDENCIES: &str = "speech-reference-0.1.0";
+
 fn dependency_name<'a>(prefix: &str, arch: &str, name: &'a str) -> std::borrow::Cow<'a, str> {
     if prefix.is_empty() {
-        name.into()
-    } else if name == "speech-align.onnx.gz" {
+        return name.into();
+    }
+    if prefix == PRODUCTION_DEPENDENCIES
+        && matches!(
+            name,
+            "speech-libonnxruntime.dylib.gz" | "speech-libsherpa-onnx-c-api.dylib.gz"
+        )
+    {
+        return format!("{REFERENCE_DEPENDENCIES}-{arch}-{name}").into();
+    }
+    let common = name == "speech-align.onnx.gz"
+        || (prefix == PRODUCTION_DEPENDENCIES
+            && matches!(
+                name,
+                "speech-model.int8.onnx.gz" | "speech-tokens.txt.gz" | "punctuate-punc.onnx.gz"
+            ));
+    if common {
         format!("{prefix}-{name}").into()
     } else {
         format!("{prefix}-{arch}-{name}").into()
     }
+}
+
+pub(crate) fn production_dependency_source(value: &str) -> bool {
+    fixed_dependency_source(value) && COMPONENT_PREFIX == PRODUCTION_DEPENDENCIES
 }
 
 pub(crate) fn component_asset_name(name: &str) -> std::borrow::Cow<'_, str> {
@@ -308,11 +330,37 @@ fn dependency_asset_names_keep_signed_architectures_separate() {
         "speech-reference-0.1.0-speech-align.onnx.gz"
     );
     assert_eq!(dependency_name("", "x64", "speech.json"), "speech.json");
+    for name in [
+        "speech-model.int8.onnx.gz",
+        "speech-tokens.txt.gz",
+        "punctuate-punc.onnx.gz",
+    ] {
+        for arch in ["x64", "arm64"] {
+            assert_eq!(
+                dependency_name(PRODUCTION_DEPENDENCIES, arch, name),
+                format!("{PRODUCTION_DEPENDENCIES}-{name}")
+            );
+        }
+    }
+    assert_eq!(
+        dependency_name(PRODUCTION_DEPENDENCIES, "arm64", "speech.json.sig"),
+        "speech-production-0.1.0-arm64-speech.json.sig"
+    );
+    assert_eq!(
+        dependency_name(
+            PRODUCTION_DEPENDENCIES,
+            "x64",
+            "speech-libonnxruntime.dylib.gz"
+        ),
+        "speech-reference-0.1.0-x64-speech-libonnxruntime.dylib.gz"
+    );
     if CATALOG_TAG == "dependencies" {
         let (url, auth) = component_asset("speech-align.onnx.gz").unwrap();
         assert_eq!(
             url,
-            "https://github.com/sherlockirene/HateCut/releases/download/dependencies/speech-reference-0.1.0-speech-align.onnx.gz"
+            format!(
+                "https://github.com/sherlockirene/HateCut/releases/download/dependencies/{COMPONENT_PREFIX}-speech-align.onnx.gz"
+            )
         );
         assert!(auth.is_none());
         assert!(component_asset("../speech.json").is_err());

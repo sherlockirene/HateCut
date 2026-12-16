@@ -340,12 +340,12 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
     else verifyMedia(cli, Boolean(matrix), reference);
     if (!guiCheck && (reference || distribution?.channel === "public") && process.env.HATECUT_PUBLIC_CATALOG === "1")
       verifyPublicSpeech(cli, reference);
-    if (reference) {
+    if (publicMedia) {
       const installed = join(work, "Applications");
       mkdirSync(installed);
       run("ditto", join(mount, bundle), join(installed, bundle));
       const copy = join(installed, bundle);
-      run("bash", "scripts/probe-reference-finder.sh", copy, work);
+      run("bash", "scripts/probe-reference-finder.sh", copy, work, identity.identifier);
       if (guiCheck) {
         const home = mkdtempSync(join(realpathSync(process.env.RUNNER_TEMP), "hatecut-reference-gui-"));
         try {

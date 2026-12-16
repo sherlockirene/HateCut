@@ -30,6 +30,7 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
     }
     const ready = cliCall("components", "list");
     const prefix = process.env.HATECUT_COMPONENT_DEPENDENCY_PREFIX;
+    const runtimePrefix = reference ? prefix : "speech-reference-0.1.0";
     const bundled = process.env.HATECUT_APP_SPEECH_METADATA
       ? JSON.parse(process.env.HATECUT_APP_SPEECH_METADATA) : undefined;
     if (prefix) {
@@ -41,11 +42,18 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
       const names = ["speech-libonnxruntime.dylib.gz", "speech-libsherpa-onnx-c-api.dylib.gz"];
       if (!bundled) names.push("speech-podcast-speech.gz");
       assert.deepEqual(plans.runtime.urls.map(url => new URL(url).pathname.split("/").at(-1)).sort(),
-        names.map(name => `${prefix}-${arch}-${name}`).sort());
+        names.map(name => `${runtimePrefix}-${arch}-${name}`).sort());
       assert.ok(plans.runtime.urls.every(url => url.startsWith(`${root}/`)));
       assert.deepEqual(plans.align.urls, [`${root}/${prefix}-speech-align.onnx.gz`]);
-      assert.ok(plans.sensevoice.urls.length === 1 && plans.sensevoice.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
-      assert.ok(punc.urls.length === 1 && punc.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
+      if (reference) {
+        assert.ok(plans.sensevoice.urls.length === 1 && plans.sensevoice.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
+        assert.ok(punc.urls.length === 1 && punc.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
+      } else {
+        assert.deepEqual(plans.sensevoice.urls, [
+          `${root}/${prefix}-speech-model.int8.onnx.gz`, `${root}/${prefix}-speech-tokens.txt.gz`,
+        ]);
+        assert.deepEqual(punc.urls, [`${root}/${prefix}-punctuate-punc.onnx.gz`]);
+      }
       assert.ok(plans.vad.urls.length === 1 && plans.vad.urls.every(url => url.startsWith("https://raw.githubusercontent.com/SYSTRAN/faster-whisper/")));
       console.log(`Actual signed component plans use only shared project release and pinned vendor URLs: ${arch}.`);
     } else {

@@ -129,10 +129,17 @@ fn main() {
                             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
                 };
                 if component_tag == "dependencies" {
-                    assert!(reference_preview && components == "sherlockirene/HateCut");
+                    assert_eq!(components, "sherlockirene/HateCut");
                     assert_eq!(align_tag, component_tag);
                     component_prefix = setting("HATECUT_COMPONENT_DEPENDENCY_PREFIX");
-                    assert_eq!(component_prefix, "speech-reference-0.1.0");
+                    assert_eq!(
+                        component_prefix,
+                        if reference_preview {
+                            "speech-reference-0.1.0"
+                        } else {
+                            "speech-production-0.1.0"
+                        }
+                    );
                 } else {
                     assert!(catalog_tag(&component_tag, suffix));
                     assert!(align_tag.is_empty() || catalog_tag(&align_tag, "common"));

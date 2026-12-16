@@ -174,6 +174,14 @@ struct Upstream {
     bytes: u64,
 }
 fn upstream(source: &Path, id: &str, entry: &Entry) -> Option<Upstream> {
+    // Production only uses its independently built signed artifacts, even if the
+    // output happens to match an old third-party conversion byte for byte.
+    if source
+        .to_str()
+        .is_some_and(github::production_dependency_source)
+    {
+        return None;
+    }
     if !source.to_str().is_some_and(github::component_source)
         && (!source.is_absolute() || !source.join("upstream.txt").is_file())
     {
