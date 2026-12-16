@@ -1,0 +1,25 @@
+name: Publish verified reference speech assets in the shared dependency release
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: public-dependencies-mutations
+  cancel-in-progress: false
+jobs:
+  transfer:
+    if: github.ref == 'refs/heads/main' && github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify old signed bytes and append to the sole dependency release
+        env:
+          COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: python3 -B scripts/publish-speech-dependencies.py
