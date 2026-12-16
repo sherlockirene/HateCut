@@ -75,11 +75,14 @@ fn source_error() -> Error {
     )
 }
 fn root() -> Result<PathBuf> {
-    Ok(std::env::home_dir()
-        .ok_or_else(source_error)?
-        .join("Library/Application Support/com.podcasteditor.desktop/components"))
+    let home = std::env::home_dir().ok_or_else(source_error)?;
+    let dir = crate::distribution::support_root(&home).join("components");
+    if crate::distribution::REFERENCE {
+        crate::storage::check(&dir)?;
+    }
+    Ok(dir)
 }
-fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(io)?;
     file.write_all(bytes).map_err(io)?;
     file.as_file().sync_all().map_err(io)?;
@@ -114,6 +117,11 @@ fn size(p: &Path) -> u64 {
     p.metadata().map(|m| m.len()).unwrap_or(0)
 }
 fn source(input: Option<&str>) -> String {
+    if crate::distribution::REFERENCE
+        && !root().is_ok_and(|dir| crate::distribution::model_terms_accepted(&dir))
+    {
+        return String::new();
+    }
     input
         .map(String::from)
         .or_else(|| std::env::var("PODCAST_COMPONENT_SOURCE").ok())
@@ -131,7 +139,12 @@ fn list(dir: &Path) -> Value {
             .sum::<u64>()
     );
     speech["version"] = rows[0]["version"].clone();
-    json!({"items":[speech,rows[4],rows[5]],"models":rows,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()})
+    let mut catalog = json!({"items":[speech,rows[4],rows[5]],"models":rows,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()});
+    if crate::distribution::REFERENCE {
+        catalog["referenceConsent"] =
+            crate::distribution::consent_status(dir, !github::BASE.is_empty());
+    }
+    catalog
 }
 fn check_pause(dir: &Path, id: &str, batch: bool) -> Result<()> {
     if dir.join(format!("{id}.pause")).exists() || (batch && dir.join("setup.pause").exists()) {
@@ -444,6 +457,7 @@ impl Transfer<'_> {
             return Err(invalid());
         }
         let data = fs::read(&manifest).map_err(io)?;
+        crate::distribution::check_reference_scope(group, &data)?;
         let package: Package = serde_json::from_slice(&data).map_err(|_| invalid())?;
         if package.id != group
             || package.arch != std::env::consts::ARCH
@@ -744,6 +758,10 @@ pub(crate) fn operation_lock(dir: &Path) -> Result<File> {
 
 pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     let dir = root()?;
+    if op == "accept-reference" && crate::distribution::REFERENCE {
+        crate::distribution::accept_reference(&dir, id, input, !github::BASE.is_empty())?;
+        return Ok(list(&dir));
+    }
     if matches!(op, "profiles" | "select") {
         return profiles::action(&dir, op, id, input);
     }

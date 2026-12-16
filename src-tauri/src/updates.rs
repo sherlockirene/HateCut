@@ -214,7 +214,14 @@ fn lookup(input: Option<&str>) -> Result<Release> {
                 network()
             }
         })?;
-        return github_release(&items, cfg!(hatecut_internal));
+        let track = if cfg!(hatecut_reference_preview) {
+            GithubTrack::Reference
+        } else if cfg!(hatecut_internal) {
+            GithubTrack::Internal
+        } else {
+            GithubTrack::Stable
+        };
+        return github_release(&items, track);
     }
     let base = root(input)?;
     let bytes = fetch(
@@ -257,11 +264,21 @@ fn verify(bytes: &[u8], package: &Value, key: &str) -> Result<()> {
     Ok(())
 }
 
-fn github_release(items: &Value, include_beta: bool) -> Result<Release> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GithubTrack {
+    Stable,
+    Internal,
+    Reference,
+}
+
+fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
     let current = Version::parse(CURRENT).unwrap();
     let mut best = None;
     for item in items.as_array().ok_or_else(invalid)? {
-        if item["draft"] != false || (!include_beta && item["prerelease"] == true) {
+        if item["draft"] != false
+            || (track == GithubTrack::Stable && item["prerelease"] == true)
+            || (track == GithubTrack::Reference && item["prerelease"] != true)
+        {
             continue;
         }
         let Some(tag) = item["tag_name"].as_str() else {
@@ -270,15 +287,18 @@ fn github_release(items: &Value, include_beta: bool) -> Result<Release> {
         let Some(mut v) = tag.strip_prefix('v').and_then(|s| Version::parse(s).ok()) else {
             continue;
         };
-        if !v.build.is_empty()
-            || (!include_beta && !v.pre.is_empty())
-            || (!v.pre.is_empty()
-                && !v
-                    .pre
-                    .as_str()
-                    .strip_prefix("beta.")
-                    .is_some_and(|n| n.parse::<u32>().is_ok()))
-        {
+        let allowed_version = match track {
+            GithubTrack::Stable => v.pre.is_empty(),
+            GithubTrack::Internal => {
+                v.pre.is_empty()
+                    || v.pre
+                        .as_str()
+                        .strip_prefix("beta.")
+                        .is_some_and(|n| n.parse::<u32>().is_ok())
+            }
+            GithubTrack::Reference => v.pre.as_str() == "reference",
+        };
+        if !v.build.is_empty() || !allowed_version {
             continue;
         }
         let order = v.clone();
@@ -688,8 +708,8 @@ fn selects_newest_matching_published_update() {
         item("2.0.0-beta.1", ARCH, false),
         item("1.0.0", ARCH, false)
     ]);
-    let r = github_release(&items, true).unwrap();
-    let public = github_release(&items, false).unwrap();
+    let r = github_release(&items, GithubTrack::Internal).unwrap();
+    let public = github_release(&items, GithubTrack::Stable).unwrap();
     assert_eq!(public.info["version"], "1.0.0");
     assert_eq!(
         public.package.unwrap()["name"],
@@ -698,15 +718,52 @@ fn selects_newest_matching_published_update() {
     let mut prerelease = item("3.0.0", ARCH, false);
     prerelease["prerelease"] = json!(true);
     assert_eq!(
-        github_release(&json!([prerelease]), false).unwrap().info["available"],
+        github_release(&json!([prerelease]), GithubTrack::Stable)
+            .unwrap()
+            .info["available"],
         false
     );
     assert_eq!(r.info["version"], "2.0.0");
     assert_eq!(r.info["automatic"], true);
     assert_eq!(
-        github_release(&json!([item(CURRENT, ARCH, false)]), false)
+        github_release(&json!([item(CURRENT, ARCH, false)]), GithubTrack::Stable)
             .unwrap()
             .info["available"],
+        false
+    );
+}
+
+#[test]
+fn reference_updates_only_use_normal_signed_reference_app_assets() {
+    let item = |tag: &str, pre: bool, draft: bool, arch: &str| {
+        let version = tag.split('-').next().unwrap();
+        json!({"draft": draft, "prerelease": pre, "tag_name": format!("v{tag}"),
+               "assets": [{"name": format!("podcast-update-{version}-{arch}.zip"), "size":234}]})
+    };
+    let rows = json!([
+        item("8.0.0", false, false, ARCH),
+        item("9.0.0-reference", false, false, ARCH),
+        item("9.4.0-beta.1", true, false, ARCH),
+        item("9.6.0-components-arm64", true, false, ARCH),
+        item("9.7.0-reference", true, true, ARCH),
+        item("9.8.0-reference", true, false, "unsupported"),
+        item("9.9.0-reference+alternate", true, false, ARCH),
+        item("2.0.0-reference", true, false, ARCH),
+    ]);
+    let actual = github_release(&rows, GithubTrack::Reference).unwrap();
+    assert_eq!(actual.info["version"], "2.0.0");
+    assert_eq!(actual.package.unwrap()["tag"], "v2.0.0-reference");
+    assert_eq!(
+        github_release(&rows, GithubTrack::Stable).unwrap().info["version"],
+        "8.0.0"
+    );
+    assert_eq!(
+        github_release(
+            &json!([item(&format!("{CURRENT}-reference"), true, false, ARCH)]),
+            GithubTrack::Reference
+        )
+        .unwrap()
+        .info["available"],
         false
     );
 }

@@ -188,6 +188,9 @@ fn check_stage(profile: &Profile, stage: &str, hash: &mut Sha256) -> Result<()> 
 
 impl Profiles {
     pub(crate) fn default_path() -> Option<PathBuf> {
+        if crate::distribution::REFERENCE {
+            return None;
+        }
         std::env::var_os("XDG_CONFIG_HOME")
             .or_else(|| std::env::var_os("APPDATA"))
             .map(PathBuf::from)

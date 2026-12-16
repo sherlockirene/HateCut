@@ -80,6 +80,12 @@ struct Paths {
 
 impl Paths {
     fn user() -> Result<Self> {
+        if crate::distribution::REFERENCE {
+            return Err(Error::new(
+                "AGENT_REFERENCE_ISOLATED",
+                "参考预览不改动本机已安装的 Codex 技能。",
+            ));
+        }
         let home = std::env::home_dir()
             .ok_or_else(|| Error::new("AGENT_HOME_UNAVAILABLE", "无法定位当前用户目录。"))?;
         Ok(Self {

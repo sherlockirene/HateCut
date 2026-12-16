@@ -5,8 +5,9 @@ export type ComponentId = "sensevoice" | "align" | "vad" | "punctuate" | "runtim
 type ComponentPlan = { version: string; download: number; bytes: number; required: number; urls: string[] };
 export type ComponentItem = { available?: ComponentPlan; error?: { message: string }; id: ComponentId;
   installed: boolean; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
-export type ComponentCatalog = { models: ComponentItem[]; source?: string; override: boolean; hasSpeechPreference?: boolean };
-type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup";
+export type ComponentCatalog = { models: ComponentItem[]; source?: string; override: boolean; hasSpeechPreference?: boolean;
+  referenceConsent?: { terms: string; accepted: boolean; configured: boolean } };
+type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference";
 type Profile = { id: string; name: string; version: string; worker: string; managed: boolean; punctuation: boolean };
 export type NativeProfiles = {
   profiles: Profile[];

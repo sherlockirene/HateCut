@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-const ID: &str = "com.podcasteditor.desktop";
+const ID: &str = crate::distribution::BUNDLE;
 fn failed(err: io::Error) -> Error {
     Error::new("STORAGE_IO", err.to_string())
 }
@@ -289,6 +289,12 @@ pub async fn storage_action(
     projects: Option<Vec<String>>,
     token: Option<String>,
 ) -> Result<Value> {
+    if crate::distribution::REFERENCE {
+        return Err(Error::new(
+            "STORAGE_REFERENCE_ISOLATED",
+            "参考预览不清理正式版的系统存储。可在「模型与组件」管理预览模型。",
+        ));
+    }
     if webview.label() != "main" {
         return Err(unsafe_path());
     }

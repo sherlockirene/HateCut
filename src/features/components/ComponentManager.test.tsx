@@ -5,7 +5,7 @@ import ComponentManager, { modelQueue, speechReady } from "./ComponentManager";
 
 test.each([true, false])("首次和日常使用相同模型行 %s", suggest => {
   const html = renderToStaticMarkup(<ComponentManager suggest={suggest} />);
-  for (const name of ["SenseVoiceSmall","fa-zh","Silero VAD","CT-Transformer","FFmpeg","运行库","一键安装","来源"]) expect(html).toContain(name);
+  for (const name of ["语音识别","字级对齐","语音检测","智能标点","FFmpeg","运行库","一键安装","来源","模型详情"]) expect(html).toContain(name);
   expect(html.match(/class="component-row"/g)).toHaveLength(6);
   expect(html).not.toMatch(/checkbox|同时安装/);
 });

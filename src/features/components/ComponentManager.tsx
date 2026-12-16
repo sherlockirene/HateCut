@@ -9,13 +9,17 @@ import { NativeProfileControl } from "./NativeProfileControl";
 import "./ComponentManager.css";
 
 const options = {
-  sensevoice: { name: "SenseVoiceSmall", icon: AudioLines, description: "语音识别与情绪 · INT8" },
-  align: { name: "fa-zh", icon: ScanText, description: "逐字对齐" },
-  vad: { name: "Silero VAD", icon: Activity, description: "语音检测 · v6" },
-  punctuate: { name: "CT-Transformer", icon: Text, description: "智能标点 · INT8" },
+  sensevoice: { name: "语音识别", icon: AudioLines, description: "转写与情绪 · INT8", original: "SenseVoiceSmall · FunAudioLLM / Alibaba Group" },
+  align: { name: "字级对齐", icon: ScanText, description: "逐字时间戳", original: "FunASR fa-zh · Alibaba Group" },
+  vad: { name: "语音检测", icon: Activity, description: "识别音频中的说话区间", original: "Silero VAD v6 · Silero Team" },
+  punctuate: { name: "智能标点", icon: Text, description: "转写补标点 · INT8", original: "CT-Transformer · FunASR / Alibaba Group" },
   runtime: { name: "推理运行库", icon: Cpu, description: "所有模型共用" },
   media: { name: "完整 FFmpeg", icon: Captions, description: "扩展解码与 ffprobe" },
 };
+function modelOriginal(id: Id) {
+  const option = options[id];
+  return "original" in option ? option.original : undefined;
+}
 type Target = Id | "all";
 const models: Id[] = ["runtime", "sensevoice", "align", "vad", "punctuate"];
 const order = Object.keys(options) as Id[];
@@ -281,7 +285,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
       <div className="component-summary">
         <span role="status">{switching ? "正在切换推理后端…" : checking ? "正在检查版本…" : busy ? "正在处理 " + options[busy].name :
           batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
-          notice || (complete ? "四个模型已就绪" : noSource ? "未配置组件下载源" : canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
+          notice || (complete ? "四个模型已就绪" : state?.referenceConsent?.configured && !state.referenceConsent.accepted ? "参考模型未启用" : noSource ? "未配置组件下载源" : canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
         {batch.length > 0 ? <button type="button" className="component-primary"
           disabled={pausing || !items.some(item => batch.includes(item.id) && item.progress)}
           onClick={() => {
@@ -290,6 +294,20 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
           }}>暂停全部</button> : <button type="button" className="component-primary" disabled={disabled || !canInstall(missing)}
           onClick={() => void apply("all")}>{paused === "all" ? "继续" : complete ? "一键修复" : "一键安装"}</button>}
       </div>
+      {state?.referenceConsent?.configured && !state.referenceConsent.accepted && (
+        <div className="component-reference-terms">
+          <p>参考模型供参考和学习；正常剪辑和导入字幕不需要启用。</p>
+          <details>
+            <summary>适用的原模型协议</summary>
+            <p>FunASR 模型协议 1.1：注明出处、作者并保留模型名；模型仅作为参考和学习使用。</p>
+            <p>可在浏览器查看原文：github.com/modelscope/FunASR/blob/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE</p>
+          </details>
+          <button type="button" disabled={running || checking} onClick={() => {
+            const terms = state.referenceConsent?.terms;
+            if (terms) void request("accept-reference", terms).then(() => refresh()).catch(report);
+          }}>同意按参考用途使用模型</button>
+        </div>
+      )}
       {profileError && <p role="alert">{profileError}</p>}
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
       {error && <p role="alert">{error}</p>}
@@ -313,9 +331,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
             <div className="component-name"><Icon size={18} aria-hidden />
               <div><strong>{name}</strong><small>{working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : present ? "已安装 · " + version : description}</small></div>
             </div>
-            {urls.length ? <button type="button" className="component-provider" aria-expanded={selected}
-              aria-label={name + " 下载来源 " + provider(urls[0])} title={urls.join("\n")}
-              onClick={() => setExpanded(selected ? undefined : id)}>{provider(urls[0])}<ChevronDown size={12} /></button>
+            {urls.length || "original" in options[id] ? <button type="button" className="component-provider" aria-expanded={selected}
+              aria-label={name + (urls.length ? " 下载来源 " + provider(urls[0]) : " 模型详情")} title={urls.join("\n") || undefined}
+              onClick={() => setExpanded(selected ? undefined : id)}>{urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
               : <small className="component-provider">—</small>}
             <small className="component-size" title={present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
             <div className="component-actions">
@@ -335,7 +353,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle }: {
                 </>}
             </div>
             {working && <progress aria-label={name + " 安装进度"} max={100} value={percent} />}
-            {selected && <div className="component-urls">{urls.map(url => <code key={url}>{url}</code>)}</div>}
+            {selected && <div className="component-urls">
+              {modelOriginal(id) && <small>预设原模型：{modelOriginal(id)}</small>}
+              {urls.map(url => <code key={url}>{url}</code>)}
+            </div>}
           </div>;
         })}
       </div>

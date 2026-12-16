@@ -2,6 +2,7 @@ pub mod agent;
 mod audio;
 pub mod components;
 mod desktop;
+mod distribution;
 mod editing;
 mod github;
 pub mod live;
@@ -73,6 +74,9 @@ pub fn run() {
         })
         .manage(project_commands::PendingProject::default())
         .setup(|app| {
+            if distribution::REFERENCE && app.config().identifier != distribution::BUNDLE {
+                return Err("reference preview must use a separate app bundle".into());
+            }
             mark(Step::Setup);
             #[cfg(all(target_os = "macos", debug_assertions))]
             agent::demo::install();

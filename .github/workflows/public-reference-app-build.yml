@@ -1,0 +1,74 @@
+name: Normal public reference app build verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-reference-app-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            host: aarch64-apple-darwin
+            arch: arm64
+          - runner: macos-15-intel
+            host: x86_64-apple-darwin
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      HATECUT_RELEASE_BUILD: '1'
+      HATECUT_RELEASE_CHANNEL: reference
+      HATECUT_REFERENCE_PREVIEW_ENABLED: '1'
+      HATECUT_REFERENCE_BUILD_CHECK: '1'
+      HATECUT_REPO_PRIVATE: 'false'
+      HATECUT_REPO_FORK: 'false'
+      HATECUT_UPDATER_PUBLIC_KEY: ${{ vars.HATECUT_UPDATER_PUBLIC_KEY }}
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - run: pnpm install --frozen-lockfile
+      - name: Compile ordinary Finder app and CLI with isolated ID
+        env:
+          HOST: ${{ matrix.host }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(rustc --print host-tuple)" = "$HOST"
+          test -n "$HATECUT_UPDATER_PUBLIC_KEY"
+          scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/public-reference-app.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          export CARGO_TARGET_DIR="$scratch/target"
+          metadata="$(python3 -c 'import json,os; print(json.dumps({"productName":"HateCut Reference","identifier":"com.hatecut.reference","plugins":{"updater":{"pubkey":os.environ["HATECUT_UPDATER_PUBLIC_KEY"]}}}))')"
+          pnpm tauri build --debug --bundles app --config "$metadata" -- --locked
+          app="$CARGO_TARGET_DIR/debug/bundle/macos/HateCut Reference.app"
+          test "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.hatecut.reference
+          test "$(/usr/bin/lipo -archs "$app/Contents/MacOS/podcast-desktop")" = "$ARCH"
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --bin podcastctl
+          cli="$CARGO_TARGET_DIR/debug/podcastctl"
+          test "$(/usr/bin/lipo -archs "$cli")" = "$ARCH"
+          mkdir "$scratch/home"
+          profile='(version 1)(allow default)(deny process-exec (regex #"/gh$"))'
+          env -i HOME="$scratch/home" TMPDIR="$scratch/home" PATH=/usr/bin:/bin \
+            /usr/bin/sandbox-exec -p "$profile" "$cli" update check > "$scratch/check.json"
+          python3 - "$scratch/check.json" <<'PY'
+          import json
+          import sys
+          row=json.load(open(sys.argv[1]))
+          assert row['ok'] and not row['result']['available'], row
+          print('Reference updater ignored stable, internal-only, and component release tags via public GitHub.')
+          PY
+          bash scripts/probe-reference-finder.sh "$app" "$scratch"
+          echo 'No reference App tag, package upload, model defaults, or release in this build check.'
