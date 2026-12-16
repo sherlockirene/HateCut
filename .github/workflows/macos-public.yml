@@ -4,12 +4,14 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-reference'
+      - 'v0.1.20-rescue-reference'
 permissions: {}
 concurrency:
   group: public-macos-release
   cancel-in-progress: false
 env:
   HATECUT_RELEASE_CHANNEL: ${{ endsWith(github.ref_name, '-reference') && 'reference' || 'public' }}
+  HATECUT_RECOVERY_SOURCE_RUN: ${{ github.ref_name == 'v0.1.20-rescue-reference' && '49735545420' || '' }}
   HATECUT_REPO_PRIVATE: 'false'
   HATECUT_REPO_FORK: 'false'
   HATECUT_PUBLIC_RELEASE_ENABLED: ${{ vars.HATECUT_PUBLIC_RELEASE_ENABLED }}
@@ -44,6 +46,7 @@ jobs:
 
   package:
     needs: gate
+    if: github.ref_name != 'v0.1.20-rescue-reference'
     name: Build credential-free ${{ matrix.arch }} DMG
     strategy:
       fail-fast: false
@@ -126,7 +129,8 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: package
+    needs: [gate, package]
+    if: always() && needs.gate.result == 'success' && (needs.package.result == 'success' || github.ref_name == 'v0.1.20-rescue-reference')
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -189,7 +193,8 @@ jobs:
           RELEASE_ARCH: arm64
         run: |
           version="${GITHUB_REF_NAME#v}"
-          VERSION="${version%-reference}" python3 -I -B scripts/ci_sign.py public-fetch
+          version="${version%-reference}"
+          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Verify exact x64 archive and pinned signing CLI without the secret
         env:
           GH_TOKEN: ${{ github.token }}
@@ -198,7 +203,8 @@ jobs:
           RELEASE_ARCH: x64
         run: |
           version="${GITHUB_REF_NAME#v}"
-          VERSION="${version%-reference}" python3 -I -B scripts/ci_sign.py public-fetch
+          version="${version%-reference}"
+          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Sign only verified arm64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -209,7 +215,8 @@ jobs:
           set +x
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
-          VERSION="${version%-reference}" python3 -I -B scripts/ci_sign.py public-sign
+          version="${version%-reference}"
+          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-sign
       - name: Sign only verified x64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -220,7 +227,8 @@ jobs:
           set +x
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
-          VERSION="${version%-reference}" python3 -I -B scripts/ci_sign.py public-sign
+          version="${version%-reference}"
+          VERSION="${version%-rescue}" python3 -I -B scripts/ci_sign.py public-sign
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-arm64-${{ github.run_attempt }}

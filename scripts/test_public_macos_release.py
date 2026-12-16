@@ -122,6 +122,24 @@ class PublicRelease(unittest.TestCase):
             self.assertEqual(ci.app_tag('0.1.18'), 'v0.1.18')
             self.assertEqual(ci.identity()[1], 'com.podcasteditor.desktop')
 
+    def test_recovery_requires_exact_origin_and_independently_approved_attempts(self):
+        origin = dict(head_sha=ci.channel.RECOVERY_COMMIT, head_branch=ci.channel.RECOVERY_RELEASE,
+                      event='push', path=ci.WORKFLOW, head_repository=dict(id=1498136827), status='completed')
+        ref = dict(object=dict(type='commit', sha=ci.channel.RECOVERY_COMMIT))
+        def source_job(arch, attempt):
+            return dict(jobs=[dict(name=f'Build credential-free {arch} DMG', conclusion='success',
+                status='completed', run_attempt=attempt, run_id=int(ci.channel.RECOVERY_RUN),
+                head_sha=ci.channel.RECOVERY_COMMIT,
+                steps=[dict(name='Verify unsigned artifact inventory', conclusion='success')])])
+        arm, intel = source_job('arm64', 1), source_job('x64', 2)
+        with patch.object(package, 'gh', side_effect=[origin,ref,arm,intel]):
+            self.assertEqual(ci.recovery_source(1498136827), ci.channel.RECOVERY_COMMIT)
+        for field, value in [('head_sha','f'*40),('run_id',1),('run_attempt',1),('conclusion','failure')]:
+            bad = source_job('x64', 2)
+            bad['jobs'][0][field] = value
+            with patch.object(package, 'gh', side_effect=[origin,ref,arm,bad]), self.assertRaises(ValueError):
+                ci.recovery_source(1498136827)
+
     def test_reject_foreign_or_modified_actions_container(self):
         with io.BytesIO() as out:
             with ZipFile(out,'w') as z:

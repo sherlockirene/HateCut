@@ -95,7 +95,12 @@ def public(action):
     version = env.get('VERSION', '')
     mode = env.get('HATECUT_RELEASE_CHANNEL')
     reference = mode == 'reference'
-    tag = 'refs/tags/v' + version + ('-reference' if reference else '')
+    recovery = env.get('HATECUT_RECOVERY_SOURCE_RUN', '')
+    if recovery:
+        require(recovery == '49735545420' and version == '0.1.20' and reference
+                and repo == 'sherlockirene/HateCut' and env.get('GITHUB_REPOSITORY_ID') == '1498136827')
+    tag = 'refs/tags/v0.1.20-rescue-reference' if recovery else (
+        'refs/tags/v' + version + ('-reference' if reference else ''))
     approved = env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1' if reference else (
         mode == 'public' and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true')
     require(arch in ('arm64', 'x64') and re.fullmatch(r'\d+\.\d+\.\d+', version)

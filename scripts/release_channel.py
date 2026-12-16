@@ -33,6 +33,24 @@ def reference():
     return os.environ.get('HATECUT_RELEASE_CHANNEL') == 'reference'
 
 
+RECOVERY_RUN = '49735545420'
+RECOVERY_TRACK = 'v0.1.20-rescue-reference'
+RECOVERY_RELEASE = 'v0.1.20-reference'
+RECOVERY_COMMIT = 'a4f78f80171ba22ce22dc3a84ef3b672145468b2'
+RECOVERY_REPO = 'sherlockirene/HateCut'
+RECOVERY_REPO_ID = '1498136827'
+
+
+def recovery():
+    chosen = os.environ.get('HATECUT_RECOVERY_SOURCE_RUN', '')
+    if not chosen:
+        return False
+    require(reference() and chosen == RECOVERY_RUN and repository() == RECOVERY_REPO
+            and os.environ.get('GITHUB_REPOSITORY_ID') == RECOVERY_REPO_ID,
+            'exact owner-approved A artifact recovery')
+    return True
+
+
 def verification_key():
     if internal():
         conf = Path(__file__).resolve().parents[1] / 'src-tauri' / 'tauri.conf.json'
@@ -73,6 +91,8 @@ def validate(event):
         pattern = r'refs/tags/v\d+\.\d+\.\d+' + (r'(?:-beta\.[1-9]\d*)?' if internal() else '-reference' if reference() else '')
         if reference():
             require(env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1', 'reference preview opt-in')
+        if recovery():
+            pattern = 'refs/tags/' + re.escape(RECOVERY_TRACK)
         require(re.fullmatch(pattern, env.get('GITHUB_REF', '')), 'expected release tag')
     components = env.get('HATECUT_COMPONENT_REPOSITORY', '')
     require(not components or SLUG.fullmatch(components), 'invalid component repository')

@@ -51,8 +51,10 @@ def context():
     require(approved and env.get('HATECUT_PUBLIC_CATALOG') == '1',
             'public release track must be explicitly enabled')
     tag = env.get('GITHUB_REF_NAME', '')
-    base = tag[:-10] if channel.reference() else tag
-    require(package.TAG.fullmatch(base) and tag == app_tag(base[1:]) and env.get('GITHUB_REF') == 'refs/tags/'+tag
+    base = channel.RECOVERY_RELEASE[:-10] if channel.recovery() else (
+        tag[:-10] if channel.reference() else tag)
+    expected_tag = channel.RECOVERY_TRACK if channel.recovery() else app_tag(base[1:])
+    require(package.TAG.fullmatch(base) and tag == expected_tag and env.get('GITHUB_REF') == 'refs/tags/'+tag
             and env.get('GITHUB_WORKFLOW_REF') == f'{repo}/{WORKFLOW}@refs/tags/{tag}'
             and re.fullmatch(r'[a-f0-9]{40}', env.get('GITHUB_SHA', ''))
             and re.fullmatch(r'[1-9][0-9]*', env.get('GITHUB_RUN_ID', ''))
@@ -71,7 +73,8 @@ def exact_commit(v):
             and str(repo['id']) == env['GITHUB_REPOSITORY_ID'] and repo['default_branch'] == 'main',
             'exact public release repository')
     commit = env['GITHUB_SHA']
-    for ref in ('heads/main', 'tags/'+app_tag(v)):
+    control_tag = channel.RECOVERY_TRACK if channel.recovery() else app_tag(v)
+    for ref in ('heads/main', 'tags/'+control_tag):
         obj = package.gh('/git/ref/'+ref)['object']
         if ref.startswith('tags/') and obj['type'] == 'tag':
             obj = package.gh('/git/tags/'+obj['sha'])['object']
@@ -79,19 +82,51 @@ def exact_commit(v):
     run = package.gh('/actions/runs/'+env['GITHUB_RUN_ID'])
     require(run['head_sha'] == commit and run['event'] == 'push' and run['path'] == WORKFLOW
             and run['head_repository']['id'] == repo['id'], 'same reviewed tag workflow')
-    return commit
+    return recovery_source(repo['id']) if channel.recovery() else commit
 
 
-def artifact(kind, arch, names):
+RECOVERY_ATTEMPTS = {'arm64': 1, 'x64': 2}
+RECOVERY_ASSETS = {
+    'arm64': (16971301731, 'sha256:4a160e850c728e2f9925c9767da9c15e88755af487ab50e2de3bdc9f0e61e47d'),
+    'x64': (16974111301, 'sha256:44832f84b706062b426fa0921db75cffc7ad8112270818daf50e2463b4ee1605'),
+}
+
+
+def recovery_source(repository_id):
+    origin = package.gh('/actions/runs/'+channel.RECOVERY_RUN)
+    ref = package.gh('/git/ref/tags/'+channel.RECOVERY_RELEASE)['object']
+    require(ref['type'] == 'commit' and ref['sha'] == channel.RECOVERY_COMMIT
+            and origin['head_sha'] == channel.RECOVERY_COMMIT
+            and origin['head_branch'] == channel.RECOVERY_RELEASE and origin['event'] == 'push'
+            and origin['path'] == WORKFLOW and origin['head_repository']['id'] == repository_id
+            and origin['status'] == 'completed', 'exact unchanged app tag and original release run')
+    for arch, attempt in RECOVERY_ATTEMPTS.items():
+        jobs = package.gh(f'/actions/runs/{channel.RECOVERY_RUN}/attempts/{attempt}/jobs?per_page=100')['jobs']
+        matches = [job for job in jobs if job['name'] == 'Build credential-free '+arch+' DMG']
+        require(len(matches) == 1 and matches[0]['conclusion'] == 'success'
+                and matches[0]['status'] == 'completed' and matches[0]['run_attempt'] == attempt
+                and str(matches[0]['run_id']) == channel.RECOVERY_RUN
+                and matches[0]['head_sha'] == channel.RECOVERY_COMMIT
+                and any(step['name'].startswith('Verify unsigned artifact inventory')
+                        and step['conclusion'] == 'success' for step in matches[0]['steps']),
+                'architecture package and its inventory passed in the original approved attempt')
+    return channel.RECOVERY_COMMIT
+
+
+def artifact(kind, arch, names, origin=None):
     env = os.environ
-    name = f'{kind}-{arch}-{env["GITHUB_RUN_ATTEMPT"]}'
-    rows = package.gh('/actions/runs/'+env['GITHUB_RUN_ID']+'/artifacts?per_page=100')['artifacts']
+    run_id, attempt, commit = origin or (env['GITHUB_RUN_ID'], env['GITHUB_RUN_ATTEMPT'], env['GITHUB_SHA'])
+    name = f'{kind}-{arch}-{attempt}'
+    rows = package.gh('/actions/runs/'+run_id+'/artifacts?per_page=100')['artifacts']
     matches = [a for a in rows if a['name'] == name]
     require(len(matches) == 1, 'single expected artifact: '+name)
     item = matches[0]
     run = item['workflow_run']
-    require(not item['expired'] and str(run['id']) == env['GITHUB_RUN_ID']
-            and run['head_sha'] == env['GITHUB_SHA'] and 0 < item['size_in_bytes'] <= LIMIT,
+    if origin:
+        require(channel.recovery() and (item['id'], item['digest']) == RECOVERY_ASSETS[arch],
+                'exact previously verified A artifact ID and digest')
+    require(not item['expired'] and str(run['id']) == run_id
+            and run['head_sha'] == commit and 0 < item['size_in_bytes'] <= LIMIT,
             'same-run artifact origin')
     blob = package.gh(f'/actions/artifacts/{item["id"]}/zip', raw=True)
     require(len(blob) == item['size_in_bytes'] and item['digest'] == 'sha256:'+package.sha(blob),
@@ -102,7 +137,8 @@ def artifact(kind, arch, names):
 def dmg(v, arch, commit):
     product, identifier = identity()
     name = package.source_name(v, arch, product)
-    files = artifact('release-dmg', arch, (name, 'manifest.json', 'checksums.txt', package.BUILD, package.MEDIA))
+    origin = (channel.RECOVERY_RUN, RECOVERY_ATTEMPTS[arch], channel.RECOVERY_COMMIT) if channel.recovery() else None
+    files = artifact('release-dmg', arch, (name, 'manifest.json', 'checksums.txt', package.BUILD, package.MEDIA), origin)
     body = files[name]
     package.verify_manifest(json.loads(files['manifest.json']), v, commit, body, arch,
                             identifier=identifier, product=product)
