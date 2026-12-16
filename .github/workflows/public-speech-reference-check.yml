@@ -1,0 +1,59 @@
+name: Full speech first-install qualification (reference only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-speech-reference-check
+  cancel-in-progress: false
+jobs:
+  model-first-use:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            host: arm64
+            runner: macos-26
+          - arch: x64
+            host: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Create disposable project fault domain and validate runner
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$HOST"
+          scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/model-reference.XXXXXX")"
+          mkdir "$scratch/media-home"
+          printf 'REFERENCE_ROOT=%s\nTMPDIR=%s\n' "$scratch" "$scratch" >> "$GITHUB_ENV"
+      - name: Obtain and verify existing public payload sources without login
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 -B scripts/native-speech/test/reference-inputs.py "$REFERENCE_ROOT/reference" "$ARCH"
+      - name: Build the pinned media tools used by the shipping app
+        run: |
+          set -euo pipefail
+          media="$(HOME="$REFERENCE_ROOT/media-home" bash scripts/build-media-mac.sh)"
+          printf 'REFERENCE_MEDIA=%s\n' "$media" >> "$GITHUB_ENV"
+      - name: Verify signed component first install and actual Chinese project
+        run: |
+          set -euo pipefail
+          node scripts/native-speech/test/qualify-reference-install.mjs "$REFERENCE_ROOT/reference" "$REFERENCE_MEDIA" "$REFERENCE_ROOT/cargo"
+      - name: Remove all temporary assets and fixture trust material
+        if: always() && env.REFERENCE_ROOT != ''
+        run: |
+          case "$REFERENCE_ROOT" in
+            "$(cd "$RUNNER_TEMP" && pwd -P)"/model-reference.*) rm -rf -- "$REFERENCE_ROOT";;
+            *) exit 1;;
+          esac
