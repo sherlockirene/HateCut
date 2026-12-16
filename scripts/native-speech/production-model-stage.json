@@ -1,0 +1,22 @@
+{
+  "runId": 49870099252,
+  "attempt": 1,
+  "commit": "79489e77822ce1ac6d95d8b71811eb9c9b556e0c",
+  "artifacts": {
+    "sensevoice": {
+      "id": 17034925055,
+      "size": 165526417,
+      "digest": "sha256:3cc5034f92664a8d533ce4f3ae225a8a8e03c81dfb2394b43432362545e28c3c"
+    },
+    "align": {
+      "id": 17031269467,
+      "size": 146869597,
+      "digest": "sha256:bbbc3497bd69069a131176bdcd72c81090ca2976387942e0160ad865c55e3932"
+    },
+    "punctuate": {
+      "id": 17033673146,
+      "size": 62088350,
+      "digest": "sha256:f5e249f50466afa002d3dcfa47ca51d9dbe394ebb6a4136e9c93bc6945faa968"
+    }
+  }
+}

@@ -54,3 +54,81 @@ class CatalogPayloadTests(unittest.TestCase):
             unpack_sha(part,len(tex)-1)
         with self.assertRaisesRegex(ValueError,'expanded size'):
             unpack_sha(part,len(tex)+1)
+
+    def test_catalog_keeps_only_model_outputs_common_and_arch_abis_distinct(self):
+        import json
+        import production_component_catalog as publisher
+
+        def digest(name):
+            return sha256(name.encode()).hexdigest()
+
+        def item(name, seed):
+            return dict(name=name,size=27,packed=18,sha256=digest(seed+name))
+
+        def result(_pin, role, lock):
+            docs = dict(license='Apache-2.0', provenance=lock[role],
+                        outputs=[item(name,role) for name in publisher.OUTPUTS[role]])
+            return docs, {f'{publisher.PREFIX}-{name}':b'fixture'
+                          for name in publisher.OUTPUTS[role].values()}
+
+        runtime = {arch:json.dumps({'files':[item(x,arch) for x in publisher.catalog.GROUPS['speech'][:3]]}).encode()
+                   for arch in publisher.catalog.ARCHES}
+        license = b'fixture license text'
+        known = {arch:sha256(body).hexdigest() for arch,body in runtime.items()}
+
+        def read(url, _limit):
+            if url.endswith('LICENSE-2.0.txt'):
+                return license
+            return runtime['arm64' if '-arm64-' in url else 'x64']
+
+        with patch.object(publisher,'source_stage',return_value={'runId':42,'commit':'a'*40}), \
+                patch.object(publisher,'stage_parts',side_effect=result), \
+                patch.object(publisher.catalog,'get',side_effect=read), \
+                patch.object(publisher.catalog,'REFERENCE_RUNTIME',known), \
+                patch.object(publisher,'APACHE_SHA',sha256(license).hexdigest()):
+            docs,files=publisher.assemble()
+        self.assertEqual(set(docs),publisher.MANIFESTS)
+        arm,x64=(json.loads(docs[f'{publisher.PREFIX}-{arch}-speech.json']) for arch in ('arm64','x64'))
+        self.assertEqual([arm['purpose'],x64['purpose']],['production','production'])
+        self.assertEqual([arm['arch'],x64['arch']],['aarch64','x86_64'])
+        self.assertNotEqual(arm['files'][:3],x64['files'][:3])
+        self.assertEqual(arm['files'][3:],x64['files'][3:])
+        self.assertEqual(len([name for name in files if name.endswith('.gz')]),4)
+
+    def test_protected_signer_uses_fixture_key_only_and_checks_each_scope(self):
+        from base64 import b64encode
+        import json
+        import os
+        import production_component_catalog as publisher
+
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            key=root/'fixture.pem'
+            subprocess.run(['/usr/bin/openssl','genrsa','-out',key,'2048'],
+                           check=True, stderr=subprocess.DEVNULL)
+            public=subprocess.check_output(['/usr/bin/openssl','rsa','-in',key,'-pubout'],
+                                           stderr=subprocess.DEVNULL)
+            folder=root/'catalog'
+            folder.mkdir()
+            for arch,cpu in publisher.catalog.ARCHES.items():
+                for group in publisher.catalog.GROUPS:
+                    (folder/f'{publisher.PREFIX}-{arch}-{group}.json').write_text(
+                        json.dumps(dict(purpose='production',arch=cpu,id=group)))
+            with patch.object(publisher,'context'), patch.dict(os.environ, RUNNER_TEMP=tmp,
+                    COMPONENT_SIGNING_KEY=key.read_text(),
+                    COMPONENT_PUBLIC_KEY_B64=b64encode(public).decode()):
+                publisher.sign(folder)
+                self.assertNotIn('COMPONENT_SIGNING_KEY',os.environ)
+            self.assertEqual({p.name for p in folder.glob('*.sig')},
+                             {name+'.sig' for name in publisher.MANIFESTS})
+            for file in folder.glob('*.sig'):
+                file.unlink()
+            first=folder/sorted(publisher.MANIFESTS)[0]
+            row=json.loads(first.read_text())
+            first.write_text(json.dumps(dict(row,purpose='reference-only')))
+            with patch.object(publisher,'context'), patch.dict(os.environ, RUNNER_TEMP=tmp,
+                    COMPONENT_SIGNING_KEY=key.read_text(),
+                    COMPONENT_PUBLIC_KEY_B64=b64encode(public).decode()):
+                with self.assertRaisesRegex(ValueError,'reviewed production purpose'):
+                    publisher.sign(folder)
+            self.assertFalse(list(folder.glob('*.sig')))
