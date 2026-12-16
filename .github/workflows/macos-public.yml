@@ -79,8 +79,10 @@ jobs:
         run: |
           test "$(rustc --print host-tuple)" = "$HOST"
           printf 'TMPDIR=%s\n' "$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
-          command -v ffmpeg >/dev/null || brew install ffmpeg
-          ffprobe -version
+          if test "$HATECUT_RELEASE_CHANNEL" != reference; then
+            command -v ffmpeg >/dev/null || brew install ffmpeg
+            ffprobe -version
+          fi
       - run: pnpm install --frozen-lockfile
       - name: Test, build normal Finder app and verify real anonymous model use
         run: node scripts/release-mac.mjs --public-dmg

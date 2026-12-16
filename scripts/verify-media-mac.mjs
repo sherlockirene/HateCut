@@ -1,3 +1,4 @@
+import { writeSyntheticTwoTrack } from "./synthetic-two-track.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,8 @@ export function verifyMedia(cli, matrix = false, reference = false) {
   const cwd = mkdtempSync(join(tmpdir(), "podcast-media-"));
   try {
     const input = join(cwd, "双轨.mkv");
-    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000",
+    if (reference) writeSyntheticTwoTrack(input);
+    else execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000",
       "-f", "lavfi", "-i", "sine=frequency=880:duration=1:sample_rate=48000",
       "-map", "0:a", "-map", "1:a", "-c:a", "pcm_s16le", input]);
     const profile = '(version 1)(allow default)(deny network*)(deny process-exec (subpath "/usr/local") (subpath "/opt"))';
