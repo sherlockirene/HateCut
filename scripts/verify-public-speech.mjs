@@ -28,7 +28,25 @@ export function verifyPublicSpeech(cli, reference = false) {
         .referenceConsent.accepted, true);
     }
     const ready = cliCall("components", "list");
-    assert.match(ready.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);
+    const prefix = process.env.HATECUT_COMPONENT_DEPENDENCY_PREFIX;
+    if (prefix) {
+      const root = "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
+      assert.equal(ready.source, root);
+      const plans = cliCall("components", "inspect", "--id", "speech").models;
+      const punc = cliCall("components", "inspect", "--id", "punctuate").models.punctuate;
+      const arch = process.arch === "arm64" ? "arm64" : "x64";
+      assert.deepEqual(plans.runtime.urls.map(url => new URL(url).pathname.split("/").at(-1)).sort(), [
+        "speech-libonnxruntime.dylib.gz", "speech-libsherpa-onnx-c-api.dylib.gz", "speech-podcast-speech.gz",
+      ].map(name => `${prefix}-${arch}-${name}`).sort());
+      assert.ok(plans.runtime.urls.every(url => url.startsWith(`${root}/`)));
+      assert.deepEqual(plans.align.urls, [`${root}/${prefix}-speech-align.onnx.gz`]);
+      assert.ok(plans.sensevoice.urls.length === 1 && plans.sensevoice.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
+      assert.ok(punc.urls.length === 1 && punc.urls.every(url => url.startsWith("https://github.com/k2-fsa/sherpa-onnx/")));
+      assert.ok(plans.vad.urls.length === 1 && plans.vad.urls.every(url => url.startsWith("https://raw.githubusercontent.com/SYSTRAN/faster-whisper/")));
+      console.log(`Actual signed component plans use only shared project release and pinned vendor URLs: ${arch}.`);
+    } else {
+      assert.match(ready.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);
+    }
     assert.ok(wanted.every(id => before.models.some(x => x.id === id && !x.installed)));
     const after = cliCall("components", "setup");
     for (const id of wanted) assert.equal(after.models.find(x => x.id === id)?.installed, true, id);

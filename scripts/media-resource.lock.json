@@ -1,0 +1,31 @@
+{
+  "assets": {
+    "ffmpeg-8.1.4-build-media-mac.sh": {
+      "bytes": 3532,
+      "sha256": "325345f4b9161b0f4d3455c91cc27fad30cd6346d7e3bfb50aa628af955af498"
+    },
+    "ffmpeg-8.1.4-macos-arm64-base.tar.gz": {
+      "bytes": 2446573,
+      "sha256": "15d87a8013a4a8c117320e4665e112c2f5c7de798a316ea5e5248d51fcf029b3"
+    },
+    "ffmpeg-8.1.4-macos-arm64-ci-test.tar.gz": {
+      "bytes": 3993390,
+      "sha256": "0b4ce713bdac2c482dffe00447b5493d08f8d8c33f9d48531adf87b2a64f7305"
+    },
+    "ffmpeg-8.1.4-macos-x64-base.tar.gz": {
+      "bytes": 2533403,
+      "sha256": "a71db513478e93ce99b0a9b56264129ad3ff6ddce9833e7ccd3adbb08625c759"
+    },
+    "ffmpeg-8.1.4-macos-x64-ci-test.tar.gz": {
+      "bytes": 4180819,
+      "sha256": "722e9f8f87390a4f107cd1d2f327af63ef7f5d59c825bb78d5ba0a3637a2d9cc"
+    },
+    "ffmpeg-8.1.4.tar.xz": {
+      "bytes": 11782376,
+      "sha256": "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac"
+    }
+  },
+  "repository": "sherlockirene/HateCut",
+  "tag": "dependencies",
+  "version": "8.1.4"
+}

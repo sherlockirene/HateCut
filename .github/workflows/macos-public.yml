@@ -20,9 +20,10 @@ env:
   HATECUT_PUBLIC_CATALOG: '1'
   HATECUT_UPDATER_PUBLIC_KEY: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_UPDATER_PUBLIC_KEY) || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_UPDATER_PUBLIC_KEY) || '' }}
   HATECUT_COMPONENT_REPOSITORY: ${{ github.repository }}
-  HATECUT_COMPONENT_TAG_ARM64: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_TAG_ARM64) || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_COMPONENT_TAG_ARM64) || '' }}
-  HATECUT_COMPONENT_TAG_X64: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_TAG_X64) || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_COMPONENT_TAG_X64) || '' }}
-  HATECUT_COMPONENT_ALIGN_TAG: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_ALIGN_TAG) || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_COMPONENT_ALIGN_TAG) || '' }}
+  HATECUT_COMPONENT_TAG_ARM64: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_TAG_ARM64) || (endsWith(github.ref_name, '-reference') && (github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_TAG_ARM64 || 'dependencies')) || '' }}
+  HATECUT_COMPONENT_TAG_X64: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_TAG_X64) || (endsWith(github.ref_name, '-reference') && (github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_TAG_X64 || 'dependencies')) || '' }}
+  HATECUT_COMPONENT_ALIGN_TAG: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_COMPONENT_ALIGN_TAG) || (endsWith(github.ref_name, '-reference') && (github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_ALIGN_TAG || 'dependencies')) || '' }}
+  HATECUT_COMPONENT_DEPENDENCY_PREFIX: ${{ endsWith(github.ref_name, '-reference') && github.ref_name != 'v0.1.20-finish-reference' && 'speech-reference-0.1.0' || '' }}
   HATECUT_COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
   HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED: ${{ vars.HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED }}
   GH_PROMPT_DISABLED: '1'
@@ -81,35 +82,8 @@ jobs:
           HOST: ${{ matrix.host }}
         run: |
           test "$(rustc --print host-tuple)" = "$HOST"
-          printf 'TMPDIR=%s\n' "$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
-          if test "$HATECUT_RELEASE_CHANNEL" != reference; then
-            command -v ffmpeg >/dev/null || brew install ffmpeg
-            ffprobe -version
-          fi
-      - name: Build pinned release and test media tools before desktop compilation
-        if: env.HATECUT_RELEASE_CHANNEL == 'reference'
-        run: |
-          set -euo pipefail
-          temp="$(cd "$RUNNER_TEMP" && pwd -P)"
-          fixture_home="$(mktemp -d "$temp/reference-fixture-home.XXXXXX")"
-          target="$(mktemp -d "$temp/reference-cargo.XXXXXX")"
-          base_tools="$(bash scripts/build-media-mac.sh base)"
-          "$base_tools/ffmpeg" -version
-          "$base_tools/ffprobe" -version
-          tools="$(bash scripts/build-media-mac.sh ci-test)"
-          "$tools/ffmpeg" -version
-          "$tools/ffprobe" -version
-          "$tools/ffmpeg" -nostdin -v error -f lavfi -i 'sine=d=0.1,aselect=gte(t\,0)' \
-            -c:a aac "$fixture_home/fixture.mka"
-          test "$("$tools/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 "$fixture_home/fixture.mka")" = aac
-          mkdir -p "$target/debug/deps"
-          # Native fixtures first resolve the instance's own media tools; bare
-          # ffmpeg and ffprobe also use these exact bytes via GitHub PATH.
-          ln -s "$tools" "$target/debug/PodcastMedia"
-          ln -s "$tools" "$target/debug/deps/PodcastMedia"
-          printf 'CARGO_TARGET_DIR=%s\nPODCAST_TEST_FFMPEG=%s/ffmpeg\nPODCAST_TEST_FFPROBE=%s/ffprobe\n' \
-            "$target" "$tools" "$tools" >> "$GITHUB_ENV"
-          printf '%s\n' "$tools" >> "$GITHUB_PATH"
+      - name: Fetch and verify pinned release and CI-only media
+        run: bash scripts/prepare-release-media.sh "${{ matrix.arch }}"
       - run: pnpm install --frozen-lockfile
       - name: Test, build normal Finder app and verify real anonymous model use
         run: node scripts/release-mac.mjs --public-dmg

@@ -138,7 +138,8 @@ function release() {
   const arch = process.arch;
   const armTag = process.argv.includes("--arm64-dmg");
   const intelPreview = process.argv.includes("--intel-artifact");
-  const publicTag = process.argv.includes("--public-dmg");
+  const dependencyCheck = process.argv.includes("--reference-dependency-check");
+  const publicTag = process.argv.includes("--public-dmg") || dependencyCheck;
   const reference = publicTag && process.env.HATECUT_RELEASE_CHANNEL === "reference";
   const identity = reference ? { name: "HateCut Reference", identifier: "com.hatecut.reference" } : { name, identifier };
   const dmgOnly = armTag || intelPreview || publicTag;
@@ -146,9 +147,19 @@ function release() {
     assert.ok(!armTag && !intelPreview && ["public","reference"].includes(process.env.HATECUT_RELEASE_CHANNEL));
     assert.equal(process.env.HATECUT_PUBLIC_CATALOG, "1");
     const tag = "v" + version + (reference ? "-reference" : "");
-    assert.equal(process.env.GITHUB_REF, "refs/tags/" + tag);
-    assert.equal(process.env.GITHUB_WORKFLOW_REF,
-      process.env.GITHUB_REPOSITORY + "/.github/workflows/macos-public.yml@refs/tags/" + tag);
+    if (dependencyCheck) {
+      assert.ok(reference && process.env.GITHUB_REPOSITORY === "sherlockirene/HateCut");
+      assert.equal(process.env.HATECUT_COMPONENT_DEPENDENCY_PREFIX, "speech-reference-0.1.0");
+      assert.equal(process.env.HATECUT_REFERENCE_BUILD_CHECK, "1");
+      assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
+      assert.equal(process.env.GITHUB_REF, "refs/heads/main");
+      assert.equal(process.env.GITHUB_WORKFLOW_REF,
+        "sherlockirene/HateCut/.github/workflows/public-reference-app-build.yml@refs/heads/main");
+    } else {
+      assert.equal(process.env.GITHUB_REF, "refs/tags/" + tag);
+      assert.equal(process.env.GITHUB_WORKFLOW_REF,
+        process.env.GITHUB_REPOSITORY + "/.github/workflows/macos-public.yml@refs/tags/" + tag);
+    }
     for (const secret of ["TAURI_SIGNING_PRIVATE_KEY", "HATECUT_PUBLIC_UPDATER_PRIVATE_KEY",
       "APPLE_CERTIFICATE", "GH_TOKEN", "GITHUB_TOKEN"]) {
       assert.ok(!Object.hasOwn(process.env, secret), "builder must not receive signing secrets");
@@ -161,7 +172,8 @@ function release() {
   let distribution;
   if (armTag || publicTag) {
     if (armTag) validateTag(process.env.GITHUB_REF, version, arch);
-    distribution = JSON.parse(read("python3", "-B", "scripts/release_channel.py"));
+    distribution = JSON.parse(read("python3", "-B", "scripts/release_channel.py",
+      dependencyCheck ? "workflow_dispatch" : "push"));
     process.env.HATECUT_RELEASE_BUILD = "1";
   }
   const dmg = releaseName(version, metadata.packages[0].version, arch, identity.name);
@@ -211,7 +223,13 @@ function release() {
 }
 
 export function packageMac(target, version, arch, dmg, output, dmgOnly = false, matrix = undefined, distribution = undefined, intelPreview = false, identity = { name, identifier }) {
-  const media = read("bash", "scripts/build-media-mac.sh");
+  const publicMedia = distribution && ["public", "reference"].includes(distribution.channel);
+  const media = publicMedia ? process.env.HATECUT_PINNED_MEDIA_BASE : read("bash", "scripts/build-media-mac.sh");
+  if (publicMedia) {
+    assert.ok(typeof media === "string" && media.startsWith("/") &&
+      resolve(media) === realpathSync(media) && existsSync(join(media, "manifest.json")),
+    "public release requires the verified pinned media resource; no source fallback");
+  }
   const work = realpathSync(mkdtempSync(join(tmpdir(), "podcast-release-")));
   const contents = join(work, "contents");
   const mount = join(work, "mount");
