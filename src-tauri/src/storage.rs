@@ -126,7 +126,18 @@ fn home() -> Result<PathBuf> {
         .canonicalize()
         .map_err(failed)
 }
+fn require_regular_storage() -> Result<()> {
+    if crate::distribution::REFERENCE {
+        return Err(Error::new(
+            "STORAGE_REFERENCE_ISOLATED",
+            "参考预览不清理正式版的系统存储。可在「模型与组件」管理预览模型。",
+        ));
+    }
+    Ok(())
+}
+
 pub fn run(op: &str, apply: bool) -> Result<Value> {
+    require_regular_storage()?;
     run_at(&home()?, op, apply)
 }
 
@@ -289,12 +300,7 @@ pub async fn storage_action(
     projects: Option<Vec<String>>,
     token: Option<String>,
 ) -> Result<Value> {
-    if crate::distribution::REFERENCE {
-        return Err(Error::new(
-            "STORAGE_REFERENCE_ISOLATED",
-            "参考预览不清理正式版的系统存储。可在「模型与组件」管理预览模型。",
-        ));
-    }
+    require_regular_storage()?;
     if webview.label() != "main" {
         return Err(unsafe_path());
     }

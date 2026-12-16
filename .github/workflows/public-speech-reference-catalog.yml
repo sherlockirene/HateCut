@@ -1,5 +1,6 @@
 name: Sign and publish the reference-only model catalog
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v0.1.1-components-arm64'
@@ -10,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   gate:
-    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.event_name == 'push' && github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -60,3 +61,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_PROMPT_DISABLED: '1'
         run: python3 -B scripts/public_reference_catalog.py publish
+  recover-signed-catalogs:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify and promote the two original owner-approved, already-signed catalogs
+        env:
+          COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: python3 -B scripts/public_reference_catalog.py recover

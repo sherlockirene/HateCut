@@ -54,6 +54,11 @@ impl Windows {
     pub(crate) fn set(&self, label: &str, path: Option<&Path>) -> Result<()> {
         let mut map = self.0.lock().unwrap_or_else(|err| err.into_inner());
         map.remove(label);
+        // An independent reference app keeps editing normally without touching
+        // the regular user's active-project registration.
+        if crate::distribution::REFERENCE {
+            return Ok(());
+        }
         if let Some(path) = path {
             let paths = Paths::user()?;
             if paths.manifest().exists() {

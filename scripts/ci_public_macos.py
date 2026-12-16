@@ -170,7 +170,7 @@ def upload_complete_draft(v, commit, folder, files):
         'release notes for exact release tag')
     require(exact_commit(v) == commit, 'unchanged source before draft')
     fresh(v, releases())
-    rel = package.gh('/releases', 'POST', dict(tag_name=tag, target_commitish=commit,
+    rel = package.gh('/releases', 'POST', dict(tag_name=tag,
         name=f'{identity()[0]} {v}（Intel / Apple Silicon）',
         body='\n'.join('- '+line for line in notes), draft=True, prerelease=reference))
     url = f'/releases/{rel["id"]}'
@@ -178,7 +178,7 @@ def upload_complete_draft(v, commit, folder, files):
     def draft():
         seen = package.gh(url)
         require(seen['draft'] and seen['prerelease'] == reference and seen['tag_name'] == tag
-                and seen['target_commitish'] == commit, 'same incomplete draft')
+                and seen['id'] == rel['id'], 'same incomplete draft')
         return seen['assets']
 
     require(not draft(), 'empty new draft')
