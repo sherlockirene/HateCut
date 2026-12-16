@@ -101,6 +101,10 @@ pub fn component_source(value: &str) -> bool {
     !BASE.is_empty() && value == BASE
 }
 
+pub(crate) fn fixed_dependency_source(value: &str) -> bool {
+    component_source(value) && CATALOG_TAG == "dependencies" && !COMPONENT_PREFIX.is_empty()
+}
+
 #[cfg(any(hatecut_internal, test))]
 pub(super) fn needs_login(status: u16) -> bool {
     matches!(status, 401 | 403 | 404)

@@ -2,6 +2,7 @@
 #[cfg(all(test, target_os = "macos"))]
 mod acceptance;
 mod batch;
+mod metadata_transport;
 mod models;
 pub(crate) mod profiles;
 use crate::github;
@@ -342,7 +343,7 @@ impl Transfer<'_> {
             cmd.args(["--location", "--max-redirs", "5", "--proto-redir", "=https"]);
         }
         if !resume {
-            cmd.args(["--max-time", "8", "--retry", "0"]);
+            metadata_transport::configure(&mut cmd, github::fixed_dependency_source(base));
         }
         if resume {
             cmd.args(["-C", "-"]);
@@ -431,8 +432,19 @@ impl Transfer<'_> {
         let manifest = path.join("manifest.json");
         let sig = path.join("signature");
         let key = path.join("public.pem");
-        self.fetch(&format!("{group}.json"), &manifest, 65536, false)?;
-        self.fetch(&format!("{group}.json.sig"), &sig, 4096, false)?;
+        let fixed = github::fixed_dependency_source(self.source.trim_end_matches('/'));
+        for (suffix, dest, limit, label) in [
+            ("json", &manifest, 65536, "组件目录 JSON"),
+            ("json.sig", &sig, 4096, "组件目录签名"),
+        ] {
+            self.fetch(&format!("{group}.{suffix}"), dest, limit, false)
+                .map_err(|mut error| {
+                    if fixed {
+                        error.message = format!("{label}：{}", error.message);
+                    }
+                    error
+                })?;
+        }
         let material = models::trust()?;
         let trusted = material.as_ref();
         // No application/CLI build accepts a test key. Only an isolated unit test
