@@ -1,0 +1,77 @@
+name: Sign and append production catalog to dependencies
+on:
+  push:
+    tags: ['v0.1.2-components-arm64']
+permissions: {}
+concurrency:
+  group: public-speech-production-catalog
+  cancel-in-progress: false
+env:
+  GH_PROMPT_DISABLED: '1'
+  COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
+jobs:
+  gate:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify audited models, model archives and known per-architecture libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/production_component_catalog.py gate "$RUNNER_TEMP/unsigned"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: production-catalog-unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: gate
+    environment: public-component-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: production-catalog-unsigned-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed
+      - name: Sign only four reviewed production catalog documents
+        env:
+          COMPONENT_SIGNING_KEY: ${{ secrets.HATECUT_COMPONENT_SIGNING_PRIVATE_KEY }}
+        run: python3 -B scripts/production_component_catalog.py sign "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: production-catalog-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: production-catalog-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signatures
+      - name: Append only verified files and re-read exact public catalog without credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/production_component_catalog.py publish "$RUNNER_TEMP/signatures"

@@ -58,5 +58,35 @@
         "bytes": 4207480
       }
     }
+  },
+  "align": {
+    "model": "iic/speech_timestamp_prediction-v1-16k-offline",
+    "revision": "v2.0.4",
+    "files": {
+      "README.md": {
+        "sha256": "3beaf34e000abef9c7ac3d4493179867c331d6fe2f4235dfbcf8c3861171a346",
+        "bytes": 13513
+      },
+      "am.mvn": {
+        "sha256": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+        "bytes": 11203
+      },
+      "config.yaml": {
+        "sha256": "bf673207f2a2e2263403d64adec49666166c047dc74bc03153b0e7882f8d09b4",
+        "bytes": 2455
+      },
+      "configuration.json": {
+        "sha256": "fbb37220a629e1eb5468c8486fcd5f5650bc0817b28551530e5485db41662c73",
+        "bytes": 448
+      },
+      "model.pt": {
+        "sha256": "f34ede558af831fb504206b25f1c2f27ca2f77753c26c4dd38d03323153b6f73",
+        "bytes": 158469618
+      },
+      "tokens.json": {
+        "sha256": "2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127",
+        "bytes": 93676
+      }
+    }
   }
 }

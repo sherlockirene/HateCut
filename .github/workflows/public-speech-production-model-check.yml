@@ -1,10 +1,16 @@
 name: Verify stable model inputs and native inference
 on:
   workflow_dispatch:
+    inputs:
+      stage_public_components:
+        description: Stage verified Apache-derived ONNX files for the separate protected catalog signing run
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: public-speech-production-model-check
+  group: public-speech-production-model-${{ inputs.stage_public_components && 'stage' || 'check' }}
   cancel-in-progress: false
 jobs:
   model:
@@ -12,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [sensevoice, punctuate]
+        role: [sensevoice, punctuate, align]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -36,4 +42,21 @@ jobs:
           TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
           HF_HUB_OFFLINE: '1'
           MODEL_ROLE: ${{ matrix.role }}
-        run: python -B scripts/native-speech/production-model-check.py "$MODEL_ROLE" "$RUNNER_TEMP/$MODEL_ROLE.json"
+          STAGE_PUBLIC_COMPONENTS: ${{ inputs.stage_public_components }}
+        run: |
+          set -euo pipefail
+          if [ "$STAGE_PUBLIC_COMPONENTS" = true ]; then
+            dir="$RUNNER_TEMP/production-$MODEL_ROLE"
+            python -B scripts/native-speech/production-model-check.py "$MODEL_ROLE" "$RUNNER_TEMP/$MODEL_ROLE.json" "$dir"
+            mv "$RUNNER_TEMP/$MODEL_ROLE.json" "$dir/receipt.json"
+          else
+            python -B scripts/native-speech/production-model-check.py "$MODEL_ROLE" "$RUNNER_TEMP/$MODEL_ROLE.json"
+          fi
+      - if: inputs.stage_public_components
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: production-component-${{ matrix.role }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-${{ matrix.role }}/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
