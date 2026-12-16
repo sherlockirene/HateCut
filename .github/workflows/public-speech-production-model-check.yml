@@ -1,0 +1,39 @@
+name: Verify stable model inputs and native inference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: public-speech-production-model-check
+  cancel-in-progress: false
+jobs:
+  model:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [sensevoice, punctuate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU converter and verification engine
+        run: |
+          python -m pip --disable-pip-version-check install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+            'torch==2.7.1+cpu' 'torchaudio==2.7.1+cpu'
+          python -m pip --disable-pip-version-check install --no-cache-dir --index-url https://pypi.org/simple \
+            'funasr==1.2.7' 'numpy==1.26.4' 'onnx==1.16.2' 'onnxruntime==1.20.1' \
+            'soundfile==0.13.1' 'scipy==1.14.1' 'sentencepiece==0.2.0' 'sherpa-onnx==1.13.4'
+      - name: Verify public Apache inputs, independently export, and run synthetic Mandarin inference
+        env:
+          PYTHONHASHSEED: '0'
+          OMP_NUM_THREADS: '4'
+          TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
+          HF_HUB_OFFLINE: '1'
+          MODEL_ROLE: ${{ matrix.role }}
+        run: python -B scripts/native-speech/production-model-check.py "$MODEL_ROLE" "$RUNNER_TEMP/$MODEL_ROLE.json"
