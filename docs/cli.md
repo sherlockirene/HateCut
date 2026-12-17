@@ -487,6 +487,7 @@ podcastctl components repair --id vad
 podcastctl components remove --id align
 podcastctl components list
 podcastctl components profiles
+podcastctl components activate --id apple-coreml # 仅启用已安装且校验通过的模型，也支持 onnx-cpu
 podcastctl components select --id HASH   # profiles[].id；不能指定文件或目录
 podcastctl components select --id python # 使用已配置的 Python 环境，不重新安装
 podcastctl components select --id auto   # 恢复自动解析
@@ -504,6 +505,7 @@ podcastctl components remove --id media
 - `--input` 接受本机绝对目录、HTTPS 根地址或本机回环 HTTP 测试服务。也可通过 `PODCAST_COMPONENT_SOURCE` 指定默认源。原语音包的四个分项沿用 speech.json 和 speech.json.sig，按白名单选取文件。其他组件使用对应的签名清单。安装器验证内置公钥签名、架构、固定文件集合、长度和 SHA256。未指定时只使用构建时明确配置的组件仓。没有组件源时，list 仍可查看已安装项；需要下载时返回 `COMPONENT_UNCONFIGURED`。
 - `repair [--id ID] [--input DIRECTORY_OR_URL]` 无 ID 时按顺序核验运行库及四个模型，跳过完整 FFmpeg。逐项比对签名清单中的长度和 SHA256，正常项保留，缺失或损坏的项重新安装。已完成项在后续失败时保留。
 - `list` 不联网。返回兼容的 items 和分项 models，后者每项包含 id、installed、version、bytes、progress。分项 pause、remove 和重试均以对应 ID 操作。catalog 的 models[].available.urls 列出实际下载地址或本地路径，inspect 单项也包含 urls。`catalog` 在列表基础上逐项读取并检查签名，返回 available（与 inspect 字段相同）或 error（code 和 message）。部分组件不可用时仍返回其他组件。source 是本次使用的根目录。版本低于本机时返回 COMPONENT_DOWNGRADE。同版本 update 可重新安装修复。
+- `list` 和 `catalog` 的 `models[].needsRepair` 表示本地清单、必需文件或长度不完整，不是完整 SHA256 验收；`models[].removeBlocked` 和顶层 `removalBusy` 分别说明移除依赖限制和当前占用。提交 `remove` 时会再次检查；语音处理、试听或导出仍占用时返回 `COMPONENT_BUSY`，不会删除文件。
 - `inspect` 只获取并验证清单，返回 version、download（压缩字节）、bytes（展开字节）、required（两者之和）。其他成功响应返回 items 数组（id、installed、version、bytes、progress）及 source、override。传输中 progress 包含 received 和 total 字节数。中断后用相同源再次 install 或 update，HTTP 续传需要 Range 支持。remove 清理该项和未完成的压缩文件。
 - 推理后端：profiles 返回去重后的完整原生候选、automatic（默认原生配置）、python（available、reason、detected、pinned）、current 和 fallback；仅有默认原生安装时无须探测第二套。select 接受候选标识、python（已有默认 speech.json 的虚拟环境、脚本、依赖与本地模型齐备）或 auto（清除偏好）。检查不启动 Python，不保证模型加载或推理成功。切换只影响后续任务，不安装、替换或删除组件。PROFILE_BUSY 请在任务结束后重试。PROFILE_UNAVAILABLE 请重新检查本机方案。PROFILE_OVERRIDE 表示指定配置优先。
 - `PODCAST_SPEECH_CONFIG` 显式配置优先，其后是有效的手动选择；自动优先托管原生语音包，再读取默认用户配置。list 的 hasSpeechPreference 仅表示已保存偏好；请用 profiles 查看实际配置和回退情况。手动选用的 Python 失效时优先回退原生，无原生时提示修复而不是启动未知程序。完整媒体工具优先于内置和系统版。更新或移除前请结束相应任务，已启动的进程不会热切换模型。
@@ -558,4 +560,4 @@ podcastctl components remove --id media
 
 Apple 芯片、macOS 15 或更新版本、且没有主动选择过后端、也没有已安装的 ONNX 转写时，`podcastctl components setup` 只安装 Core ML 转写模型及共用组件，不下载 ONNX 转写。已使用 ONNX 的安装继续运行原模型，直到安装已签名的 Core ML 模型后手动切换；两个文件集均不会自动删除。
 
-`podcastctl components install --id sensevoice-coreml` 安装可选的签名 Core ML 权重，`podcastctl components select --id apple-coreml` 选择后续转写。要使用 ONNX，显式运行 `podcastctl components select --id onnx-cpu`，如果模型未安装，再运行 `podcastctl components install --id sensevoice`。`select --id auto` 恢复自动选择。Intel、macOS 14 及更早版本仍使用 ONNX。VAD、字级对齐、标点和共用运行库不受影响；所选转写模型不可用时明确失败，不混用另一后端。
+`podcastctl components install --id sensevoice-coreml` 或 `podcastctl components install --id sensevoice` 可以单独安装对应的签名模型，不改变正在使用的转写后端。安装后，`podcastctl components activate --id apple-coreml` 或 `podcastctl components activate --id onnx-cpu` 会校验并启用已装模型，供后续转写使用。无可用模型、校验失败或有语音、媒体任务占用时拒绝切换；不自动下载或静默回退。桌面「安装并启用」按此顺序执行。旧 `select --id onnx-cpu` 仍支持先显式预选、再运行 `components setup`。`select --id auto` 恢复自动选择。Intel、macOS 14 及更早版本仍使用 ONNX。VAD、字级对齐、标点和共用运行库不受影响；所选转写模型不可用时明确失败，不混用另一后端。

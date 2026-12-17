@@ -98,6 +98,52 @@ it("已安装组件先确认；签名检查失败不显示更新成功或惊动�
   expect(ready).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("有 ONNX 的升级用户只在安装校验成功后启用 Core ML（通过：%s）", async verified => {
+  const download = deferred<void>();
+  const catalog = { version: "1", download: 12, bytes: 12, required: 12, urls: ["https://example.invalid/signed"] };
+  const slot = "sensevoice-coreml", coreml = "apple-coreml";
+  let installed = false, chosen = "onnx-cpu";
+  const view = () => ({
+    source: "https://example.invalid/components", override: false,
+    asrModel: chosen === coreml ? slot : "sensevoice",
+    models: ["runtime", "sensevoice", "align", "vad", "punctuate", slot].map(id => ({
+      id, installed: id !== slot || installed, version: "1", bytes: 12, available: catalog,
+    })),
+  });
+  const profile = () => ({
+    current: chosen === coreml ? coreml : null, asrSelection: chosen, asrReady: true, coremlSupported: true,
+    profiles: installed ? [{ id: coreml, name: "Core ML", version: "1", worker: "fixture", managed: false }] : [],
+  });
+  fixture.invoke.mockImplementation(async (command, { op, id, input }) => {
+    expect(command).toBe("component_action");
+    if (op === "install") {
+      expect({ id, input }).toEqual({ id: slot, input: null });
+      await download.promise;
+      installed = true;
+    }
+    if (op === "activate") {
+      expect(installed).toBe(true);
+      expect(id).toBe(coreml);
+      chosen = id;
+    }
+    return op === "profiles" || op === "activate" ? profile() : view();
+  });
+  const mutations = () => requests().map(([, args]) => args.op).filter(op => ["install", "activate", "setup", "remove"].includes(op));
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  await press("安装并启用");
+  await press("取消");
+  expect(mutations()).toEqual([]);
+  await press("安装并启用");
+  await press("安装并启用");
+  expect(mutations()).toEqual(["install"]);
+  expect(chosen).toBe("onnx-cpu");
+  await act(async () => verified ? download.resolve() : download.reject(new Error("签名验证失败")));
+  expect(mutations()).toEqual(verified ? ["install", "activate"] : ["install"]);
+  expect(chosen).toBe(verified ? coreml : "onnx-cpu");
+  expect(panel.element.allText).toContain(verified ? "已启用，后续转写使用新后端" : "签名验证失败");
+});
+
 it("更新校验失败可重试，下载跨首页重挂载，验证成功才允许安装指定版本", async () => {
   const info = { current: "0.1.0", version: "0.1.1", available: true, changes: ["虚构更新"], automatic: false };
   const first = deferred<void>(), second = deferred<void>();

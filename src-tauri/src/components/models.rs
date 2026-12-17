@@ -41,6 +41,32 @@ pub(super) fn folder(dir: &Path, id: &str) -> Option<PathBuf> {
     })
 }
 
+pub(super) fn installed(dir: &Path, id: &str) -> Option<PathBuf> {
+    let path = folder(dir, id)?;
+    names(id)
+        .ok()?
+        .iter()
+        .all(|name| path.join(name).is_file())
+        .then_some(path)
+}
+
+// Check presence, metadata and file lengths; do not hash model weights on status refresh.
+fn incomplete(path: &Path, id: &str, manifest: Option<&Package>) -> bool {
+    manifest.is_none_or(|package| {
+        package.arch != std::env::consts::ARCH
+            || package.id != self::package(id)
+            || names(id).map_or(true, |files| {
+                files.iter().any(|name| {
+                    !package.files.iter().any(|entry| {
+                        entry.name == *name
+                            && entry.size != 0
+                            && size(&path.join(name)) == entry.size
+                    })
+                })
+            })
+    })
+}
+
 pub(super) fn row(dir: &Path, id: &str) -> Value {
     let path = folder(dir, id);
     let manifest = path
@@ -57,7 +83,10 @@ pub(super) fn row(dir: &Path, id: &str) -> Value {
     let progress = fs::read(dir.join(format!("{id}.progress")))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    json!({"id":id,"installed":active(id).is_some(),"version":manifest.map(|p|p.version),"bytes":bytes,"progress":progress})
+    let needs_repair = path
+        .as_ref()
+        .is_some_and(|path| incomplete(path, id, manifest.as_ref()));
+    json!({"id":id,"installed":installed(dir, id).is_some(),"needsRepair":needs_repair,"version":manifest.map(|p|p.version),"bytes":bytes,"progress":progress})
 }
 
 pub(super) fn plans(package: &Package, source: &str) -> Value {
@@ -153,4 +182,34 @@ pub(super) fn remove(dir: &Path, id: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_distinguishes_an_uninstalled_model_from_one_that_needs_repair() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        assert_eq!(row(dir, "vad")["installed"], false);
+        assert_eq!(row(dir, "vad")["needsRepair"], false);
+
+        let path = dir.join("vad-fixture");
+        fs::create_dir(&path).unwrap();
+        fs::write(pointer(dir, "vad"), "vad-fixture").unwrap();
+        assert_eq!(row(dir, "vad")["needsRepair"], true);
+
+        let manifest = json!({
+            "id":"speech","version":"1.0.0","arch":std::env::consts::ARCH,
+            "files":[{"name":"vad.onnx","size":4,"packed":4,"sha256":"fixture"}],
+        });
+        fs::write(path.join("manifest.json"), manifest.to_string()).unwrap();
+        fs::write(path.join("vad.onnx"), b"four").unwrap();
+        assert_eq!(row(dir, "vad")["installed"], true);
+        assert_eq!(row(dir, "vad")["needsRepair"], false);
+        fs::write(path.join("vad.onnx"), b"bad").unwrap();
+        assert_eq!(row(dir, "vad")["installed"], true);
+        assert_eq!(row(dir, "vad")["needsRepair"], true);
+    }
 }

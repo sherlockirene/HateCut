@@ -5,8 +5,8 @@ import referenceModelLinks from "./referenceModelLinks.json";
 export type ComponentId = "sensevoice" | "align" | "vad" | "punctuate" | "runtime" | "media" | "sensevoice-coreml";
 type ComponentPlan = { version: string; download: number; bytes: number; required: number; urls: string[] };
 export type ComponentItem = { available?: ComponentPlan; error?: { message: string }; id: ComponentId;
-  installed: boolean; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
-export type ComponentCatalog = { models: ComponentItem[]; source?: string; override: boolean; hasSpeechPreference?: boolean; asrModel?: "sensevoice" | "sensevoice-coreml" | null;
+  installed: boolean; needsRepair?: boolean; removeBlocked?: string | null; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
+export type ComponentCatalog = { models: ComponentItem[]; source?: string; removalBusy?: string | null; override: boolean; hasSpeechPreference?: boolean; asrModel?: "sensevoice" | "sensevoice-coreml" | null;
   referenceConsent?: { terms: string; accepted: boolean; configured: boolean; dismissed?: boolean } };
 type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference" | "dismiss-reference";
 type Profile = { id: string; name: string; version: string; worker: string; managed: boolean; punctuation: boolean };
@@ -29,8 +29,9 @@ export function requestComponent(op: ComponentOperation, id = "", input?: string
   return invoke<ComponentCatalog>("component_action", { op, id, input: id === "sensevoice-coreml" ? null : input || null });
 }
 
-export function readOrSelectNativeProfiles(id?: string) {
-  return invoke<NativeProfiles>("component_action", { op: id ? "select" : "profiles", id: id ?? "", input: null });
+export function readOrSelectNativeProfiles(id?: string, readyOnly = false) {
+  return invoke<NativeProfiles>("component_action", { op: id ? readyOnly ? "activate" : "select" : "profiles",
+    id: id ?? "", input: null });
 }
 
 export function chooseComponentDirectory() {

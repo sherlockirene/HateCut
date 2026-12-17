@@ -106,6 +106,20 @@ dialog.component-manager::backdrop { background: var(--confirmation-scrim); }
 }
 .component-columns span:nth-child(n+3), .component-size { text-align: right; }
 .component-row { border-top: 1px solid var(--border-subtle); }
+.component-asr { border-top: 1px solid var(--border-subtle); }
+.component-asr > h3 { margin: 9px 0 0; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.component-asr > .component-row:first-of-type { border-top: 0; }
+.component-manager .component-backend {
+  display: inline-block;
+  margin-inline-start: 7px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--surface-control);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .component-name { display: flex; gap: 10px; align-items: center; }
 .component-name svg { color: var(--text-muted); flex: none; }
 .component-name strong { font-size: 13px; font-weight: 600; }
@@ -120,7 +134,7 @@ dialog.component-manager .component-provider {
   gap: 3px;
 }
 .component-provider[aria-expanded="true"] svg { transform: rotate(180deg); }
-.component-urls, .component-row progress { grid-column: 1 / -1; }
+.component-urls, .component-row progress, .component-action-note { grid-column: 1 / -1; }
 .component-urls {
   overflow-wrap: anywhere;
   user-select: text;
@@ -145,10 +159,6 @@ dialog.component-manager .component-provider {
 
 .component-manager .component-actions { flex-wrap: wrap; }
 .component-manager [role="alert"] { color: var(--error-text); }
-dialog.component-manager button.component-install:enabled {
-  color: var(--accent-text);
-  font-weight: 500;
-}
 .component-manager .component-provider {
   min-width: 0;
   max-width: 100%;
@@ -160,6 +170,12 @@ dialog.component-manager button.component-primary:enabled {
   padding-inline: 14px;
 }
 dialog.component-manager button.component-primary:enabled:hover { background: var(--accent-fill-hover); }
+dialog.component-manager button.component-primary:disabled {
+  background: var(--surface-control);
+  color: var(--text-muted);
+  opacity: 1;
+}
+dialog.component-manager button.component-primary.component-install { padding-inline: 9px; }
 @media (max-width: 565px) {
   dialog.component-manager { padding: 16px; }
   .component-columns { display: none; }

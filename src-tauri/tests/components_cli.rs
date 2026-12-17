@@ -295,8 +295,17 @@ fn native_profile_commands_reject_untrusted_sources_and_override() {
         run(true, &["components", "select", "--id", "auto"])["error"]["code"],
         "PROFILE_OVERRIDE"
     );
+    assert_eq!(
+        run(false, &["components", "activate", "--id", "onnx-cpu"])["error"]["code"],
+        "PROFILE_UNAVAILABLE"
+    );
+    assert_eq!(
+        run(true, &["components", "activate", "--id", "apple-coreml"])["error"]["code"],
+        "PROFILE_OVERRIDE"
+    );
     for args in [
-        &["components", "select", "--id", "../../unknown"][..],
+        &["components", "activate", "--id", "auto"][..],
+        &["components", "select", "--id", "../../unknown"],
         &["components", "select", "--id", "auto", "--input", "/custom"],
         &["components", "profiles", "--input", "/custom"],
     ] {

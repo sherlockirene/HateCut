@@ -18,6 +18,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   components list                         查看本机模型与组件和逐项进度
   components profiles                     查看本机推理后端与转写就绪状态
   components select --id HASH|apple-coreml|onnx-cpu|python|auto 切换推理后端或恢复自动（Core ML 只由兼容 Apple 芯片正式包提供）
+  components activate --id apple-coreml|onnx-cpu  校验并启用已安装的转写模型，不自动下载
   components inspect|install|update --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech [--input DIRECTORY_OR_URL]
   components pause|remove --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech
   components pause --id setup             暂停在线批量安装

@@ -576,3 +576,36 @@ fn explicit_onnx_persists_but_is_not_ready_without_the_onnx_model() {
     );
     assert!(onnx.exists(), "selection never deletes the old model files");
 }
+
+#[test]
+fn activate_rechecks_locks_and_signed_model_before_replacing_the_choice() {
+    let f = Fixture::new();
+    f.split();
+    let activate = || registry_mode(&f.dir, Some(ONNX_CHOICE), &f.public, None, true);
+    let preference_file = f.dir.join(CHOICE);
+    let runtime = current(&f.dir, "runtime").unwrap();
+    let model = current(&f.dir, "sensevoice").unwrap();
+    fs::write(&preference_file, coreml::CHOICE).unwrap();
+    let use_lease = File::open(runtime.parent().unwrap()).unwrap();
+    use_lease.try_lock_shared().unwrap();
+    assert_eq!(activate().unwrap_err().code, "PROFILE_BUSY");
+    assert_eq!(
+        fs::read_to_string(&preference_file).unwrap(),
+        coreml::CHOICE
+    );
+    drop(use_lease);
+
+    let weights = model.join("model.int8.onnx");
+    let clean = fs::read(&weights).unwrap();
+    fs::write(&weights, vec![b'x'; clean.len()]).unwrap();
+    assert_eq!(activate().unwrap_err().code, "COMPONENT_INVALID");
+    assert_eq!(
+        fs::read_to_string(&preference_file).unwrap(),
+        coreml::CHOICE
+    );
+    fs::write(weights, clean).unwrap();
+
+    assert_eq!(activate().unwrap()["asrSelection"], ONNX_CHOICE);
+    assert_eq!(fs::read_to_string(preference_file).unwrap(), ONNX_CHOICE);
+    assert!(model.is_dir() && runtime.is_dir());
+}

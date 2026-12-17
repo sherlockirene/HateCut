@@ -440,16 +440,12 @@ pub(super) fn coreml_selected(dir: &Path) -> bool {
     asr_package(dir) == Some(coreml::SLOT)
 }
 
-pub(super) fn check_asr_install(dir: &Path, op: &str, id: &str) -> Result<()> {
-    if id == "sensevoice"
-        && matches!(op, "install" | "update" | "repair")
-        && coreml_selected(dir)
-        && active(id).is_none()
-    {
-        return Err(Error::new(
-            "COMPONENT_ASR",
-            "请先明确切换到 ONNX CPU，再安装该转写模型。",
-        ));
+// A manually downloaded alternate must not change an inferred Core ML choice
+// just by making ONNX files present. Pin the existing effective policy only
+// after the new files have passed verification, before publishing that slot.
+pub(super) fn preserve_automatic_before_onnx_install(dir: &Path) -> Result<()> {
+    if preference(dir).is_none() && coreml_selected(dir) {
+        atomic(&dir.join(CHOICE), coreml::CHOICE.as_bytes())?;
     }
     Ok(())
 }
@@ -563,6 +559,7 @@ fn unavailable() -> Error {
 pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     if input.is_some()
         || (op == "profiles" && !id.is_empty())
+        || (op == "activate" && !matches!(id, coreml::CHOICE | ONNX_CHOICE))
         || (op == "select"
             && id != "auto"
             && id != "python"
@@ -572,7 +569,7 @@ pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Res
     {
         return Err(Error::new(
             "PROFILE_ARGUMENT",
-            "只接受本机已安装的方案、python 或 auto。",
+            "只接受本机方案标识。启用转写时请选择 ONNX CPU 或 Apple 芯片 Core ML。",
         ));
     }
     if std::env::var_os("PODCAST_SPEECH_CONFIG").is_some() {
@@ -585,22 +582,31 @@ pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Res
             ))
         };
     }
-    registry(
+    registry_mode(
         dir,
-        (op == "select").then_some(id),
+        (op != "profiles").then_some(id),
         models::trust()?.as_ref(),
+        Profiles::default_path().as_deref(),
+        op == "activate",
     )
 }
 
-fn registry(dir: &Path, change: Option<&str>, trusted: &[u8]) -> Result<Value> {
-    registry_at(dir, change, trusted, Profiles::default_path().as_deref())
-}
-
+#[cfg(test)]
 fn registry_at(
     dir: &Path,
     change: Option<&str>,
     trusted: &[u8],
     config: Option<&Path>,
+) -> Result<Value> {
+    registry_mode(dir, change, trusted, config, false)
+}
+
+fn registry_mode(
+    dir: &Path,
+    change: Option<&str>,
+    trusted: &[u8],
+    config: Option<&Path>,
+    ready_only: bool,
 ) -> Result<Value> {
     let busy = || {
         Error::new(
@@ -634,6 +640,15 @@ fn registry_at(
         return Err(error.clone());
     }
     let default = Layout::managed(dir);
+    if ready_only && change == Some(ONNX_CHOICE) {
+        let [Some(runtime), Some(model), ..] = &default.0 else {
+            return Err(unavailable());
+        };
+        for (id, path) in [("runtime", runtime), ("sensevoice", model)] {
+            verified_package(id, path, trusted)?;
+        }
+        probe(runtime, "transcribe", model)?;
+    }
     let alternatives = independent(dir, &default);
     let mut profiles = Vec::new();
     let mut saved = preference(dir);

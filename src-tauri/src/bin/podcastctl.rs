@@ -157,7 +157,7 @@ fn run(args: Args) -> Result<Value> {
         );
     }
     if args.command == "components" {
-        if matches!(args.subcommand.as_str(), "profiles" | "select")
+        if matches!(args.subcommand.as_str(), "profiles" | "select" | "activate")
             && args.flags.keys().any(|key| key != "--id")
         {
             return Err(Error::new(

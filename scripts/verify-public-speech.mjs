@@ -1,6 +1,6 @@
 // The shipped executable must install and actually use all configured speech components without credentials.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -92,8 +92,21 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
         assert.equal(after.models.find(x => x.id === "sensevoice")?.installed, false,
           "recommended setup must not download ONNX ASR");
         assert.ok(!readdirSync(store).some(name => /^sensevoice-(?!coreml)/.test(name)));
-        const offline = (...args) => invoke(sandbox + "(deny network*)", "components", ...args);
+        const offlinePolicy = sandbox + "(deny network*)";
+        const offline = (...args) => invoke(offlinePolicy, "components", ...args);
+        const denyActivation = (id, code, selected) => {
+          const failure = spawnSync("/usr/bin/sandbox-exec", ["-p", offlinePolicy, cli,
+            "components", "activate", "--id", id], { cwd: home, env, encoding: "utf8", timeout: 60000 });
+          assert.equal(failure.error, undefined);
+          assert.notEqual(failure.status, 0);
+          const reply = JSON.parse(failure.stdout);
+          assert.equal(reply.ok, false);
+          assert.equal(reply.error.code, code);
+          assert.equal(offline("profiles").asrSelection, selected,
+            "blocked activation must preserve the effective backend");
+        };
         const profiles = offline("profiles");
+        denyActivation("onnx-cpu", "PROFILE_UNAVAILABLE", "apple-coreml");
         assert.equal(profiles.current, "apple-coreml", "Core ML is the verified effective new default");
         const fallback = offline("select", "--id", "onnx-cpu");
         assert.equal(fallback.asrSelection, "onnx-cpu");
@@ -104,8 +117,10 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
         // Exercise the upgrade entry in the same disposable HOME, with real
         // ONNX weights present. Never remove or update anyone's regular store.
         assert.match(home, /\/hatecut-public-models-[^/]+$/);
-        assert.equal(offline("select", "--id", "onnx-cpu").asrSelection, "onnx-cpu");
         const legacy = cliCall("components", "install", "--id", "sensevoice");
+        assert.equal(legacy.asrModel, coreml, "installing ONNX must not change automatic Core ML");
+        assert.equal(offline("profiles").current, "apple-coreml");
+        assert.equal(offline("activate", "--id", "onnx-cpu").asrSelection, "onnx-cpu");
         assert.ok([...wanted.filter(id => id !== coreml), "sensevoice"]
           .every(id => legacy.models.find(row => row.id === id)?.installed));
         const onnx = () => {
@@ -127,12 +142,13 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
         assert.ok(visible.available.urls.length > 0 &&
           visible.available.urls.every(url => url.startsWith(ready.source + "/")));
 
+        denyActivation("apple-coreml", "COREML_COMPONENT", "onnx-cpu");
         const added = cliCall("components", "install", "--id", coreml);
         assert.equal(added.models.find(item => item.id === coreml)?.installed, true);
         assert.equal(offline("profiles").asrSelection, "onnx-cpu");
         assert.deepEqual(onnx(), preserved, "Installing Core ML must preserve the ONNX pointer and files");
-        assert.equal(offline("select", "--id", "apple-coreml").current, "apple-coreml");
-        console.log("Actual ONNX-to-Core ML upgrade: panel catalog, authenticated component install, and explicit switch verified.");
+        assert.equal(offline("activate", "--id", "apple-coreml").current, "apple-coreml");
+        console.log("Actual installed-model activation on Apple Silicon: signed install, missing-model rejection without switch, both activation directions, and old ONNX bytes preserved.");
 
       }
     } else if (bundled) {

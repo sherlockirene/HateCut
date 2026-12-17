@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   chooseComponentDirectory, openNativeReferenceModelLink, readOrSelectNativeProfiles, referenceModelLinks, requestComponent as request,
   type ComponentCatalog as State, type ComponentItem as Item, type ComponentId as Id, type NativeProfiles, type ReferenceModelLink,
 } from "../../platform/nativeComponents";
 import { AudioLines, PackageOpen, Text, X, Cpu, ScanText, Activity, Captions, Trash2, ChevronDown } from "lucide-react";
 import { formatCacheBytes } from "../projects/projectFiles";
+import { asrPresentation, asrProfiles, isAsr, type AsrId } from "./asrChoices";
 import { NativeProfileControl } from "./NativeProfileControl";
 import "./ComponentManager.css";
 
 const options = {
-  sensevoice: { name: "语音识别", icon: AudioLines, description: "转写与情绪 · INT8", original: "SenseVoiceSmall · FunAudioLLM / Alibaba Group" },
-  "sensevoice-coreml": { name: "Apple 芯片加速转写", icon: Cpu, description: "SenseVoiceSmall · Core ML", original: "SenseVoiceSmall · ModelScope / Alibaba Group" },
-  align: { name: "字级对齐", icon: ScanText, description: "逐字时间戳", original: "FunASR fa-zh · Alibaba Group" },
-  vad: { name: "语音检测", icon: Activity, description: "识别音频中的说话区间", original: "Silero VAD v6 · Silero Team" },
-  punctuate: { name: "智能标点", icon: Text, description: "转写补标点 · INT8", original: "CT-Transformer · FunASR / Alibaba Group" },
+  sensevoice: { name: "SenseVoiceSmall", icon: AudioLines, description: "转写与情绪", backend: "ONNX CPU", original: "SenseVoiceSmall · FunAudioLLM / Alibaba Group" },
+  "sensevoice-coreml": { name: "Apple 芯片加速转写", icon: Cpu, description: "SenseVoiceSmall", backend: "Core ML", original: "SenseVoiceSmall · ModelScope / Alibaba Group" },
+  align: { name: "字级对齐", icon: ScanText, description: "逐字时间戳", backend: "ONNX CPU", original: "FunASR fa-zh · Alibaba Group" },
+  vad: { name: "语音检测", icon: Activity, description: "识别音频中的说话区间", backend: "ONNX CPU", original: "Silero VAD v6 · Silero Team" },
+  punctuate: { name: "智能标点", icon: Text, description: "转写补标点", backend: "ONNX CPU", original: "CT-Transformer · FunASR / Alibaba Group" },
   runtime: { name: "推理运行库", icon: Cpu, description: "ONNX 模型共用" },
   media: { name: "完整 FFmpeg", icon: Captions, description: "扩展解码与 ffprobe" },
 };
@@ -22,6 +23,7 @@ function modelOriginal(id: Id) {
   return "original" in option ? option.original : undefined;
 }
 type Target = Id | "all";
+type InstallIntent = { target: Target; activate?: AsrId };
 type AsrModel = State["asrModel"];
 const setupModels = (asr: AsrModel = "sensevoice"): Id[] =>
   ["runtime", ...(asr ? [asr] : []), "align", "vad", "punctuate"];
@@ -35,11 +37,7 @@ export const speechReady = (installed: Id[], asr?: AsrModel) =>
   setupModels(asr).filter(id => id !== "punctuate").every(id => installed.includes(id));
 
 export function modelQueue(target: Target, installed: Id[], asr?: AsrModel): Id[] {
-  if (target === "all") {
-    const setup = setupModels(asr);
-    const missing = setup.filter(id => !installed.includes(id));
-    return missing.length ? missing : setup;
-  }
+  if (target === "all") return setupModels(asr).filter(id => !installed.includes(id));
   if (target === "runtime" || target === "media" || target === "sensevoice-coreml" || installed.includes("runtime")) return [target];
   return ["runtime", target];
 }
@@ -62,6 +60,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   onReady?: () => void; suggest?: boolean; onSubtitle?: () => void; welcomeReference?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const asrHeading = useId();
   const referenceDialog = useRef<HTMLDialogElement>(null);
   const referenceCancel = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<State>();
@@ -79,21 +78,31 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const [busy, setBusy] = useState<Id>();
   const [batch, setBatch] = useState<Id[]>([]);
   const [pausing, setPausing] = useState(false);
+  const pauseRequested = useRef<Id | undefined>(undefined);
   const running = !!busy || batch.length > 0 || switching;
   const [confirm, setConfirm] = useState<Id>();
+  const [checkingRemoval, setCheckingRemoval] = useState(false);
+  const removalSequence = useRef(0);
   const [error, setError] = useState("");
   const [enablingReference, setEnablingReference] = useState(false);
   const [retryReferenceInstall, setRetryReferenceInstall] = useState(false);
   const [referenceAgreement, setReferenceAgreement] = useState(false);
   const [referenceLocalOnly, setReferenceLocalOnly] = useState(false);
   const welcomeProbed = useRef(false);
-  const [referenceRetryTarget, setReferenceRetryTarget] = useState<Target>();
+  const [referenceRetryTarget, setReferenceRetryTarget] = useState<InstallIntent>();
   const consentPending = useRef(false);
-  const [paused, setPaused] = useState<Target>();
+  const [paused, setPaused] = useState<InstallIntent>();
 
   const [choosing, setChoosing] = useState(false);
   const [plan, setPlan] = useState<Id>();
   const pendingResume = useRef(false);
+  function resumePending(snapshot: State) {
+    if (!snapshot.override && mounted.current && pendingResume.current &&
+      speechReady(installedIds(snapshot.models), snapshot.asrModel)) {
+      pendingResume.current = false;
+      ready.current?.();
+    }
+  }
   const ready = useRef(onReady);
   ready.current = onReady;
 
@@ -119,23 +128,32 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     finally { if (token === sequence.current) setChecking(false); }
   }
 
-  async function loadProfiles(id?: string) {
+  async function loadProfiles(id?: string, readyOnly = false, alreadyInstalled = false) {
     const ticket = ++profileSequence.current;
     if (id) { setSwitching(true); setNotice(""); }
     setProfileError("");
     try {
-      const next = await readOrSelectNativeProfiles(id);
+      const next = await readOrSelectNativeProfiles(id, readyOnly);
       if (ticket !== profileSequence.current || !mounted.current) return;
+      if (readyOnly && (next.asrSelection !== id || next.asrReady !== true)) {
+        throw new Error("未能确认所选转写模型已启用。");
+      }
       setProfiles(next);
       if (id) {
         setState(old => old && ({ ...old, asrModel: next.current === "python" ? null :
           next.asrSelection === "apple-coreml" ? "sensevoice-coreml" : "sensevoice" }));
-        setNotice(next.asrReady === false ? "请安装所选转写模型后再开始任务。" : "已切换，后续任务使用新后端");
+        setError("");
+        setNotice(next.asrReady === false ? "请安装所选转写模型后再开始任务。" : "已启用，后续转写使用新后端");
+        if (readyOnly && state && !alreadyInstalled) {
+          resumePending({ ...state, asrModel: id === "apple-coreml" ? "sensevoice-coreml" : "sensevoice" });
+        }
         window.dispatchEvent(new Event("podcast-components-changed"));
       }
+      return next;
     } catch (failure) {
       if (ticket !== profileSequence.current || !mounted.current) return;
-      setProfileError((failure as { message?: string })?.message || "无法核对本机推理后端，请重新检查。");
+      const message = (failure as { message?: string })?.message || "无法核对本机推理后端，请重新检查。";
+      setProfileError(alreadyInstalled ? "模型已安装，但未启用。" + message : message);
       if (id) {
         try {
           const next = await readOrSelectNativeProfiles();
@@ -160,7 +178,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       if (suggest) prompted = true;
       setState(local);
       setProfiles(undefined);
-      if ((!onReady && !automatic) || local.models.some(item => item.id === "sensevoice-coreml")) void loadProfiles();
+      void loadProfiles();
       ref.current?.showModal();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
@@ -197,11 +215,18 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
   const items = rows(state);
   const installed = installedIds(items);
-  const complete = setupModels(state?.asrModel).every(id => installed.includes(id));
   const missing = modelQueue("all", installed, state?.asrModel);
+  const complete = missing.length === 0;
+  const required = setupModels(state?.asrModel);
+  const sharedReady = (["runtime", "align", "vad"] as const).every(id => installed.includes(id));
+  const needsModelRepair = (item: Item) => item.needsRepair || (item.installed && item.id === "sensevoice-coreml" &&
+    sharedReady && profiles?.coremlSupported && !profiles.override && !profiles.profiles?.some(profile => profile.id === "apple-coreml"));
+  const advanced = profiles && (profiles.override || profiles.fallback || profiles.python?.available ||
+    profiles.python?.detected || profiles.profiles?.some(profile => !profile.managed && profile.id !== "apple-coreml"));
+  const requiredRepair = items.some(item => required.includes(item.id) && needsModelRepair(item));
   const canInstall = (ids: Id[]) => hasPlans(items, ids);
   const amount = items.reduce((sum, item) => sum + (missing.includes(item.id) ? item.available?.download ?? 0 : 0), 0);
-  const disabled = running || choosing || checking || enablingReference;
+  const disabled = running || choosing || checking || checkingRemoval || enablingReference;
   const needsRuntime = !installed.includes("runtime");
   const offline = state?.source?.startsWith("/");
   const noSource = state?.source === "";
@@ -222,7 +247,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     setReferenceAgreement(false);
   }
 
-  function requestInstall(target: Target) {
+  function requestInstall(target: Target, activate?: AsrId) {
     if (disabled) return;
     if (referenceLocked && target !== "media") {
       setError("");
@@ -230,15 +255,16 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       return;
     }
     if (reference?.accepted && referenceLocalOnly) {
-      setReferenceRetryTarget(target);
-      void installAfterConsent(target, reference.terms).catch(report);
+      const intent = { target, activate };
+      setReferenceRetryTarget(intent);
+      void installAfterConsent(intent, reference.terms).catch(report);
       return;
     }
     setReferenceRetryTarget(undefined);
-    void apply(target);
+    void apply(target, false, undefined, activate);
   }
 
-  async function installAfterConsent(target: Target, terms: string) {
+  async function installAfterConsent({ target, activate }: InstallIntent, terms: string) {
     const checked = await refresh(selectedDirectory);
     if (mounted.current) setReferenceLocalOnly(false);
     if (!checked || !mounted.current) return;
@@ -249,7 +275,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     const present = installedIds(available);
     if (!checked.source || !hasPlans(available, modelQueue(target, present, checked.asrModel))) return;
     setReferenceRetryTarget(undefined);
-    await apply(target, false, checked);
+    await apply(target, false, checked, activate);
   }
 
   async function saveReferenceChoice(agreed: boolean) {
@@ -287,37 +313,60 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     catch (e) { if (mounted.current) report(e); }
   }
 
-  async function apply(target: Target, remove = false, checked?: State) {
+  function mergeLocal(snapshot: State) {
+    setState(old => old && ({ ...old, asrModel: snapshot.asrModel, removalBusy: snapshot.removalBusy,
+      models: old.models.map(item => {
+        const local = snapshot.models.find(row => row.id === item.id);
+        // Preserve signed download plans when receiving local progress or lock status.
+        return { ...item, ...local, available: local?.available ?? item.available };
+      }),
+    }));
+  }
+
+  async function previewRemoval(id: Id) {
+    if (disabled || state?.removalBusy || items.some(row => row.id === id && row.removeBlocked)) return;
+    const token = ++removalSequence.current;
+    setCheckingRemoval(true);
+    setError("");
+    setPlan(undefined);
+    setConfirm(undefined);
+    try {
+      const snapshot = await request("list");
+      if (!mounted.current || token !== removalSequence.current || !ref.current?.open) return;
+      mergeLocal(snapshot);
+      const row = snapshot.models.find(item => item.id === id);
+      if (row?.installed && !row.removeBlocked && !snapshot.removalBusy) setConfirm(id);
+    } catch (e) {
+      if (mounted.current && token === removalSequence.current) report(e);
+    } finally {
+      if (token === removalSequence.current) setCheckingRemoval(false);
+    }
+  }
+
+  async function apply(target: Target, remove = false, checked?: State, activate?: AsrId) {
     if (running || choosing || (!checked && disabled)) return;
     const initial = checked ?? state;
     const initialItems = checked ? rows(checked) : items;
     const initialInstalled = checked ? installedIds(initialItems) : installed;
     const allInstalled = setupModels(initial?.asrModel).every(id => initialInstalled.includes(id));
-    const queue: Id[] = remove && target !== "all" ? [target] : modelQueue(target, initialInstalled, initial?.asrModel);
+    const selected = initialItems.find(item => item.id === target);
+    if (remove && (target === "all" || initial?.removalBusy || !selected?.installed || selected.removeBlocked)) return;
+    const queue: Id[] = target !== "all" && (remove || selected?.installed) ? [target] :
+      modelQueue(target, initialInstalled, initial?.asrModel);
+    if (!queue.length) return;
     const input = initial?.source;
     if (!remove && !speechReady(initialInstalled, initial?.asrModel)) pendingResume.current = true;
     let latest = initial;
     let changed = false;
+    let activated = false;
+    pauseRequested.current = undefined;
     setError("");
+    setProfileError("");
     setNotice("");
     setPlan(undefined);
     setConfirm(undefined);
     setPaused(undefined);
     setRetryReferenceInstall(false);
-    function merge(snapshot: State) {
-      setState(old => old && ({ ...old, asrModel: snapshot.asrModel, models: old.models.map(item => {
-        const local = snapshot.models.find(row => row.id === item.id);
-        // Local status has no download plan; a partial install must not discard the signed catalog.
-        return { ...item, ...local, available: local?.available ?? item.available };
-      }) }));
-    }
-    function resume(snapshot: State) {
-      if (!remove && !snapshot.override && mounted.current && pendingResume.current &&
-        speechReady(snapshot.models.filter(item => item.installed).map(item => item.id), snapshot.asrModel)) {
-        pendingResume.current = false;
-        ready.current?.();
-      }
-    }
     try {
       if (target === "all" && !allInstalled && input && !input.startsWith("/")) {
         setBatch(queue);
@@ -328,17 +377,17 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
           polling = true;
           try {
             const snapshot = await request("list");
-            if (active) { merge(snapshot); resume(snapshot); }
+            if (active) { mergeLocal(snapshot); resumePending(snapshot); }
           } catch { /* The batch request reports persistent failures. */ }
           finally { polling = false; }
         }, 350);
         try {
           const snapshot = await request("setup", "", input);
-          merge(snapshot);
-          resume(snapshot);
+          mergeLocal(snapshot);
+          resumePending(snapshot);
           setNotice("所有模型已就绪");
         } catch (e) {
-          if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused("all");
+          if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target: "all" });
           throw e;
         } finally {
           active = false;
@@ -346,8 +395,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
           changed = true;
           try {
             const snapshot = await request("list");
-            merge(snapshot);
-            resume(snapshot);
+            mergeLocal(snapshot);
+            resumePending(snapshot);
           } catch { /* Keep the original batch error. */ }
         }
         return;
@@ -357,7 +406,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         setQueued(queue.slice(index + 1));
         const item = initialItems.find(i => i.id === id)!;
         const op = remove ? "remove" : !item.installed ? "install"
-          : item.version === item.available?.version ? "repair" : "update";
+          : (needsModelRepair(item) || item.version === item.available?.version) ? "repair" : "update";
         let active = true;
         let polling = false;
         const timer = window.setInterval(async () => {
@@ -365,34 +414,47 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
           polling = true;
           try {
             const snapshot = await request("list");
-            if (active) merge(snapshot);
+            if (active) mergeLocal(snapshot);
           } catch { /* The install request reports persistent failures. */ }
           finally { polling = false; }
         }, 350);
         try {
           latest = await request(op, id, input);
           changed = true;
-          merge(latest);
-          resume(latest);
+          mergeLocal(latest);
+          if (!activate && !remove) resumePending(latest);
         } catch (e) {
-          if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused(target);
+          if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target, activate });
           throw e;
         } finally {
           active = false;
           window.clearInterval(timer);
         }
       }
-      if (target === "all") setNotice(allInstalled ? "模型已校验并修复" : "所有模型已就绪");
-      if (latest) resume(latest);
+      if (activate) {
+        if (pauseRequested.current === activate) {
+          setNotice("模型已安装，尚未启用。");
+        } else {
+          const next = await loadProfiles(asrProfiles[activate], true, true);
+          activated = !!next;
+          if (next && latest) resumePending({ ...latest, asrModel: activate });
+        }
+      } else {
+        if (target === "all") setNotice("推荐组件已安装");
+        if (latest && !remove) resumePending(latest);
+      }
     } catch (e) {
       if (target === "all" && initial?.referenceConsent?.accepted && (e as { code?: string })?.code !== "COMPONENT_PAUSED") {
         setRetryReferenceInstall(true);
       }
       report(e);
+      if (remove) {
+        try { mergeLocal(await request("list")); } catch { /* Keep the original removal error. */ }
+      }
     } finally {
       if (changed) {
-        window.dispatchEvent(new Event("podcast-components-changed"));
-        if ((!onReady || items.some(item => item.id === "sensevoice-coreml")) && ref.current?.open) void loadProfiles();
+        if (!activated) window.dispatchEvent(new Event("podcast-components-changed"));
+        if ((!activate || pauseRequested.current === activate) && ref.current?.open) void loadProfiles();
       }
       setQueued([]);
       setBusy(undefined);
@@ -401,12 +463,106 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     }
   }
 
+  function renderRow(item: Item) {
+    const { id, installed: present, version, bytes, progress, available } = item;
+    const pendingRepair = needsModelRepair(item);
+    const removalReason = state?.removalBusy || item.removeBlocked;
+    const row = options[id];
+    const { name, icon: Icon, description } = row;
+    const asr = isAsr(id) ? asrPresentation({ ...item, id, needsRepair: pendingRepair },
+      state?.asrModel, profiles) : undefined;
+    const asrId = isAsr(id) ? id : undefined;
+    const readyToEnable = !state?.override && profiles?.override !== true &&
+      (id !== "sensevoice-coreml" || sharedReady);
+    const installingToEnable = asrId && !present && readyToEnable && asr?.action === "安装并启用";
+    const resumeIntent = paused?.target === id ? paused : undefined;
+    const same = present && version === available?.version;
+    const urls = available?.urls ?? [];
+    const selected = expanded === id;
+    const batching = batch.includes(id);
+    const working = (!switching && busy === id) || (batching && !!progress);
+    const mayRequest = (referenceLocked || referenceLocalOnly) && id !== "media" && !present;
+    const repairNeedsRuntime = present && needsRuntime && modelQueue(id, installed)[0] === "runtime" && id !== "runtime";
+    const blocked = repairNeedsRuntime || (!mayRequest && !canInstall(modelQueue(id, installed)));
+    const percent = progress?.total ? Math.min(100, Math.floor(100 * progress.received / progress.total)) : undefined;
+    const phase = progress?.phase === "load" ? "加载自检" : progress?.phase === "verify" ? "校验中" :
+      progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
+    return <div className="component-row" key={id}>
+      <div className="component-name"><Icon size={18} aria-hidden />
+        <div><strong>{name}</strong>{"backend" in row && <span className="component-backend">{row.backend}</span>}
+          <small>{working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : pendingRepair ? "需要校验修复" :
+            asr ? asr.state + (present && version ? " · " + version : "") : present ? "已安装 · " + (version ?? "") : description}</small>
+          {present && item.removeBlocked && !state?.removalBusy && <small>{item.removeBlocked}</small>}
+        </div>
+      </div>
+      {urls.length || "original" in options[id] ? <button type="button" className="component-provider" aria-expanded={selected}
+        aria-label={name + (urls.length ? " 下载来源 " + provider(urls[0]) : " 模型详情")} title={urls.join("\n") || undefined}
+        onClick={() => setExpanded(selected ? undefined : id)}>{urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
+        : <small className="component-provider">—</small>}
+      <small className="component-size" title={present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
+      <div className="component-actions">
+        {batching ? null : working ? <button type="button" onClick={() => {
+          pauseRequested.current = id; void request("pause", id).catch(report);
+        }}>暂停</button>
+          : confirm === id || plan === id ? <>
+            <button type="button" onClick={() => { setConfirm(undefined); setPlan(undefined); }}>取消</button>
+            <button type="button" disabled={disabled || (confirm === id ? !!removalReason : blocked)}
+              className={installingToEnable ? "component-primary component-install" : undefined}
+              onClick={() => installingToEnable && confirm !== id ? requestInstall(id, asrId) : void apply(id, confirm === id)}>
+              {confirm === id ? "确认移除" : installingToEnable ? "安装并启用" : pendingRepair || same ? "校验并修复" : "更新"}
+            </button>
+          </> : <>
+            {present && <span title={removalReason || undefined}>
+              <button type="button" aria-label={"移除" + name} disabled={disabled || !!removalReason}
+                onClick={() => void previewRemoval(id)}><Trash2 size={14} /></button>
+            </span>}
+            {asr?.action === "启用" && asrId && <button type="button"
+              disabled={disabled || !profiles || !readyToEnable || !!state?.removalBusy}
+              title={!readyToEnable ? "请先完成共用语音组件的安装" : "仅用于后续转写"}
+              onClick={() => { setPlan(undefined); setConfirm(undefined); void loadProfiles(asrProfiles[asrId], true); }}>启用</button>}
+            {!available && !checking && !mayRequest ? (!present &&
+              <small>{id === "media" ? "暂未提供" : "暂不可用"}</small>) :
+              <button type="button" title={repairNeedsRuntime ? "请先安装共用运行库" :
+                id === "sensevoice-coreml" && !readyToEnable ? "启用需先安装共用运行库、字级对齐和语音检测" : undefined}
+                disabled={disabled || blocked} className={present ? undefined : "component-primary component-install"}
+                aria-label={present ? undefined : (installingToEnable ? "安装并启用" : "安装") + name}
+                onClick={() => {
+                  setConfirm(undefined);
+                  if (resumeIntent) requestInstall(id, resumeIntent.activate);
+                  else if (present || installingToEnable) setPlan(id);
+                  else requestInstall(id);
+                }}>
+                {resumeIntent ? "继续" : present ? pendingRepair ? "修复" : same ? "校验" : "更新" :
+                  pendingRepair ? "重新安装" : installingToEnable ? "安装并启用" : asr ? "安装" : "推荐安装"}
+              </button>}
+          </>}
+      </div>
+      {confirm === id && <small className="component-action-note">
+        仅移除「{name}」，不会删除项目、录音或其他模型。
+      </small>}
+      {plan === id && installingToEnable && <small className="component-action-note">
+        安装并通过校验后启用，只影响后续转写。原模型不会被移除。
+      </small>}
+      {plan === id && present && (pendingRepair || same) && <small className="component-action-note">
+        校验本地文件，仅在损坏时重新下载此组件。
+      </small>}
+      {working && <progress aria-label={name + " 安装进度"} max={100} value={percent} />}
+      {selected && <div className="component-urls">
+        {modelOriginal(id) && <small>预设原模型：{modelOriginal(id)}</small>}
+        {urls.map(url => <code key={url}>{url}</code>)}
+      </div>}
+    </div>;
+  }
+
   return <>
     <button type="button" className="component-open" onClick={() => void show()}>
       <PackageOpen size={15} aria-hidden />{onReady ? "安装语音组件" : "模型与组件"}
     </button>
     <dialog ref={ref} className="component-manager" aria-label="模型与组件"
-      onClose={() => { setConfirm(undefined); setPlan(undefined); setExpanded(undefined); }}>
+      onClose={() => {
+        ++removalSequence.current;
+        setCheckingRemoval(false); setConfirm(undefined); setPlan(undefined); setExpanded(undefined);
+      }}>
       <div className="component-title"><h2>模型与组件</h2>
         <button type="button" aria-label={running ? "后台继续" : "关闭"} onClick={() => ref.current?.close()}><X size={16} /></button>
       </div>
@@ -416,7 +572,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
             batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
             checking ? "正在核对下载来源…" :
             enablingReference ? "正在确认参考用途…" :
-            notice || (complete ? "四个模型已就绪" : referenceLocked || referenceLocalOnly ? "可安装推荐模型" :
+            notice || (complete ? requiredRepair ? "有组件需要校验修复" : "当前语音组件已就绪" :
+              referenceLocked || referenceLocalOnly ? "可安装推荐模型" :
               referenceCatalogFailed ? "未能核对模型下载来源" : noSource ? "未配置组件下载源" :
               canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
         </div>
@@ -427,64 +584,24 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
             void request("pause", "setup").catch(e => { setPausing(false); report(e); });
           }}>暂停全部</button> : referenceCatalogFailed ? <button type="button" className="component-primary"
           disabled={disabled} onClick={() => void retryReferenceCheck()}>重试检查</button> :
-          <button type="button" className="component-primary" disabled={disabled || (!referenceLocked && !referenceLocalOnly && !canInstall(missing))}
-            onClick={() => requestInstall("all")}>{paused === "all" ? "继续" : complete ? "一键修复" : retryReferenceInstall ? "重试安装" :
+          (!complete || referenceLocked) && <button type="button" className="component-primary"
+            disabled={disabled || (!referenceLocked && !referenceLocalOnly && !canInstall(missing))}
+            onClick={() => requestInstall("all")}>{paused?.target === "all" ? "继续" : retryReferenceInstall ? "重试安装" :
               reference?.configured ? "安装推荐模型" : "一键安装"}</button>}
       </div>
       {profileError && <p role="alert">{profileError}</p>}
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
       {error && !referenceAgreement && <p role="alert">{error}</p>}
+      {state?.removalBusy && <p>{state.removalBusy} 完成后可重新检查。</p>}
       <div className="component-list">
-        {profiles && (!onReady || profiles.coremlSupported) ? <NativeProfileControl data={profiles}
-          busy={running || choosing || !!plan || !!confirm} onChange={id => void loadProfiles(id)} /> :
-          state?.override && <p>当前优先使用指定的语音配置。</p>}
         <div className="component-columns" aria-hidden><span>模型与工具</span><span>来源</span><span>大小</span><span>操作</span></div>
-        {items.map(({ id, installed: present, version, bytes, progress, available }) => {
-          const { name, icon: Icon, description } = options[id];
-          const same = present && version === available?.version;
-          const urls = available?.urls ?? [];
-          const selected = expanded === id;
-          const batching = batch.includes(id);
-          const working = busy === id || (batching && !!progress);
-          const mayRequest = (referenceLocked || referenceLocalOnly) && id !== "media" && !present;
-          const needsOnnxSelection = id === "sensevoice" && state?.asrModel === "sensevoice-coreml" && !present;
-          const blocked = needsOnnxSelection || (!mayRequest && !canInstall(modelQueue(id, installed)));
-          const percent = progress?.total ? Math.min(100, Math.floor(100 * progress.received / progress.total)) : undefined;
-          const phase = progress?.phase === "load" ? "加载自检" : progress?.phase === "verify" ? "校验中" :
-            progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
-          return <div className="component-row" key={id}>
-            <div className="component-name"><Icon size={18} aria-hidden />
-              <div><strong>{name}</strong><small>{working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : present ? "已安装 · " + version : description}</small></div>
-            </div>
-            {urls.length || "original" in options[id] ? <button type="button" className="component-provider" aria-expanded={selected}
-              aria-label={name + (urls.length ? " 下载来源 " + provider(urls[0]) : " 模型详情")} title={urls.join("\n") || undefined}
-              onClick={() => setExpanded(selected ? undefined : id)}>{urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
-              : <small className="component-provider">—</small>}
-            <small className="component-size" title={present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
-            <div className="component-actions">
-              {batching ? null : working ? <button type="button" onClick={() => void request("pause", id).catch(report)}>暂停</button>
-                : confirm === id || plan === id ? <>
-                  <button type="button" onClick={() => { setConfirm(undefined); setPlan(undefined); }}>取消</button>
-                  <button type="button" disabled={disabled} onClick={() => void apply(id, confirm === id)}>
-                    {confirm === id ? "移除" : same ? "修复" : "更新"}
-                  </button>
-                </> : <>
-                  {present && <button type="button" aria-label={"移除" + name} disabled={disabled} onClick={() => { setPlan(undefined); setConfirm(id); }}><Trash2 size={14} /></button>}
-                  {!available && !checking && !mayRequest ? <small>{present ? "已安装" : id === "media" ? "暂未提供" : "暂不可用"}</small> :
-                    <button type="button" title={needsOnnxSelection ? "请先切换推理后端为 ONNX CPU" : blocked && available ? "运行库来源不可用" : undefined} disabled={disabled || blocked} className={present ? "" : "component-install"}
-                      aria-label={present ? undefined : "安装" + name}
-                      onClick={() => { setConfirm(undefined); if (present && paused !== id) setPlan(id); else requestInstall(id); }}>
-                      {paused === id ? "继续" : present ? same ? "修复" : "更新" : needsOnnxSelection ? "未选用" : id === "sensevoice-coreml" && state?.asrModel !== id ? "安装（可选）" : "推荐安装"}
-                    </button>}
-                </>}
-            </div>
-            {working && <progress aria-label={name + " 安装进度"} max={100} value={percent} />}
-            {selected && <div className="component-urls">
-              {modelOriginal(id) && <small>预设原模型：{modelOriginal(id)}</small>}
-              {urls.map(url => <code key={url}>{url}</code>)}
-            </div>}
-          </div>;
-        })}
+        <section className="component-asr" aria-labelledby={asrHeading}>
+          <h3 id={asrHeading}>语音识别 / 转写</h3>
+          {state?.override ? <p>当前正在使用指定的语音配置。</p> :
+            profiles?.current === "python" && <p>当前使用本机 Python 语音配置。</p>}
+          {items.filter(item => isAsr(item.id)).map(renderRow)}
+        </section>
+        {items.filter(item => !isAsr(item.id)).map(renderRow)}
       </div>
       {!checking && noSource && !referenceLocked && <p>已安装的模型仍可使用。要安装或修复组件，请在「高级选项」选择已签名的离线目录或指定下载源。</p>}
       {!checking && !noSource && <p>{needsRuntime ? "首次安装模型会自动安装共用运行库。" : ""}基础 FFmpeg 已内置。</p>}
@@ -492,6 +609,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         <p key={message} role="alert">{message}</p>)}
       <details className="component-settings">
         <summary>高级选项 · 组件来源</summary>
+        {advanced && profiles && <NativeProfileControl data={profiles} busy={disabled || !!plan || !!confirm}
+          onChange={id => void loadProfiles(id)} advanced />}
         <button type="button" disabled={disabled} onClick={() => void pick()}>选择目录</button>
         <button type="button" disabled={disabled} onClick={() => { selectedDirectory = ""; setSource(""); void refresh(""); }}>恢复默认</button>
         <div className="component-source">
@@ -502,7 +621,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         <p>清单来源 · {state?.source || "未配置"}</p>
       </details>
       <div className="component-bottom">
-        <button type="button" disabled={disabled} onClick={() => { void refresh(); if (!onReady) void loadProfiles(); }}>重新检查</button>
+        <button type="button" disabled={disabled} onClick={() => { void refresh(); void loadProfiles(); }}>重新检查</button>
         {suggest && onSubtitle && !running && <button type="button" onClick={() => { ref.current?.close(); onSubtitle(); }}>选择已有字幕</button>}
         <button type="button" onClick={() => ref.current?.close()}>{running ? "后台继续" : "完成"}</button>
       </div>

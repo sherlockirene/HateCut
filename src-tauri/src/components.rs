@@ -7,6 +7,7 @@ mod manifest;
 mod metadata_transport;
 mod models;
 pub(crate) mod profiles;
+mod removal;
 pub(crate) mod worker_bundle;
 use crate::github;
 use crate::live::{Error, Result};
@@ -127,12 +128,7 @@ pub(crate) fn active(id: &str) -> Option<PathBuf> {
             .then(|| active("runtime"))
             .flatten();
     }
-    let path = models::folder(&root().ok()?, id)?;
-    names(id)
-        .ok()?
-        .iter()
-        .all(|n| path.join(n).is_file())
-        .then_some(path)
+    models::installed(&root().ok()?, id)
 }
 fn size(p: &Path) -> u64 {
     p.metadata().map(|m| m.len()).unwrap_or(0)
@@ -168,7 +164,8 @@ fn list(dir: &Path) -> Value {
             .sum::<u64>()
     );
     speech["version"] = rows[0]["version"].clone();
-    let mut catalog = json!({"items":[speech,rows[4],rows[5]],"models":rows,"asrModel":asr,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()});
+    let removal_busy = removal::describe(dir, &mut rows);
+    let mut catalog = json!({"removalBusy":removal_busy,"items":[speech,rows[4],rows[5]],"models":rows,"asrModel":asr,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()});
     if crate::distribution::REFERENCE {
         catalog["referenceConsent"] =
             crate::distribution::consent_status(dir, !github::BASE.is_empty());
@@ -529,7 +526,11 @@ impl Transfer<'_> {
                 }
             }
             if valid
-                && (id != coreml::SLOT || coreml::verified(dir, models::trust()?.as_ref()).is_ok())
+                && if id == coreml::SLOT {
+                    coreml::verified(dir, models::trust()?.as_ref()).is_ok()
+                } else {
+                    verify_installed(id, &local).is_ok()
+                }
             {
                 return Ok(None);
             }
@@ -688,6 +689,9 @@ impl Transfer<'_> {
         let old = current(dir, id);
         check_pause(dir, id, self.batch)?;
         let leaf = path.file_name().unwrap().to_str().unwrap();
+        if id == "sensevoice" {
+            profiles::preserve_automatic_before_onnx_install(dir)?;
+        }
         atomic(&pointer(dir, id), leaf.as_bytes())?;
         let _ = stage.keep();
         if let Some(old) = old {
@@ -751,7 +755,7 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
         )?;
         return Ok(list(&dir));
     }
-    if matches!(op, "profiles" | "select") {
+    if matches!(op, "profiles" | "select" | "activate") {
         return profiles::action(&dir, op, id, input);
     }
     if id == "setup" && op == "pause" && cfg!(target_os = "macos") {
@@ -849,7 +853,6 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
         return Ok(result);
     }
     names(id)?;
-    profiles::check_asr_install(&dir, op, id)?;
     coreml::check_source(id, input)?;
     if !cfg!(target_os = "macos") {
         return Err(Error::new("COMPONENT_PLATFORM", "组件包仅支持 macOS。"));
@@ -889,30 +892,7 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
                 return Ok(info);
             }
         }
-        "remove" => {
-            if id == coreml::SLOT && profiles::coreml_selected(&dir) {
-                return Err(Error::new(
-                    "COMPONENT_DEPENDENCY",
-                    "请先将转写切回 ONNX CPU，再移除 Apple 芯片加速模型。",
-                ));
-            }
-            if id == "speech" && current(&dir, "punctuate").is_some() {
-                return Err(Error::new("COMPONENT_DEPENDENCY", "请先移除智能标点。"));
-            }
-            if id == "runtime" && models::ROWS[1..5].iter().any(|part| active(part).is_some()) {
-                return Err(Error::new(
-                    "COMPONENT_DEPENDENCY",
-                    "请先移除使用运行库的模型。",
-                ));
-            }
-            models::remove(&dir, id)?;
-            if id == "speech" {
-                for part in models::GROUP {
-                    models::remove(&dir, part)?;
-                }
-            }
-            models::retire_legacy_files(&dir, id)?;
-        }
+        "remove" => removal::apply(&dir, id)?,
         _ => return Err(Error::new("UNKNOWN_COMMAND", "未知组件操作。")),
     }
     Ok(list(&dir))
