@@ -123,12 +123,17 @@ pub(super) fn catalog_row(dir: &Path, result: &mut Value, source: &str) -> Resul
         total: 0,
         batch: false,
     };
-    match transfer.install(true, false, None) {
-        Ok(Some(info)) => row["available"] = info["models"][SLOT].clone(),
+    store_catalog_plan(row, transfer.install(true, false, None));
+    Ok(())
+}
+
+fn store_catalog_plan(row: &mut Value, inspected: Result<Option<Value>>) {
+    match inspected {
+        // A single-model inspection already returns its direct plan.
+        Ok(Some(info)) => row["available"] = info,
         Err(error) => row["error"] = json!(error),
         _ => {}
     }
-    Ok(())
 }
 
 fn regular(p: &Path) -> Result<fs::Metadata> {
@@ -307,6 +312,28 @@ pub(super) fn verified(dir: &Path, trust: &[u8]) -> Result<Ready> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect_plan_remains_downloadable_before_model_install() {
+        let manifest =
+            include_bytes!("../../../scripts/native-speech/coreml/production-manifest.json");
+        check_manifest(manifest).unwrap();
+        let package = serde_json::from_slice::<Package>(manifest).unwrap();
+        let mut plan = models::plans(&package, "https://example.invalid/dependencies");
+        let plan = plan[SLOT].take();
+        assert_eq!(plan["urls"].as_array().unwrap().len(), FILES.len());
+        assert!(plan["download"].as_u64().unwrap() > 0);
+
+        let mut row = json!({"id": SLOT, "installed": false, "bytes": 0});
+        store_catalog_plan(&mut row, Ok(Some(plan.clone())));
+        assert_eq!(row["available"], plan);
+        assert_eq!(row["installed"], false);
+
+        let mut row = json!({"id": SLOT, "installed": false});
+        store_catalog_plan(&mut row, Err(invalid()));
+        assert!(row["available"].is_null());
+        assert_eq!(row["error"]["code"], "COMPONENT_INVALID");
+    }
 
     #[test]
     fn only_the_pinned_official_provider_and_contract_are_allowed() {

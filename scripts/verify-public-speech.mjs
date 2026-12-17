@@ -67,23 +67,6 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
     const after = installedHome ? before : cliCall("components", "setup");
     for (const id of wanted) assert.equal(after.models.find(x => x.id === id)?.installed, true, id);
 
-    const asset = join(dirname(cli), "../Resources/intro-demo/recording.flac");
-    assert.equal(createHash("sha256").update(readFileSync(asset)).digest("hex"),
-      "559f34d40b5fb3e4aa1144a6ed1ec8a6b704e171ea4b0614ec08e8f68793d432");
-    const sample = join(home, "fictional-speech.wav");
-    execFileSync(join(dirname(cli), "PodcastMedia/ffmpeg"),
-      ["-v", "error", "-i", asset, "-t", "27", "-c:a", "pcm_s16le", "-y", sample], { env });
-    const project = join(home, "check.podedit");
-    const inferPolicy = installedHome ? sandbox + "(deny network*)" : sandbox;
-    const edit = (...args) => invoke(inferPolicy, "--project", project, ...args);
-    edit("project", "create");
-    edit("asset", "add", "--input", sample);
-    edit("speech", "prepare");
-    const [track] = edit("speech", "run");
-    for (const stage of ["transcription", "alignment", "punctuation"]) {
-      assert.ok(track[stage]?.done > 0 && track[stage]?.failed === 0, stage);
-    }
-    assert.ok(edit("document", "read").charCount > 0);
     const store = join(home, "Library", "Application Support",
       reference ? "com.hatecut.reference" : "com.hatecut.desktop", "components");
     const storage = invoke(sandbox + "(deny network*)", "storage", "inspect");
@@ -117,11 +100,62 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
         assert.equal(fallback.asrReady, false, "selecting fallback does not download ONNX implicitly");
         assert.equal(offline("select", "--id", "auto").current, "apple-coreml");
         console.log("Fresh Apple Silicon confirmed Core ML only, with explicit ONNX fallback and no duplicate download.");
+
+        // Exercise the upgrade entry in the same disposable HOME, with real
+        // ONNX weights present. Never remove or update anyone's regular store.
+        assert.match(home, /\/hatecut-public-models-[^/]+$/);
+        assert.equal(offline("select", "--id", "onnx-cpu").asrSelection, "onnx-cpu");
+        const legacy = cliCall("components", "install", "--id", "sensevoice");
+        assert.ok([...wanted.filter(id => id !== coreml), "sensevoice"]
+          .every(id => legacy.models.find(row => row.id === id)?.installed));
+        const onnx = () => {
+          const leaf = readFileSync(join(store, "sensevoice.active"), "utf8");
+          assert.match(leaf, /^sensevoice-[a-zA-Z0-9]+$/);
+          return [leaf, ...["model.int8.onnx", "tokens.txt", "manifest.json"].map(name =>
+            createHash("sha256").update(readFileSync(join(store, leaf, name))).digest("hex"))];
+        };
+        const preserved = onnx();
+        cliCall("components", "remove", "--id", coreml);
+        assert.ok(!readdirSync(store).some(name => name.startsWith(coreml + "-") || name === coreml + ".active"));
+
+        // This is the real catalog used by the desktop dialog, not setup.
+        const panel = cliCall("components", "catalog");
+        assert.equal(panel.asrModel, "sensevoice");
+        const visible = panel.models.find(item => item.id === coreml);
+        assert.equal(visible?.installed, false);
+        assert.deepEqual(visible.available, cliCall("components", "inspect", "--id", coreml));
+        assert.ok(visible.available.urls.length > 0 &&
+          visible.available.urls.every(url => url.startsWith(ready.source + "/")));
+
+        const added = cliCall("components", "install", "--id", coreml);
+        assert.equal(added.models.find(item => item.id === coreml)?.installed, true);
+        assert.equal(offline("profiles").asrSelection, "onnx-cpu");
+        assert.deepEqual(onnx(), preserved, "Installing Core ML must preserve the ONNX pointer and files");
+        assert.equal(offline("select", "--id", "apple-coreml").current, "apple-coreml");
+        console.log("Actual ONNX-to-Core ML upgrade: panel catalog, authenticated component install, and explicit switch verified.");
+
       }
     } else if (bundled) {
       assert.equal(hasCoreML, false, "no Core ML option on unsupplied builds");
       assert.equal(asr, "sensevoice", "Intel/non-enabled builds retain ONNX");
     }
+    const asset = join(dirname(cli), "../Resources/intro-demo/recording.flac");
+    assert.equal(createHash("sha256").update(readFileSync(asset)).digest("hex"),
+      "559f34d40b5fb3e4aa1144a6ed1ec8a6b704e171ea4b0614ec08e8f68793d432");
+    const sample = join(home, "fictional-speech.wav");
+    execFileSync(join(dirname(cli), "PodcastMedia/ffmpeg"),
+      ["-v", "error", "-i", asset, "-t", "27", "-c:a", "pcm_s16le", "-y", sample], { env });
+    const project = join(home, "check.podedit");
+    const inferPolicy = installedHome ? sandbox + "(deny network*)" : sandbox;
+    const edit = (...args) => invoke(inferPolicy, "--project", project, ...args);
+    edit("project", "create");
+    edit("asset", "add", "--input", sample);
+    edit("speech", "prepare");
+    const [track] = edit("speech", "run");
+    for (const stage of ["transcription", "alignment", "punctuation"]) {
+      assert.ok(track[stage]?.done > 0 && track[stage]?.failed === 0, stage);
+    }
+    assert.ok(edit("document", "read").charCount > 0);
     console.log(installedHome ? "GUI-installed models served real fictional-Mandarin transcription, alignment and punctuation." :
       "Anonymous first-run setup and real fictional-Mandarin transcription, alignment and punctuation verified.");
   } finally {
