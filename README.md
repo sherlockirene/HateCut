@@ -8,6 +8,18 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 
 <!-- screenshots -->
 
+<p align="center">
+  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="32%" alt="01 软件首页"></a>
+  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="32%" alt="02 文字剪辑主界面"></a>
+  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="32%" alt="03 剪辑痕迹"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="32%" alt="04 版本对比"></a>
+  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="32%" alt="05 金句标记"></a>
+  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="32%" alt="06 导出 WAV"></a>
+</p>
+
 ## 第一次用，先听听剪辑前后的区别
 
 在[下载页](https://github.com/sherlockirene/HateCut/releases/latest)的 **Assets** 里选一个安装包。M 系列 Mac 选 `arm64.dmg`，Intel Mac 选 `x64.dmg`。打开 DMG，把 HateCut 拖进「应用程序」。
@@ -30,7 +42,9 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 
 ## 长录音转写要多久？
 
-用同一段 **4 小时 58 分 54 秒**的无字幕录音实测，HateCut 0.1.24 在 Mac mini M4 上约用 **9 分 58 秒**，在 2019 款 MacBook Pro Intel i9 上约用 **17 分 29 秒**。这是本地语音处理时间，不含剪辑和导出。[查看测试条件、分项耗时与待核对片段](docs/speech-benchmark.md)
+用同一段 **4 小时 58 分 54 秒**的无字幕录音实测，Mac mini M4 上全程本地语音处理由 **9:13.2（ONNX CPU）**缩短至 **4:53.9（Core ML）**，少用 **4 分 19 秒**；其中转写由 **4:52.4** 缩短至 **1:05.7**，速度约为原来的 **4.45 倍**。这些是同机两轮实际用时，未控制预热与运行顺序，不含剪辑和导出。
+
+此前 0.1.24 的 ONNX 实测：Mac mini M4 **9:58.0**，2019 款 MacBook Pro Intel i9 **17:28.6**。[查看各阶段耗时和待核对片段](docs/speech-benchmark.md)
 
 ## 开发与反馈
 

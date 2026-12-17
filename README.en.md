@@ -8,6 +8,18 @@ Edit Mandarin podcasts and long interviews by editing the transcript. Delete a s
 
 <!-- screenshots -->
 
+<p align="center">
+  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="32%" alt="01 Home"></a>
+  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="32%" alt="02 Text editor"></a>
+  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="32%" alt="03 Edit traces"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="32%" alt="04 Version comparison"></a>
+  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="32%" alt="05 Highlight marks"></a>
+  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="32%" alt="06 WAV export"></a>
+</p>
+
 ## Hear the difference
 
 Under **Assets** on the [latest release](https://github.com/sherlockirene/HateCut/releases/latest), choose the file ending in `arm64.dmg` for Apple silicon or `x64.dmg` for Intel. Open the disk image and drag HateCut into Applications.
@@ -28,7 +40,9 @@ Listen back in HateCut and adjust the cuts. Transcription runs locally on your M
 
 ## Local speech processing
 
-HateCut 0.1.24 processed the same 4 h 58 min 54 s recording in about **9 min 58 s** on an M4 Mac mini and **17 min 29 s** on a 2019 Intel Core i9 MacBook Pro. These times exclude editing and export. [Benchmark details in Chinese](docs/speech-benchmark.md)
+On an M4 Mac mini, the same **4 h 58 min 54 s** recording took **9:13.2 with ONNX CPU** and **4:53.9 with Core ML** from import through local speech processing. That saved **4 min 19 s**. Transcription alone fell from **4:52.4** to **1:05.7**, about **4.45×** as fast. These were two runs on the same Mac without controlling warm-up or run order. Editing and export were not timed.
+
+Earlier ONNX results with 0.1.24: **9:58.0** on the M4 Mac mini and **17:28.6** on a 2019 Intel Core i9 MacBook Pro. [Benchmark details in Chinese](docs/speech-benchmark.md)
 
 ## Development and licensing
 
