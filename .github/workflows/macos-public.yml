@@ -3,34 +3,29 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-reference'
-      - 'v0.1.20-finish-reference'
 permissions: {}
 concurrency:
   group: public-macos-release
   cancel-in-progress: false
 env:
-  HATECUT_RELEASE_CHANNEL: ${{ endsWith(github.ref_name, '-reference') && 'reference' || 'public' }}
-  HATECUT_RECOVERY_SOURCE_RUN: ${{ github.ref_name == 'v0.1.20-finish-reference' && '49735545420' || '' }}
+  HATECUT_RELEASE_CHANNEL: 'public'
   HATECUT_REPO_PRIVATE: 'false'
   HATECUT_REPO_FORK: 'false'
   HATECUT_PUBLIC_RELEASE_ENABLED: ${{ vars.HATECUT_PUBLIC_RELEASE_ENABLED }}
-  HATECUT_REFERENCE_PREVIEW_ENABLED: ${{ vars.HATECUT_REFERENCE_PREVIEW_ENABLED }}
-  HATECUT_REFERENCE_COMPONENTS_APPROVED: ${{ vars.HATECUT_REFERENCE_COMPONENTS_APPROVED }}
   HATECUT_PUBLIC_CATALOG: '1'
-  HATECUT_UPDATER_PUBLIC_KEY: ${{ (!endsWith(github.ref_name, '-reference') && vars.HATECUT_UPDATER_PUBLIC_KEY) || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_UPDATER_PUBLIC_KEY) || '' }}
+  HATECUT_UPDATER_PUBLIC_KEY: ${{ vars.HATECUT_UPDATER_PUBLIC_KEY }}
   HATECUT_COMPONENT_REPOSITORY: ${{ github.repository }}
-  HATECUT_COMPONENT_TAG_ARM64: ${{ github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_TAG_ARM64 || 'dependencies' }}
-  HATECUT_COMPONENT_TAG_X64: ${{ github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_TAG_X64 || 'dependencies' }}
-  HATECUT_COMPONENT_ALIGN_TAG: ${{ github.ref_name == 'v0.1.20-finish-reference' && vars.HATECUT_REFERENCE_COMPONENT_ALIGN_TAG || 'dependencies' }}
-  HATECUT_COMPONENT_DEPENDENCY_PREFIX: ${{ !endsWith(github.ref_name, '-reference') && 'speech-production-0.1.0' || (github.ref_name != 'v0.1.20-finish-reference' && 'speech-reference-0.1.0') || '' }}
+  HATECUT_COMPONENT_TAG_ARM64: 'dependencies'
+  HATECUT_COMPONENT_TAG_X64: 'dependencies'
+  HATECUT_COMPONENT_ALIGN_TAG: 'dependencies'
+  HATECUT_COMPONENT_DEPENDENCY_PREFIX: 'speech-production-0.1.1'
   HATECUT_COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
   HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED: ${{ vars.HATECUT_PUBLIC_COMPONENT_RELEASES_APPROVED }}
   GH_PROMPT_DISABLED: '1'
 
 jobs:
   gate:
-    if: github.event.repository.private == false && github.event.repository.fork == false && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && ((!endsWith(github.ref_name, '-reference') && vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true') || (endsWith(github.ref_name, '-reference') && vars.HATECUT_REFERENCE_PREVIEW_ENABLED == '1'))
+    if: github.event.repository.private == false && github.event.repository.fork == false && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -47,7 +42,6 @@ jobs:
 
   package:
     needs: gate
-    if: github.ref_name != 'v0.1.20-finish-reference'
     name: Build credential-free ${{ matrix.arch }} DMG
     strategy:
       fail-fast: false
@@ -94,7 +88,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          folder="release/${version%-reference}/$ARCH"
+          folder="release/$version/$ARCH"
           (cd "$folder"; shasum -a 256 -c checksums.txt; test "$(find . -type f | wc -l | tr -d ' ')" = 5; test -z "$(find . -type l)")
           printf 'folder=%s\n' "$folder" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -107,7 +101,7 @@ jobs:
 
   verify:
     needs: [gate, package]
-    if: always() && needs.gate.result == 'success' && (needs.package.result == 'success' || github.ref_name == 'v0.1.20-finish-reference')
+    if: always() && needs.gate.result == 'success' && needs.package.result == 'success'
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -148,7 +142,7 @@ jobs:
   sign:
     needs: verify
     if: ${{ always() && !cancelled() && needs.verify.result == 'success' }}
-    environment: ${{ endsWith(github.ref_name, '-reference') && 'public-reference-signing' || 'public-release-signing' }}
+    environment: public-release-signing
     runs-on: macos-26
     timeout-minutes: 12
     permissions:
@@ -171,8 +165,7 @@ jobs:
           RELEASE_ARCH: arm64
         run: |
           version="${GITHUB_REF_NAME#v}"
-          version="${version%-reference}"
-          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-fetch
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Verify exact x64 archive and pinned signing CLI without the secret
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,8 +174,7 @@ jobs:
           RELEASE_ARCH: x64
         run: |
           version="${GITHUB_REF_NAME#v}"
-          version="${version%-reference}"
-          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-fetch
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Sign only verified arm64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -193,8 +185,7 @@ jobs:
           set +x
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
-          version="${version%-reference}"
-          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-sign
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-sign
       - name: Sign only verified x64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -205,8 +196,7 @@ jobs:
           set +x
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
-          version="${version%-reference}"
-          VERSION="${version%-finish}" python3 -I -B scripts/ci_sign.py public-sign
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-sign
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-arm64-${{ github.run_attempt }}

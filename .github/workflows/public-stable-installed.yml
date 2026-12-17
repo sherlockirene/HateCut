@@ -1,0 +1,42 @@
+name: Verify normal installed stable update 0.1.23 to 0.1.24
+on:
+  workflow_dispatch:
+    inputs:
+      b_arm64_archive_sha256:
+        description: Apple Silicon SHA-256 from the completed stable signing job
+        required: true
+        type: string
+      b_x64_archive_sha256:
+        description: Intel SHA-256 from the completed stable signing job
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  installed:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify app update and persistence from a clean hosted stable 0.1.23 install
+        env:
+          ACCEPTANCE_CHANNEL: stable
+          ACCEPTANCE_ARCH: ${{ matrix.arch }}
+          ACCEPTANCE_A_TAG: v0.1.23
+          ACCEPTANCE_B_TAG: v0.1.24
+          ACCEPTANCE_A_ARM64_DMG_SHA256: d47f3077796be11e2f8c1dec0c42f4838c94a7b03c570369bc75efe1f622de34
+          ACCEPTANCE_A_X64_DMG_SHA256: 2f25cb5cf6e2d3305c82f1f404cb944d0f79017009ef5d5d224489cb9e6ba5e3
+          ACCEPTANCE_B_ARM64_ARCHIVE_SHA256: ${{ inputs.b_arm64_archive_sha256 }}
+          ACCEPTANCE_B_X64_ARCHIVE_SHA256: ${{ inputs.b_x64_archive_sha256 }}
+        run: bash scripts/verify-public-installed.sh after

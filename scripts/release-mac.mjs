@@ -224,7 +224,7 @@ function release() {
       plugins: { updater: { pubkey: process.env.HATECUT_UPDATER_PUBLIC_KEY } } })] : [];
   const speechStage = publicTag ? mkdtempSync(join(tmpdir(), "app-speech-")) : undefined;
   try {
-    const bundledWorker = speechStage ? prepareAppWorker(speechStage, arch, version) : undefined;
+    const bundledWorker = speechStage ? prepareAppWorker(speechStage, arch, version, !reference) : undefined;
     if (bundledWorker) process.env.HATECUT_APP_SPEECH_METADATA = JSON.stringify(bundledWorker.metadata);
     run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
     if (performance) {

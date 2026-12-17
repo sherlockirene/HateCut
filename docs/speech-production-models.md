@@ -11,3 +11,7 @@
 以上正式目录只使用发布者在固定 ModelScope 模型说明中按 Apache License 2.0 发布的输入。独立复建的产物随附完整 Apache 2.0 文本、来源修订、输入及输出 SHA-256、转换说明。来自其他发布渠道或原有参考目录的许可不因此改变。HateCut 的源码 GPLv3 不替代上述模型许可。
 
 Silero VAD 按原 MIT 许可从固定的 faster-whisper 上游获取；ONNX Runtime（MIT）和 sherpa-onnx（Apache-2.0）的许可证及第三方通知仍在同一依赖发布页。VAD 和运行库不在这些模型归档中。
+
+## 运行库目录
+
+运行库是两种 macOS 架构各自匹配的 ONNX Runtime 与 sherpa-onnx 动态库。正式目录迁移只复用经过验证的相同字节，不重编译这些库、模型或 FFmpeg。中性前缀 `speech-runtime-0.1.0` 下提供每种架构的库、原始来源证明和独立许可文本；新组件清单 `speech-production-0.1.1` 由原组件密钥重新签名，保留组件内容版本与配套 SHA。它不包含旧的可下载语音程序，HateCut 自己的语音程序随应用发布。

@@ -1,0 +1,663 @@
+{
+  "repository": "sherlockirene/HateCut",
+  "releaseId": 484474769,
+  "tag": "dependencies",
+  "catalogPrefix": "speech-production-0.1.1",
+  "runtimePrefix": "speech-runtime-0.1.0",
+  "manifests": {
+    "speech-production-0.1.1-arm64-speech.json": {
+      "id": "speech",
+      "version": "0.1.0",
+      "arch": "aarch64",
+      "purpose": "production",
+      "files": [
+        {
+          "name": "libonnxruntime.dylib",
+          "size": 35230816,
+          "packed": 10695967,
+          "sha256": "2bf443c39e7ada6bbf57de7f7b6a0078e0a00249a9608ea7c4dc52b2eba96182"
+        },
+        {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "size": 4135504,
+          "packed": 1805943,
+          "sha256": "2a79992eb0964c7a15fe8311b626b0fab194ea46ad3cdb7437014f4edfdc2bec"
+        },
+        {
+          "name": "model.int8.onnx",
+          "size": 239234116,
+          "packed": 165375260,
+          "sha256": "6887cdd6fc94c3e4cb5aea8b62dead45229643708d20b8ec8a4a736dfb45f6af"
+        },
+        {
+          "name": "tokens.txt",
+          "size": 315894,
+          "packed": 148793,
+          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        },
+        {
+          "name": "align.onnx",
+          "size": 158726621,
+          "packed": 146867976,
+          "sha256": "7d196f7d3be148b6a0add92754467d1e647d0fccd4c59e5e53e89beef97b2d00"
+        },
+        {
+          "name": "vad.onnx",
+          "size": 1245151,
+          "packed": 1084310,
+          "sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+        }
+      ],
+      "catalogVersion": "0.1.1"
+    },
+    "speech-production-0.1.1-arm64-punctuate.json": {
+      "id": "punctuate",
+      "version": "0.1.0",
+      "arch": "aarch64",
+      "purpose": "production",
+      "files": [
+        {
+          "name": "punc.onnx",
+          "size": 75519257,
+          "packed": 62086847,
+          "sha256": "d6e6e0f81a121ad62dc1677482ea9b03da421b8fc3a864fc3590c1d375c17fae"
+        }
+      ],
+      "catalogVersion": "0.1.1"
+    },
+    "speech-production-0.1.1-x64-speech.json": {
+      "id": "speech",
+      "version": "0.1.0",
+      "arch": "x86_64",
+      "purpose": "production",
+      "files": [
+        {
+          "name": "libonnxruntime.dylib",
+          "size": 32315856,
+          "packed": 9931811,
+          "sha256": "2bf27180c09e6fd3f407c9ab25205ebf1ff95f2d53bfa35e35409b5849e0ac70"
+        },
+        {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "size": 7550256,
+          "packed": 3035669,
+          "sha256": "0439c438e75f10ab24f0c79fb1bddd9d303511c6dd669fdc00374537128095e8"
+        },
+        {
+          "name": "model.int8.onnx",
+          "size": 239234116,
+          "packed": 165375260,
+          "sha256": "6887cdd6fc94c3e4cb5aea8b62dead45229643708d20b8ec8a4a736dfb45f6af"
+        },
+        {
+          "name": "tokens.txt",
+          "size": 315894,
+          "packed": 148793,
+          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        },
+        {
+          "name": "align.onnx",
+          "size": 158726621,
+          "packed": 146867976,
+          "sha256": "7d196f7d3be148b6a0add92754467d1e647d0fccd4c59e5e53e89beef97b2d00"
+        },
+        {
+          "name": "vad.onnx",
+          "size": 1245151,
+          "packed": 1084310,
+          "sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+        }
+      ],
+      "catalogVersion": "0.1.1"
+    },
+    "speech-production-0.1.1-x64-punctuate.json": {
+      "id": "punctuate",
+      "version": "0.1.0",
+      "arch": "x86_64",
+      "purpose": "production",
+      "files": [
+        {
+          "name": "punc.onnx",
+          "size": 75519257,
+          "packed": 62086847,
+          "sha256": "d6e6e0f81a121ad62dc1677482ea9b03da421b8fc3a864fc3590c1d375c17fae"
+        }
+      ],
+      "catalogVersion": "0.1.1"
+    }
+  },
+  "legacyInputs": {
+    "speech-reference-0.1.0-arm64-runtime-candidate.json": {
+      "id": 889474384,
+      "size": 3174,
+      "sha256": "b5f72fa02ff79ea580d3fabd867b33f4ce6eece09aa69188afc0f9ab773d7305"
+    },
+    "speech-production-0.1.0-arm64-speech.json": {
+      "id": 891839956,
+      "size": 1030,
+      "sha256": "2cc18de02f556764c10637dba6c872386281cc358899f24e4cc5801dbf660c10"
+    },
+    "speech-production-0.1.0-arm64-speech.json.sig": {
+      "id": 891840033,
+      "size": 384,
+      "sha256": "d205650a884c0a58db24bedec4c1665b3b22be4ef50dd71e34b186b1f21ee5ce"
+    },
+    "speech-production-0.1.0-arm64-punctuate.json": {
+      "id": 891839804,
+      "size": 217,
+      "sha256": "767f26bf2cd177556865603c4ea7b16643041ebaf3c91274ef4c5b223ce792f6"
+    },
+    "speech-production-0.1.0-arm64-punctuate.json.sig": {
+      "id": 891839896,
+      "size": 384,
+      "sha256": "ef861f7bae7535e9552e69cb572d2432413c8b944aecd1d89607d5bb58e4d523"
+    },
+    "speech-reference-0.1.0-x64-runtime-candidate.json": {
+      "id": 889476037,
+      "size": 3148,
+      "sha256": "4a6e01f28de7587f8a9dcb8fe01d270e18a599afd33a8eb4d20ca7656600296e"
+    },
+    "speech-production-0.1.0-x64-speech.json": {
+      "id": 891841352,
+      "size": 1028,
+      "sha256": "4a98c73696b358997858653ce86c476ca48d252ec0ca02afda9a505a0c51d1d0"
+    },
+    "speech-production-0.1.0-x64-speech.json.sig": {
+      "id": 891841414,
+      "size": 384,
+      "sha256": "b366c4ec7f624d84ace310ae0cf50e5311ca569728908c8a4906a46a6c59e85e"
+    },
+    "speech-production-0.1.0-x64-punctuate.json": {
+      "id": 891841254,
+      "size": 216,
+      "sha256": "51e887f319f37f7060f4a4bcab136f46acd22a6d4f207ca0acd2ee362b23edda"
+    },
+    "speech-production-0.1.0-x64-punctuate.json.sig": {
+      "id": 891841306,
+      "size": 384,
+      "sha256": "3de202737f9cd574c17571f72ebd80914de0e395665869b93f25e94ec97d784f"
+    }
+  },
+  "runtime": {
+    "arm64": {
+      "schema": 1,
+      "arch": "aarch64",
+      "files": [
+        {
+          "name": "libonnxruntime.dylib",
+          "size": 35230816,
+          "packed": 10695967,
+          "sha256": "2bf443c39e7ada6bbf57de7f7b6a0078e0a00249a9608ea7c4dc52b2eba96182",
+          "packedSha256": "95ccef3f7c3f0e57992d3507e1e934884f66d1c494f064f026a49d805c557208"
+        },
+        {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "size": 4135504,
+          "packed": 1805943,
+          "sha256": "2a79992eb0964c7a15fe8311b626b0fab194ea46ad3cdb7437014f4edfdc2bec",
+          "packedSha256": "f50593b0119cdba6825d70d64aa0f8ca8bb7f278b4b45b4441e4c912515861ba"
+        }
+      ],
+      "sources": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-onnxruntime-1.24.4-osx-arm64-shared.tar.bz2",
+          "sha256": "cb4198f8dee474d16e3ff98a4cd2448e3a9a10195a4809e13b738934beab4aad"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.18.0/include/onnxruntime/core/session/onnxruntime_c_api.h",
+          "sha256": "1e12ca259f96f6311bc7a4f66d8c61a7c158eeb1c341dd39be9dd1ebf1ef5b75"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets/silero_vad_v6.onnx",
+          "sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+        }
+      ],
+      "licenseSources": [
+        {
+          "name": "sherpa-LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4/LICENSE"
+        },
+        {
+          "name": "onnxruntime-LICENSE",
+          "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/LICENSE"
+        },
+        {
+          "name": "onnxruntime-ThirdPartyNotices.txt",
+          "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/ThirdPartyNotices.txt"
+        },
+        {
+          "name": "faster-whisper-LICENSE",
+          "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5",
+          "url": "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/LICENSE"
+        },
+        {
+          "name": "silero-vad-LICENSE",
+          "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b",
+          "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.0/LICENSE"
+        }
+      ],
+      "priorProofSha256": "b5f72fa02ff79ea580d3fabd867b33f4ce6eece09aa69188afc0f9ab773d7305"
+    },
+    "x64": {
+      "schema": 1,
+      "arch": "x86_64",
+      "files": [
+        {
+          "name": "libonnxruntime.dylib",
+          "size": 32315856,
+          "packed": 9931811,
+          "sha256": "2bf27180c09e6fd3f407c9ab25205ebf1ff95f2d53bfa35e35409b5849e0ac70",
+          "packedSha256": "b1a0b4c0cbf04a4a1400951d0cbc071fdc36fd64fb8e4299107842d881332fc7"
+        },
+        {
+          "name": "libsherpa-onnx-c-api.dylib",
+          "size": 7550256,
+          "packed": 3035669,
+          "sha256": "0439c438e75f10ab24f0c79fb1bddd9d303511c6dd669fdc00374537128095e8",
+          "packedSha256": "85b9bca1815dbeb7a4444fcfebb3596064237dbfc5d892674fc26033c8a5e22b"
+        }
+      ],
+      "sources": [
+        {
+          "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-osx-x64-shared.tar.bz2",
+          "sha256": "c4b5c47486516affccd26200e14dd0c4553fee1e8239bce901dac4e9948d7bf5"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.18.0/include/onnxruntime/core/session/onnxruntime_c_api.h",
+          "sha256": "1e12ca259f96f6311bc7a4f66d8c61a7c158eeb1c341dd39be9dd1ebf1ef5b75"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets/silero_vad_v6.onnx",
+          "sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+        }
+      ],
+      "licenseSources": [
+        {
+          "name": "sherpa-LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.4/LICENSE"
+        },
+        {
+          "name": "onnxruntime-LICENSE",
+          "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE"
+        },
+        {
+          "name": "onnxruntime-ThirdPartyNotices.txt",
+          "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
+          "url": "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt"
+        },
+        {
+          "name": "faster-whisper-LICENSE",
+          "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5",
+          "url": "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/LICENSE"
+        },
+        {
+          "name": "silero-vad-LICENSE",
+          "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b",
+          "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.0/LICENSE"
+        }
+      ],
+      "priorProofSha256": "4a6e01f28de7587f8a9dcb8fe01d270e18a599afd33a8eb4d20ca7656600296e"
+    }
+  },
+  "runtimeCopies": {
+    "speech-runtime-0.1.0-arm64-libonnxruntime.dylib.gz": {
+      "name": "speech-reference-0.1.0-arm64-speech-libonnxruntime.dylib.gz",
+      "id": 889474618,
+      "size": 10695967,
+      "sha256": "95ccef3f7c3f0e57992d3507e1e934884f66d1c494f064f026a49d805c557208"
+    },
+    "speech-runtime-0.1.0-arm64-libsherpa-onnx-c-api.dylib.gz": {
+      "name": "speech-reference-0.1.0-arm64-speech-libsherpa-onnx-c-api.dylib.gz",
+      "id": 889474730,
+      "size": 1805943,
+      "sha256": "f50593b0119cdba6825d70d64aa0f8ca8bb7f278b4b45b4441e4c912515861ba"
+    },
+    "speech-runtime-0.1.0-x64-libonnxruntime.dylib.gz": {
+      "name": "speech-reference-0.1.0-x64-speech-libonnxruntime.dylib.gz",
+      "id": 889476221,
+      "size": 9931811,
+      "sha256": "b1a0b4c0cbf04a4a1400951d0cbc071fdc36fd64fb8e4299107842d881332fc7"
+    },
+    "speech-runtime-0.1.0-x64-libsherpa-onnx-c-api.dylib.gz": {
+      "name": "speech-reference-0.1.0-x64-speech-libsherpa-onnx-c-api.dylib.gz",
+      "id": 889476302,
+      "size": 3035669,
+      "sha256": "85b9bca1815dbeb7a4444fcfebb3596064237dbfc5d892674fc26033c8a5e22b"
+    },
+    "speech-runtime-0.1.0-faster-whisper-LICENSE": {
+      "name": "speech-reference-0.1.0-arm64-faster-whisper-LICENSE",
+      "id": 889473970,
+      "size": 1064,
+      "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5"
+    },
+    "speech-runtime-0.1.0-onnxruntime-LICENSE": {
+      "name": "speech-reference-0.1.0-arm64-onnxruntime-LICENSE",
+      "id": 889474052,
+      "size": 1073,
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    "speech-runtime-0.1.0-onnxruntime-ThirdPartyNotices.txt": {
+      "name": "speech-reference-0.1.0-arm64-onnxruntime-ThirdPartyNotices.txt",
+      "id": 889474140,
+      "size": 325054,
+      "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+    },
+    "speech-runtime-0.1.0-sherpa-LICENSE": {
+      "name": "speech-reference-0.1.0-arm64-sherpa-LICENSE",
+      "id": 889474470,
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "speech-runtime-0.1.0-silero-vad-LICENSE": {
+      "name": "speech-reference-0.1.0-arm64-silero-vad-LICENSE",
+      "id": 889474555,
+      "size": 1075,
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+    }
+  },
+  "retainProduction": {
+    "speech-production-0.1.0-speech-model.int8.onnx.gz": {
+      "id": 891840682,
+      "size": 165375260,
+      "sha256": "0a2cf3145217b4b7f07244a7357bec7a09219e14d69507a530ea167aa1b2bb08"
+    },
+    "speech-production-0.1.0-speech-tokens.txt.gz": {
+      "id": 891841210,
+      "size": 148793,
+      "sha256": "942f578c8b16b9488cf6e37cfb81a4f08b704ec58d151d8b05a352cc33138a50"
+    },
+    "speech-production-0.1.0-speech-align.onnx.gz": {
+      "id": 891840348,
+      "size": 146867976,
+      "sha256": "6849e878d9bcf2116216711f40885442b548b8c051f4ea8f0deb79b7ddf20c63"
+    },
+    "speech-production-0.1.0-punctuate-punc.onnx.gz": {
+      "id": 891840109,
+      "size": 62086847,
+      "sha256": "776303a8c3a3fde11eb99a11832d658eb4f5c2da56b5504e1a5f9d57650cecc8"
+    },
+    "speech-production-0.1.0-APACHE-2.0.txt": {
+      "id": 891839507,
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "speech-production-0.1.0-NOTICE.md": {
+      "id": 891839615,
+      "size": 1826,
+      "sha256": "ec5ec3d4e944bcf11ba1edb728960777e8493844320bdb3eb0dfdede4e477e63"
+    },
+    "speech-production-0.1.0-SOURCE.json": {
+      "id": 891839752,
+      "size": 5344,
+      "sha256": "9ef856730c7331ee1979f99b65571171223891eee3efb9e29fcfedf4b736736d"
+    }
+  },
+  "retire": {
+    "speech-production-0.1.0-SHA256SUMS.txt": {
+      "id": 891839701,
+      "size": 1642,
+      "sha256": "a241f3da1efadde8b9dbc87c5161a336bbac4e5d4b4a853a92bc168d7930afbe"
+    },
+    "speech-production-0.1.0-arm64-punctuate.json": {
+      "id": 891839804,
+      "size": 217,
+      "sha256": "767f26bf2cd177556865603c4ea7b16643041ebaf3c91274ef4c5b223ce792f6"
+    },
+    "speech-production-0.1.0-arm64-punctuate.json.sig": {
+      "id": 891839896,
+      "size": 384,
+      "sha256": "ef861f7bae7535e9552e69cb572d2432413c8b944aecd1d89607d5bb58e4d523"
+    },
+    "speech-production-0.1.0-arm64-speech.json": {
+      "id": 891839956,
+      "size": 1030,
+      "sha256": "2cc18de02f556764c10637dba6c872386281cc358899f24e4cc5801dbf660c10"
+    },
+    "speech-production-0.1.0-arm64-speech.json.sig": {
+      "id": 891840033,
+      "size": 384,
+      "sha256": "d205650a884c0a58db24bedec4c1665b3b22be4ef50dd71e34b186b1f21ee5ce"
+    },
+    "speech-production-0.1.0-x64-punctuate.json": {
+      "id": 891841254,
+      "size": 216,
+      "sha256": "51e887f319f37f7060f4a4bcab136f46acd22a6d4f207ca0acd2ee362b23edda"
+    },
+    "speech-production-0.1.0-x64-punctuate.json.sig": {
+      "id": 891841306,
+      "size": 384,
+      "sha256": "3de202737f9cd574c17571f72ebd80914de0e395665869b93f25e94ec97d784f"
+    },
+    "speech-production-0.1.0-x64-speech.json": {
+      "id": 891841352,
+      "size": 1028,
+      "sha256": "4a98c73696b358997858653ce86c476ca48d252ec0ca02afda9a505a0c51d1d0"
+    },
+    "speech-production-0.1.0-x64-speech.json.sig": {
+      "id": 891841414,
+      "size": 384,
+      "sha256": "b366c4ec7f624d84ace310ae0cf50e5311ca569728908c8a4906a46a6c59e85e"
+    },
+    "speech-reference-0.1.0-MODEL_LICENSE": {
+      "id": 889473724,
+      "size": 5306,
+      "sha256": "7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8"
+    },
+    "speech-reference-0.1.0-SHA256SUMS.txt": {
+      "id": 889473778,
+      "size": 3560,
+      "sha256": "fc966dce2892a68e558a7878208a2ebbe1ceae9b7f057600c3d81f4e4046516a"
+    },
+    "speech-reference-0.1.0-SOURCE.md": {
+      "id": 889473829,
+      "size": 1659,
+      "sha256": "3f54b3e99cf4d41c30cea79ad7cfe2e77e02068d7459189cac8d75992d4f1b7a"
+    },
+    "speech-reference-0.1.0-arm64-HateCut-Runtime.md": {
+      "id": 889473912,
+      "size": 519,
+      "sha256": "a5f74602313f68e8f63e1a92e4ff90902a0fa6e135b7844fedcd4401f315a85c"
+    },
+    "speech-reference-0.1.0-arm64-faster-whisper-LICENSE": {
+      "id": 889473970,
+      "size": 1064,
+      "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5"
+    },
+    "speech-reference-0.1.0-arm64-onnxruntime-LICENSE": {
+      "id": 889474052,
+      "size": 1073,
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    "speech-reference-0.1.0-arm64-onnxruntime-ThirdPartyNotices.txt": {
+      "id": 889474140,
+      "size": 325054,
+      "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+    },
+    "speech-reference-0.1.0-arm64-punctuate.json": {
+      "id": 889474222,
+      "size": 221,
+      "sha256": "ee9873a10af81b4b9952fef3f62a11fe007784004632ccf976681c9d546f51ee"
+    },
+    "speech-reference-0.1.0-arm64-punctuate.json.sig": {
+      "id": 889474292,
+      "size": 384,
+      "sha256": "33a20a8177aa5065dcdb595f8b6cf653ae42e7438252240262699ee9af8352dd"
+    },
+    "speech-reference-0.1.0-arm64-runtime-candidate.json": {
+      "id": 889474384,
+      "size": 3174,
+      "sha256": "b5f72fa02ff79ea580d3fabd867b33f4ce6eece09aa69188afc0f9ab773d7305"
+    },
+    "speech-reference-0.1.0-arm64-sherpa-LICENSE": {
+      "id": 889474470,
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "speech-reference-0.1.0-arm64-silero-vad-LICENSE": {
+      "id": 889474555,
+      "size": 1075,
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+    },
+    "speech-reference-0.1.0-arm64-speech-libonnxruntime.dylib.gz": {
+      "id": 889474618,
+      "size": 10695967,
+      "sha256": "95ccef3f7c3f0e57992d3507e1e934884f66d1c494f064f026a49d805c557208"
+    },
+    "speech-reference-0.1.0-arm64-speech-libsherpa-onnx-c-api.dylib.gz": {
+      "id": 889474730,
+      "size": 1805943,
+      "sha256": "f50593b0119cdba6825d70d64aa0f8ca8bb7f278b4b45b4441e4c912515861ba"
+    },
+    "speech-reference-0.1.0-arm64-speech-podcast-speech.gz": {
+      "id": 889474827,
+      "size": 15209,
+      "sha256": "d4786d08f94be7e28ef87fd6ad7264f5d1bd9a3e1fbdccf21ab4f9cec6a72c2d"
+    },
+    "speech-reference-0.1.0-arm64-speech.json": {
+      "id": 889474906,
+      "size": 1034,
+      "sha256": "a653b9398195ed3a892d1d6fe81e16435e65ac6f9cb5e50f0bcdb0d192768e51"
+    },
+    "speech-reference-0.1.0-arm64-speech.json.sig": {
+      "id": 889474996,
+      "size": 384,
+      "sha256": "35b3e218fef2c6bff98ff8e62c71a3f1ad355d1ca81121259eda6ad33c01c371"
+    },
+    "speech-reference-0.1.0-speech-align.onnx.gz": {
+      "id": 889475065,
+      "size": 146747530,
+      "sha256": "4ff378310b9f03af78fd6d726d541a1e330a084bd9607ecec59d69f29bc6d89a"
+    },
+    "speech-reference-0.1.0-x64-HateCut-Runtime.md": {
+      "id": 889475572,
+      "size": 519,
+      "sha256": "a5f74602313f68e8f63e1a92e4ff90902a0fa6e135b7844fedcd4401f315a85c"
+    },
+    "speech-reference-0.1.0-x64-faster-whisper-LICENSE": {
+      "id": 889475620,
+      "size": 1064,
+      "sha256": "af6798135e729f8aa6c853936d037dfdea449734d26b8ea6a89805fca758c0d5"
+    },
+    "speech-reference-0.1.0-x64-onnxruntime-LICENSE": {
+      "id": 889475712,
+      "size": 1073,
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    "speech-reference-0.1.0-x64-onnxruntime-ThirdPartyNotices.txt": {
+      "id": 889475799,
+      "size": 325054,
+      "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+    },
+    "speech-reference-0.1.0-x64-punctuate.json": {
+      "id": 889475878,
+      "size": 220,
+      "sha256": "b1cd7b622b385c6281c1783407db86d7d7cec40e925d6838fe67dfba18494edb"
+    },
+    "speech-reference-0.1.0-x64-punctuate.json.sig": {
+      "id": 889475981,
+      "size": 384,
+      "sha256": "5359d33d45277ca32a44d9044909b4f11e28e7642275f13f33d45248498036c6"
+    },
+    "speech-reference-0.1.0-x64-runtime-candidate.json": {
+      "id": 889476037,
+      "size": 3148,
+      "sha256": "4a6e01f28de7587f8a9dcb8fe01d270e18a599afd33a8eb4d20ca7656600296e"
+    },
+    "speech-reference-0.1.0-x64-sherpa-LICENSE": {
+      "id": 889476100,
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "speech-reference-0.1.0-x64-silero-vad-LICENSE": {
+      "id": 889476157,
+      "size": 1075,
+      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+    },
+    "speech-reference-0.1.0-x64-speech-libonnxruntime.dylib.gz": {
+      "id": 889476221,
+      "size": 9931811,
+      "sha256": "b1a0b4c0cbf04a4a1400951d0cbc071fdc36fd64fb8e4299107842d881332fc7"
+    },
+    "speech-reference-0.1.0-x64-speech-libsherpa-onnx-c-api.dylib.gz": {
+      "id": 889476302,
+      "size": 3035669,
+      "sha256": "85b9bca1815dbeb7a4444fcfebb3596064237dbfc5d892674fc26033c8a5e22b"
+    },
+    "speech-reference-0.1.0-x64-speech-podcast-speech.gz": {
+      "id": 889476361,
+      "size": 15143,
+      "sha256": "7369d5a6a28a8ca6c166dc51fd3e4e26e4e8e607dcc2033f5881ffb0b738e0e7"
+    },
+    "speech-reference-0.1.0-x64-speech.json": {
+      "id": 889476427,
+      "size": 1032,
+      "sha256": "1f1305e327b685f7f6107de88a3e9b0257c791dd77ba7bfaac494e59a12015b2"
+    },
+    "speech-reference-0.1.0-x64-speech.json.sig": {
+      "id": 889476494,
+      "size": 384,
+      "sha256": "8efd7d2cf74c9b2511c48fccfcd0721e539f8d3b339a283a0b65ef719361f8d8"
+    }
+  },
+  "retireReleases": {
+    "v0.1.20-reference": {
+      "id": 484440361,
+      "commit": "a4f78f80171ba22ce22dc3a84ef3b672145468b2",
+      "assetCount": 7,
+      "assetIndexSha256": "0674c64f9782411cb67a775abbf31dde47bad96830cc92d3c5368a350ab6e9b6"
+    },
+    "v0.1.21-reference": {
+      "id": 484697623,
+      "commit": "ad0074cc280cae0be16350172aa08f070cc20a5e",
+      "assetCount": 7,
+      "assetIndexSha256": "38d5118e2ac1c56080d90042df5227c0249201dfacc3fd8c3e4c63bc5dda5074"
+    },
+    "v0.1.22-reference": {
+      "id": 484874763,
+      "commit": "5797f1f262875bdcaf2954f490357986434baf7c",
+      "assetCount": 7,
+      "assetIndexSha256": "4f7e82374b6b7faaa4e3b88cf010125aa57205dc9b85a2cad9763715c97015c6"
+    },
+    "v0.1.1-components-arm64": {
+      "id": 484324871,
+      "commit": "80bc15f765f853d7dca4e4dabe38a24d6e0481ab",
+      "assetCount": 15,
+      "assetIndexSha256": "81372288c4e299e5183694ef20ab880b78a0f1e56d2000d1c82d4908e4671685"
+    },
+    "v0.1.1-components-x64": {
+      "id": 484325263,
+      "commit": "80bc15f765f853d7dca4e4dabe38a24d6e0481ab",
+      "assetCount": 15,
+      "assetIndexSha256": "240307997964468577bcd8bd04b9337e831f30e0a9fee0e6734db6e93450a381"
+    },
+    "v0.1.0-components-arm64": {
+      "id": 484303666,
+      "commit": "fb6246fc751428e66c75af20618db4c759e439b9",
+      "assetCount": 11,
+      "assetIndexSha256": "80b3bcf4a914e354a5a5f209c1fea752ce98d1ea5439cbb452061d1735653c3e"
+    },
+    "v0.1.0-components-x64": {
+      "id": 484303958,
+      "commit": "fb6246fc751428e66c75af20618db4c759e439b9",
+      "assetCount": 11,
+      "assetIndexSha256": "977ae3321e279201ba510d21fce506b85efa80d693e106db20fcc8d7632a1223"
+    },
+    "v0.1.0-components-common": {
+      "id": 484295843,
+      "commit": "5afc91ab63d9a5228e07fcf2f9a92e68e375f15c",
+      "assetCount": 4,
+      "assetIndexSha256": "9bfd48f9ec9ca352f1c33a83824ef64b05153d8e9df5f82bcd51ded003332dd8"
+    },
+    "v0.1.23": {
+      "id": 485779642,
+      "commit": "5bbdbb08999724368d020d4af925950aca4daccf",
+      "assetCount": 7,
+      "assetIndexSha256": "518a93852613e3a167516e8f0250614da7bd9297da28f445d7c4df85cf6fb280"
+    }
+  }
+}

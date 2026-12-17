@@ -1,7 +1,7 @@
 {
   "name": "podcast-desktop",
   "private": true,
-  "version": "0.1.23",
+  "version": "0.1.24",
   "type": "module",
   "scripts": {
     "product:name": "bash scripts/with-source-tools.sh node node scripts/product-name.mjs",

@@ -70,28 +70,32 @@ pub(crate) fn component_asset_tag(name: &str) -> &str {
     BASE.rsplit('/').next().unwrap_or("")
 }
 
-const PRODUCTION_DEPENDENCIES: &str = "speech-production-0.1.0";
-const REFERENCE_DEPENDENCIES: &str = "speech-reference-0.1.0";
+const PRODUCTION_DEPENDENCIES: &str = "speech-production-0.1.1";
+const PRODUCTION_WEIGHTS: &str = "speech-production-0.1.0";
+const PRODUCTION_RUNTIME: &str = "speech-runtime-0.1.0";
 
 fn dependency_name<'a>(prefix: &str, arch: &str, name: &'a str) -> std::borrow::Cow<'a, str> {
     if prefix.is_empty() {
         return name.into();
     }
-    if prefix == PRODUCTION_DEPENDENCIES
-        && matches!(
+    if prefix == PRODUCTION_DEPENDENCIES {
+        if matches!(
             name,
             "speech-libonnxruntime.dylib.gz" | "speech-libsherpa-onnx-c-api.dylib.gz"
-        )
-    {
-        return format!("{REFERENCE_DEPENDENCIES}-{arch}-{name}").into();
+        ) {
+            return format!("{PRODUCTION_RUNTIME}-{arch}-{}", &name["speech-".len()..]).into();
+        }
+        if matches!(
+            name,
+            "speech-model.int8.onnx.gz"
+                | "speech-tokens.txt.gz"
+                | "speech-align.onnx.gz"
+                | "punctuate-punc.onnx.gz"
+        ) {
+            return format!("{PRODUCTION_WEIGHTS}-{name}").into();
+        }
     }
-    let common = name == "speech-align.onnx.gz"
-        || (prefix == PRODUCTION_DEPENDENCIES
-            && matches!(
-                name,
-                "speech-model.int8.onnx.gz" | "speech-tokens.txt.gz" | "punctuate-punc.onnx.gz"
-            ));
-    if common {
+    if name == "speech-align.onnx.gz" {
         format!("{prefix}-{name}").into()
     } else {
         format!("{prefix}-{arch}-{name}").into()
@@ -338,13 +342,13 @@ fn dependency_asset_names_keep_signed_architectures_separate() {
         for arch in ["x64", "arm64"] {
             assert_eq!(
                 dependency_name(PRODUCTION_DEPENDENCIES, arch, name),
-                format!("{PRODUCTION_DEPENDENCIES}-{name}")
+                format!("{PRODUCTION_WEIGHTS}-{name}")
             );
         }
     }
     assert_eq!(
         dependency_name(PRODUCTION_DEPENDENCIES, "arm64", "speech.json.sig"),
-        "speech-production-0.1.0-arm64-speech.json.sig"
+        "speech-production-0.1.1-arm64-speech.json.sig"
     );
     assert_eq!(
         dependency_name(
@@ -352,14 +356,15 @@ fn dependency_asset_names_keep_signed_architectures_separate() {
             "x64",
             "speech-libonnxruntime.dylib.gz"
         ),
-        "speech-reference-0.1.0-x64-speech-libonnxruntime.dylib.gz"
+        "speech-runtime-0.1.0-x64-libonnxruntime.dylib.gz"
     );
     if CATALOG_TAG == "dependencies" {
         let (url, auth) = component_asset("speech-align.onnx.gz").unwrap();
         assert_eq!(
             url,
             format!(
-                "https://github.com/sherlockirene/HateCut/releases/download/dependencies/{COMPONENT_PREFIX}-speech-align.onnx.gz"
+                "https://github.com/sherlockirene/HateCut/releases/download/dependencies/{}",
+                component_asset_name("speech-align.onnx.gz")
             )
         );
         assert!(auth.is_none());

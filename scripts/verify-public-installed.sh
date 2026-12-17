@@ -4,6 +4,13 @@ set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GITHUB_REPOSITORY:-}" = sherlockirene/HateCut ]
 [ "${GITHUB_REPOSITORY_ID:-}" = 1498136827 ]
 case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x64;; *) exit 2;; esac
+channel="${ACCEPTANCE_CHANNEL:-reference}"
+case "$channel" in
+  stable) bundle="HateCut.app"; bundle_id=com.hatecut.desktop ;;
+  reference) bundle="HateCut Reference.app"; bundle_id=com.hatecut.reference ;;
+  *) exit 2 ;;
+esac
+export ACCEPTANCE_CHANNEL="$channel"
 phase="$1"
 case "$phase" in before|after) ;; *) exit 2;; esac
 tag="${ACCEPTANCE_A_TAG:-}"
@@ -19,15 +26,16 @@ python3 -I -B scripts/reference_receipts.py plan "$phase" "$tag" "$second" "$fir
 A="${tag#v}"; A="${A%-reference}"
 B="${second#v}"; B="${B%-reference}"
 filename="HateCut-Reference-$A-$arch.dmg"
+if test "$channel" = stable; then filename="podcast-desktop-$A-$arch.dmg"; fi
 base=https://github.com/sherlockirene/HateCut/releases/download
 public_get() {
   /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/curl -q --proto '=https' --proto-redir '=https' \
     --location --max-redirs 4 --fail --show-error --silent --connect-timeout 12 --max-time 180 --retry 2 --max-filesize "$3" "$1" -o "$2"
 }
-scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/installed-reference.XXXXXX")"
+scratch="$(mktemp -d "$(cd "$RUNNER_TEMP" && pwd -P)/installed-$channel.XXXXXX")"
 mount="$scratch/mount"
 work="$scratch/Applications"
-app="$work/HateCut Reference.app"
+app="$work/$bundle"
 cleanup() {
   if test -x "$app/Contents/MacOS/podcast-desktop"; then
     pid="$(ps -axo pid=,command= | awk -v bin="$app/Contents/MacOS/podcast-desktop" '
@@ -46,7 +54,7 @@ if test "$phase" = after; then
   test "${RUNNER_ENVIRONMENT:-}" = github-hosted
   client_home="$(cd "$HOME" && pwd -P)"
   test "$client_home" = /Users/runner
-  test ! -e "$client_home/Library/Application Support/com.hatecut.reference/components"
+  test ! -e "$client_home/Library/Application Support/$bundle_id/components"
   export ACCEPTANCE_USE_HOSTED_HOME=1
 fi
 public_get "$base/$tag/$filename" "$scratch/$filename" 268435456
@@ -54,11 +62,11 @@ public_get "$base/$tag/SHA256SUMS.txt" "$scratch/SHA256SUMS.txt" 65536
 python3 -I -B scripts/reference_receipts.py check-dmg "$scratch" "$filename" "$first_digest"
 printf 'Pinned A DMG downloaded anonymously and verified: %s (%s).\n' "$filename" "$first_digest"
 /usr/bin/hdiutil attach "$scratch/$filename" -readonly -nobrowse -mountpoint "$mount" >/dev/null
-/usr/bin/ditto "$mount/HateCut Reference.app" "$app"
+/usr/bin/ditto "$mount/$bundle" "$app"
 /usr/bin/hdiutil detach "$mount" >/dev/null
 /usr/bin/codesign --verify --deep --strict "$app"
 test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$A"
-bash scripts/probe-reference-finder.sh "$app" "$scratch"
+bash scripts/probe-reference-finder.sh "$app" "$scratch" "$bundle_id"
 cli="$app/Contents/MacOS/podcastctl"
 client() {
   local profile='(version 1)(allow default)(deny process-exec (regex #"/gh$"))'
@@ -104,7 +112,7 @@ if test "$phase" = after; then
   client update download --output "$scratch/verified.app.tar.gz" > "$scratch/signed.json"
   python3 -I -B scripts/reference_receipts.py check-update "$scratch/verified.app.tar.gz" "$second_digest"
   printf 'Installed A verified the signature and pinned SHA-256 of the real B updater (%s).\n' "$second_digest"
-  /usr/bin/swiftc scripts/public-reference-ota.swift -o "$scratch/ota"
+  /usr/bin/swiftc scripts/public-app-ota.swift -o "$scratch/ota"
   ax=0
   "$scratch/ota" --can-drive || ax=$?
   if test "$ax" = 77; then
@@ -119,10 +127,14 @@ if test "$phase" = after; then
   "$scratch/ota" "$app" "$A" "$B"
   /usr/bin/codesign --verify --deep --strict "$app"
   test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$B"
-  test "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = com.hatecut.reference
-  for locale in en zh-Hans zh-Hant; do
-    test "$(/usr/bin/plutil -extract CFBundleDisplayName raw -o - "$app/Contents/Resources/$locale.lproj/InfoPlist.strings")" = HateCut
-  done
+  test "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" = "$bundle_id"
+  if test "$channel" = reference; then
+    for locale in en zh-Hans zh-Hant; do
+      test "$(/usr/bin/plutil -extract CFBundleDisplayName raw -o - "$app/Contents/Resources/$locale.lproj/InfoPlist.strings")" = HateCut
+    done
+  else
+    test "$(/usr/bin/plutil -extract CFBundleName raw -o - "$app/Contents/Info.plist")" = HateCut
+  fi
   python3 -I -B scripts/reference_receipts.py check-installed "$scratch/verified.app.tar.gz" "$app"
   python3 -E -s -B scripts/reference_persistence.py verify "$scratch" "$app"
 fi

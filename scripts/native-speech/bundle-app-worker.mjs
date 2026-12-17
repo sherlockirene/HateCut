@@ -10,7 +10,7 @@ import { compileWorker } from "./compile-worker.mjs";
 
 const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const inputs = load("./inputs.lock.json");
-const assets = load("./dependencies-reference.lock.json");
+const neutral = load("./neutral-speech.lock.json");
 const root = "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
 const names = ["libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -41,11 +41,12 @@ export function verifyExecutable(executable, arch) {
   run("codesign", "--verify", "--strict", executable);
 }
 
-export function prepareAppWorker(stage, arch, appVersion) {
+export function prepareAppWorker(stage, arch, appVersion, stable = false) {
   assert.ok(arch === "x64" || arch === "arm64");
   const triple = arch === "arm64" ? "aarch64" : "x86_64";
   const sdk = inputs.architectures[triple];
-  const catalog = load(`./reference-catalog/${arch}-speech.json`);
+  const catalog = stable ? neutral.runtime[arch] : load(`./reference-catalog/${arch}-speech.json`);
+  const legacyAssets = stable ? undefined : load("./dependencies-reference.lock.json");
   assert.equal(catalog.arch, triple);
   const expected = catalog.files.filter(entry => names.includes(entry.name));
   assert.deepEqual(expected.map(entry => entry.name), names);
@@ -55,8 +56,9 @@ export function prepareAppWorker(stage, arch, appVersion) {
   mkdirSync(headers, { recursive: true });
   mkdirSync(out);
   for (const entry of expected) {
-    const name = `speech-reference-0.1.0-${arch}-speech-${entry.name}.gz`;
-    const pinned = assets[name];
+    const name = stable ? `${neutral.runtimePrefix}-${arch}-${entry.name}.gz`
+      : `speech-reference-0.1.0-${arch}-speech-${entry.name}.gz`;
+    const pinned = stable ? { bytes: entry.packed, sha256: entry.packedSha256 } : legacyAssets[name];
     assert.equal(pinned.bytes, entry.packed);
     const bytes = unpackLinkInput(get(`${root}/${name}`, pinned.sha256, pinned.bytes), entry);
     const path = join(link, entry.name);

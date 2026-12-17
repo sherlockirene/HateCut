@@ -26,6 +26,14 @@ use std::{
 const IDS: [&str; 3] = ["speech", "punctuate", "media"];
 pub(crate) fn names(id: &str) -> Result<&'static [&'static str]> {
     match id {
+        "speech" if crate::distribution::PUBLIC && worker_bundle::ENABLED => Ok(&[
+            "libonnxruntime.dylib",
+            "libsherpa-onnx-c-api.dylib",
+            "model.int8.onnx",
+            "tokens.txt",
+            "align.onnx",
+            "vad.onnx",
+        ]),
         "speech" => Ok(&[
             "podcast-speech",
             "libonnxruntime.dylib",

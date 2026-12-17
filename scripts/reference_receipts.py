@@ -1,5 +1,6 @@
 """Validate the explicitly pinned GitHub reference builds before claiming acceptance."""
 import hashlib
+import os
 from pathlib import Path
 import re
 import sys
@@ -10,17 +11,20 @@ DIGEST = re.compile(r'[0-9a-f]{64}')
 PART = r'(0|[1-9][0-9]{0,5})'
 TAG = re.compile(rf'v{PART}\.{PART}\.{PART}-reference')
 REHEARSAL = (0, 1, 20)
+STABLE_TAG = re.compile(rf'v{PART}\.{PART}\.{PART}')
 
 
-def version(tag):
-    match = TAG.fullmatch(tag)
+def version(tag, stable=False):
+    match = (STABLE_TAG if stable else TAG).fullmatch(tag)
     if not match:
-        raise ValueError('expected an exact vX.Y.Z-reference tag')
+        raise ValueError('expected a numeric stable or exact reference tag for the requested channel')
     return tuple(map(int, match.groups()))
 
 
-def plan(phase, first, second, dmg_sha, update_sha):
-    a, b = version(first), version(second)
+def plan(phase, first, second, dmg_sha, update_sha, stable=False):
+    a, b = version(first, stable), version(second, stable)
+    if stable and (a,b) != ((0,1,23),(0,1,24)):
+        raise ValueError('pin the exact first stable migration 0.1.23 to 0.1.24')
     if not REHEARSAL < a < b:
         raise ValueError('acceptance requires two increasing builds newer than the 0.1.20 rehearsal')
     if not DIGEST.fullmatch(dmg_sha):
@@ -54,9 +58,9 @@ APP_FILES = ('Contents/MacOS/podcast-desktop', 'Contents/MacOS/podcastctl',
              'Contents/MacOS/PodcastSpeech/podcast-speech')
 
 
-def verify_installed(archive, app):
+def verify_installed(archive, app, bundle=BUNDLE):
     app = Path(app)
-    expected = {f'{BUNDLE}/{relative}': app/relative for relative in APP_FILES}
+    expected = {f'{bundle}/{relative}': app/relative for relative in APP_FILES}
     seen = set()
     # Inspect regular member contents without extracting any archive paths.
     with tarfile.open(archive, 'r|gz') as members:
@@ -80,7 +84,13 @@ def verify_installed(archive, app):
 
 if __name__ == '__main__':
     try:
-        {'plan': plan, 'check-dmg': verify_dmg, 'check-update': verify_update,
-         'check-installed': verify_installed}[sys.argv[1]](*sys.argv[2:])
+        stable = os.getenv('ACCEPTANCE_CHANNEL') == 'stable'
+        action = sys.argv[1]
+        if action == 'plan':
+            plan(*sys.argv[2:], stable=stable)
+        elif action == 'check-installed':
+            verify_installed(*sys.argv[2:], bundle='HateCut.app' if stable else BUNDLE)
+        else:
+            {'check-dmg': verify_dmg, 'check-update': verify_update}[action](*sys.argv[2:])
     except (KeyError, TypeError, ValueError, OSError, tarfile.TarError) as error:
         raise SystemExit(f'Reference acceptance: {error}') from None

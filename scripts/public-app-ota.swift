@@ -70,9 +70,9 @@ func wait(_ seconds: Double, until predicate: () -> Bool) -> Bool {
     return false
 }
 
-func install(from path: URL, a: String, b: String) -> Bool {
+func install(from path: URL, bundleId: String, a: String, b: String) -> Bool {
     func process() -> NSRunningApplication? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.hatecut.reference")
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
             .first { $0.bundleURL?.resolvingSymlinksInPath().path == path.path && !$0.isTerminated }
     }
     func version() -> String? {
@@ -137,8 +137,12 @@ guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
 if !AXIsProcessTrusted() { exit(77) }
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--can-drive" { exit(0) }
 guard CommandLine.arguments.count == 4 else { exit(2) }
+let stable = ProcessInfo.processInfo.environment["ACCEPTANCE_CHANNEL"] == "stable"
+let scope = stable ? "installed-stable." : "installed-reference."
+let bundleName = stable ? "HateCut.app" : "HateCut Reference.app"
+let bundleId = stable ? "com.hatecut.desktop" : "com.hatecut.reference"
 let path = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
 guard let runner = ProcessInfo.processInfo.environment["RUNNER_TEMP"],
-      path.path.hasPrefix(URL(fileURLWithPath: runner).resolvingSymlinksInPath().path + "/installed-reference."),
-      path.lastPathComponent == "HateCut Reference.app" else { exit(2) }
-exit(install(from: path, a: CommandLine.arguments[2], b: CommandLine.arguments[3]) ? 0 : 1)
+      path.path.hasPrefix(URL(fileURLWithPath: runner).resolvingSymlinksInPath().path + "/" + scope),
+      path.lastPathComponent == bundleName else { exit(2) }
+exit(install(from: path, bundleId: bundleId, a: CommandLine.arguments[2], b: CommandLine.arguments[3]) ? 0 : 1)

@@ -17,7 +17,7 @@ GROUPS = {
     'punctuate': ('punc.onnx',),
 }
 DEPENDENCY_PREFIX = 'speech-reference-0.1.0'
-PRODUCTION_PREFIX = 'speech-production-0.1.0'
+PRODUCTION_PREFIX = 'speech-production-0.1.1'
 ARCHES = {'arm64': 'aarch64', 'x64': 'x86_64'}
 UPSTREAM = {
     'model.int8.onnx': 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51',
@@ -222,35 +222,9 @@ def production_dependencies(arch, repo, key, shared=None):
     require(not reference() and repo == 'sherlockirene/HateCut'
             and os.getenv('HATECUT_COMPONENT_DEPENDENCY_PREFIX') == PRODUCTION_PREFIX,
             'only the explicit stable dependency namespace')
-    listing = assets(repo, 'dependencies')
-    prefix = f'{PRODUCTION_PREFIX}-{arch}-'
-    runtime_prefix = f'{DEPENDENCY_PREFIX}-{arch}-'
-    root = f'https://github.com/{repo}/releases/download/dependencies'
-    proof = get(f'{root}/{runtime_prefix}runtime-candidate.json', 65536)
-    require(sha256(proof).hexdigest() == REFERENCE_RUNTIME[arch], 'pinned native runtime proof')
-    compiled = {row['name']:row for row in json.loads(proof)['files'][:3]}
-    for group in GROUPS:
-        rows = signed(repo, 'dependencies', arch, group, listing, key, prefix=prefix)
-        for entry in rows:
-            name = entry['name']
-            if name == 'vad.onnx':
-                require(entry['sha256'] == UPSTREAM[name] and entry['size'] == 1245151,
-                        'pinned upstream Silero VAD')
-            elif name in compiled:
-                pinned = compiled[name]
-                require(all(entry[k] == pinned[k] for k in ('name', 'size', 'packed','sha256')),
-                        'production uses existing reviewed native ABI')
-                if name != 'podcast-speech':
-                    require_file(listing, f'{runtime_prefix}speech-{name}.gz', entry['packed'],
-                                 pinned['packedSha256'])
-            else:
-                archive = f'{PRODUCTION_PREFIX}-{group}-{name}.gz'
-                require_file(listing, archive, entry['packed'])
-                checked = set() if shared is None else shared
-                if archive not in checked:
-                    asset_head(f'{root}/{archive}', entry['packed'])
-                    checked.add(archive)
-    print(f'Exact production catalog verified anonymously: {arch}')
+    from neutral_speech import validate_catalog
+
+    validate_catalog(get, asset_head, arch, key, shared)
 
 
 def main(arch, shared=None):

@@ -137,7 +137,7 @@ fn main() {
                         if reference_preview {
                             "speech-reference-0.1.0"
                         } else {
-                            "speech-production-0.1.0"
+                            "speech-production-0.1.1"
                         }
                     );
                 } else {

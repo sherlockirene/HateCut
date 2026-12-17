@@ -88,11 +88,15 @@ class Installed:
         root = Path(os.environ.get('RUNNER_TEMP', '.')).resolve()
         self.scratch = Path(scratch).resolve()
         self.app = Path(app).resolve()
+        self.stable = os.getenv('ACCEPTANCE_CHANNEL') == 'stable'
+        channel = 'stable' if self.stable else 'reference'
+        bundle = 'HateCut.app' if self.stable else BUNDLE
+        self.bundle_id = 'com.hatecut.desktop' if self.stable else 'com.hatecut.reference'
         require(os.environ.get('GITHUB_ACTIONS') == 'true'
                 and os.environ.get('GITHUB_REPOSITORY') == 'sherlockirene/HateCut'
                 and os.environ.get('GITHUB_REPOSITORY_ID') == '1498136827'
-                and self.scratch.parent == root and self.scratch.name.startswith('installed-reference.')
-                and self.app == self.scratch/'Applications'/BUNDLE,
+                and self.scratch.parent == root and self.scratch.name.startswith(f'installed-{channel}.')
+                and self.app == self.scratch/'Applications'/bundle,
                 'expected exact disposable hosted test copy')
         self.home = self.scratch/'home'
         if os.environ.get('ACCEPTANCE_USE_HOSTED_HOME') == '1':
@@ -101,7 +105,7 @@ class Installed:
                     and self.home == Path('/Users/runner'),
                     'the live update must share HOME with the disposable hosted GUI')
         self.mac = self.app/'Contents'/'MacOS'
-        self.store = self.home/'Library'/'Application Support'/'com.hatecut.reference'/'components'
+        self.store = self.home/'Library'/'Application Support'/self.bundle_id/'components'
         self.audio = self.scratch/'acceptance.wav'
         self.audio16 = self.scratch/'acceptance16.wav'
         self.project = self.scratch/'Acceptance.podedit'
@@ -122,9 +126,9 @@ class Installed:
     def installed_models(self, rules):
         state = self.cli(rules, 'components', 'list')
         active = {x['id'] for x in state['models'] if x['installed']}
-        require(active == MODEL_IDS and state['source'] == ROOT
-                and state['referenceConsent']['accepted'] is True and not state['override'],
-                'the released app did not expose all five fixed-source components with recorded consent')
+        permitted = ('referenceConsent' not in state if self.stable else state['referenceConsent']['accepted'] is True)
+        require(active == MODEL_IDS and state['source'] == ROOT and permitted and not state['override'],
+                'the released app did not expose five installed components on the correct channel')
 
     def infer(self, project, receipt, identity, rules):
         profiles = self.cli(rules, 'components', 'profiles')
@@ -151,11 +155,15 @@ class Installed:
         online = policy()
         require(not self.store.exists() and not self.record.exists(), 'A did not start in a clean HOME')
         state = self.cli(online, 'components', 'list')
-        consent = state['referenceConsent']
-        require(consent['configured'] is True and consent['accepted'] is False
-                and not state['source'] and not any(x['installed'] for x in state['models']),
-                'A must start empty with explicit reference consent available')
-        self.cli(online, 'components', 'accept-reference', '--id', consent['terms'])
+        require(not any(x['installed'] for x in state['models']), 'A must start with no installed models')
+        if self.stable:
+            require(state['source'] == ROOT and 'referenceConsent' not in state,
+                    'A must expose the stable anonymous model source, not reference consent')
+        else:
+            consent = state['referenceConsent']
+            require(consent['configured'] is True and consent['accepted'] is False and not state['source'],
+                    'A must start empty with explicit reference consent available')
+            self.cli(online, 'components', 'accept-reference', '--id', consent['terms'])
         self.cli(online, 'components', 'setup')
         self.installed_models(online)
         receipt = component_receipt(self.store)

@@ -1,10 +1,10 @@
-name: Sign and append production catalog to dependencies
+name: Publish neutral runtime and refreshed signed stable catalog
 on:
   push:
-    tags: ['v0.1.2-components-arm64']
+    tags: ['v0.1.3-components-arm64']
 permissions: {}
 concurrency:
-  group: public-speech-production-catalog
+  group: public-dependencies-mutations
   cancel-in-progress: false
 env:
   GH_PROMPT_DISABLED: '1'
@@ -21,10 +21,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify audited models, model archives and known per-architecture libraries
+      - name: Verify original signed model manifests and same runtime bytes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/production_component_catalog.py gate "$RUNNER_TEMP/unsigned"
+        run: python3 -B scripts/publish_neutral_speech.py gate "$RUNNER_TEMP/unsigned"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: production-catalog-unsigned-${{ github.run_attempt }}
@@ -49,7 +49,7 @@ jobs:
       - name: Sign only four reviewed production catalog documents
         env:
           COMPONENT_SIGNING_KEY: ${{ secrets.HATECUT_COMPONENT_SIGNING_PRIVATE_KEY }}
-        run: python3 -B scripts/production_component_catalog.py sign "$RUNNER_TEMP/signed"
+        run: python3 -B scripts/publish_neutral_speech.py sign "$RUNNER_TEMP/signed"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: production-catalog-signed-${{ github.run_attempt }}
@@ -71,7 +71,7 @@ jobs:
         with:
           name: production-catalog-signed-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signatures
-      - name: Append only verified files and re-read exact public catalog without credentials
+      - name: Append neutral libraries and signatures; confirm public stable plans
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/production_component_catalog.py publish "$RUNNER_TEMP/signatures"
+        run: python3 -B scripts/publish_neutral_speech.py publish "$RUNNER_TEMP/signatures"
