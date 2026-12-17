@@ -1,0 +1,21 @@
+{
+  "source": "production-models.lock.json#sensevoice",
+  "layoutCode": {
+    "owner": "madeye",
+    "repository": "sensevoice-mlx",
+    "revision": "2f5f05bc3815a2228a8e6903672ba2be3588574e",
+    "license": "Apache-2.0",
+    "files": {
+      "LICENSE": "5d2e9dba2b94a1241da2f1f6d8cd5451731fcebdffe8e31cdfd4348d08796ab1",
+      "layers.py": "ffc593e827dcdd05de9d80709c0bb2efefca22c5816d703567a18362e4143112",
+      "model_ane.py": "02437903ed58447f34ed2e5d76fc5106ca252a4aa046c08f15532b995299667c",
+      "weight_loader.py": "5a2a02d63be3032f851382c9d9d70a2ab8873dce3439f10d43662c7a67fb2306"
+    }
+  },
+  "sourceModelLicense": "Apache-2.0",
+  "minimumOS": "15.0",
+  "frames": [128, 256, 512],
+  "sampleRate": 16000,
+  "stabilization": {"encoderLayer": 48, "scale": 0.0625},
+  "vocabSize": 25055
+}

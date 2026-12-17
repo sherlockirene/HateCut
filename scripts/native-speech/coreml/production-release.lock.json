@@ -1,0 +1,161 @@
+{
+  "releaseId": 484474769,
+  "baselineReleaseId": 485861159,
+  "assets": {
+    "speech-production-0.1.1-arm64-sensevoice-coreml-Apache-2.0.txt": {
+      "size": 11207,
+      "sha256": "5d2e9dba2b94a1241da2f1f6d8cd5451731fcebdffe8e31cdfd4348d08796ab1"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-NOTICE.md": {
+      "size": 1226,
+      "sha256": "2485fc2b141186f2f5eaa2d39782000317e56239de43a897dc5d8602aaca2b98"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-acceptance.json": {
+      "size": 3099,
+      "sha256": "d7c5e26a4b0db8ad3be48b6dc04af62a230ab7cc39daabd7aeda186812b3242d"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-analytics.bin.gz": {
+      "size": 172,
+      "sha256": "0533b11044f268a02afeb6109aa8eb617825096f41b19e80c41551c2acf410c2"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-metadata.bin.gz": {
+      "size": 215,
+      "sha256": "c673e9572cc2f03eb6e22ef1ed7c3b1b354a49280174e85ff6b268cabfbc73ee"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-metadata.json.gz": {
+      "size": 1427,
+      "sha256": "812733f2d6af78c44703a9dbbe65bea4f9d6c2a6f7580e1c59a358916ac34b33"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-model.mil.gz": {
+      "size": 553333,
+      "sha256": "9db6692c095375f41e3d2548be623dccdbd1014488d862fba383e20594b3fe91"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-weight.bin.gz": {
+      "size": 209413526,
+      "sha256": "199c2195890b0ace34f3cfcfef29dd5eee7f9f54eb8abed2b7464325084c5bda"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-frontend-analytics.bin.gz": {
+      "size": 172,
+      "sha256": "224d550fcc5c4ca005cb8bd84df365e197e488cc0e2f14dbcc23032c29df83dd"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-frontend-metadata.bin.gz": {
+      "size": 218,
+      "sha256": "9d5ea78510c50d584c46127ecef66298a2a730c13fe6332c1fd2963e06f4de67"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-frontend-metadata.json.gz": {
+      "size": 760,
+      "sha256": "b23a76c997a10a5e0ff28049bfe1e91a7b6e4fa2063c0d24e9196129c71a696c"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-frontend-model.mil.gz": {
+      "size": 2324,
+      "sha256": "3bf7f5f898d15401ff017f3303b37e67bd21450fdf616446089bc56d51a401b6"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-frontend-weight.bin.gz": {
+      "size": 605701,
+      "sha256": "f14538f88a87a4f26410cb341fdca7c6b2b96d91b1ab252199cf08ef2db6cabc"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-provenance.json": {
+      "size": 2215,
+      "sha256": "1e73c8d62a81d7c0bbb272233d69adb1f61725936f65b214ca5928aec44ee065"
+    },
+    "speech-production-0.1.1-arm64-sensevoice-coreml-vocab.json.gz": {
+      "size": 94982,
+      "sha256": "2d93a0109392d9684a5f33d0c968b7795549e97f8ac6a80345520e7b6080613f"
+    }
+  },
+  "manifestSha256": "e41ba84f49e486d020fb9ca66a4ed86a857ecbc946359fae4438a747e9e6389a",
+  "attestation": {
+    "schema": 1,
+    "architecture": "arm64",
+    "host": "Apple M4",
+    "fixtureSha256": "559f34d40b5fb3e4aa1144a6ed1ec8a6b704e171ea4b0614ec08e8f68793d432",
+    "syntheticOffsetSeconds": 4,
+    "testedArchiveSha256": "ae39d5b07dd19402953a633198506f3d1f6ab5f2faee19cf901f947433de94e4",
+    "modelFiles": {
+      "frontend-analytics.bin": "f316bc8a26a6605f4f5abe6fe0158cc58677431d46c7cbe123d26932520aeb9c",
+      "frontend-metadata.bin": "e5847b34ed405a3b31a18d3139c1b3fa28faf19faffeda496a8b97daf71d87a2",
+      "frontend-metadata.json": "fa37bdec182262f8aa5853d294f3dedb7e52156b7e30e062e4ca2105d72b8f2f",
+      "frontend-model.mil": "dec8468eb29eeefe18c98253f448a75bbae540eb784ca696e8c7b91945245d07",
+      "frontend-weight.bin": "a5b3bfb544479b8a782384a7d75268e2ac2eba1f55e44302f04ecfd8a49d1795",
+      "encoder-analytics.bin": "f248d937e8ec1055f38ac70f056b80afebd7be44deaca070103c824fcc0936e1",
+      "encoder-metadata.bin": "7349a36527ab28dc4f89c49d0945ef14d45f53ac0aa352392a5a3a2019ffceea",
+      "encoder-metadata.json": "35185cbc025367d9c7c11fe969e5438007dd1064ac2547030d667fb9c7a8aea9",
+      "encoder-model.mil": "7eb9f59f9d4029adf069f21a6f67c77e5836ed8ff2ce445c280ba64f938d4b1e",
+      "encoder-weight.bin": "32968b02a3712b500f1f9837cb893fc1604d396a4bdb04d6b52f744b38647457",
+      "vocab.json": "d2867193c92d70656bbbe5409c00a7c8f8a6002b8d2b9ab363e087fcd45fb8aa"
+    },
+    "cases": [
+      {
+        "duration": 7,
+        "ownedIntervalMs": [
+          0,
+          7000
+        ],
+        "characters": 31,
+        "edits": 1,
+        "cer": 0.03225806451612903,
+        "sameEmotions": true,
+        "maxMatchingBoundaryDiffMs": 60,
+        "cpuWarmSeconds": 0.06599,
+        "coremlWarmSeconds": 0.01223,
+        "coremlFirstSeconds": 11.22513
+      },
+      {
+        "duration": 12,
+        "ownedIntervalMs": [
+          1500,
+          10500
+        ],
+        "characters": 42,
+        "edits": 0,
+        "cer": 0.0,
+        "sameEmotions": true,
+        "maxMatchingBoundaryDiffMs": 60,
+        "cpuWarmSeconds": 0.10081,
+        "coremlWarmSeconds": 0.02005,
+        "coremlFirstSeconds": 11.50473
+      },
+      {
+        "duration": 28,
+        "ownedIntervalMs": [
+          1500,
+          26500
+        ],
+        "characters": 114,
+        "edits": 1,
+        "cer": 0.008771929824561403,
+        "sameEmotions": true,
+        "maxMatchingBoundaryDiffMs": 60,
+        "cpuWarmSeconds": 0.25825,
+        "coremlWarmSeconds": 0.03911,
+        "coremlFirstSeconds": 13.53694
+      }
+    ],
+    "backendFallbacks": 0,
+    "finiteOutput": true,
+    "repeatStable": true,
+    "coremlToCpuWarmRatio": 0.1679,
+    "elapsedSeconds": 38.24,
+    "measuredSeconds": {
+      "cpuWarmTotal": 0.425,
+      "coremlWarmTotal": 0.0714
+    },
+    "computePolicy": "CPU and Neural Engine requested; actual device not profiled",
+    "originalGate": {
+      "perWindowRateLimit": 0.03,
+      "accepted": false,
+      "reason": "One edit in the 31-character 7-second window exceeded 3%"
+    },
+    "reviewedPolicy": {
+      "shortWindowMaximumEdits": 1,
+      "shortWindowUpperExclusiveCharacters": 34,
+      "pooledRateLimit": 0.03,
+      "backendIsOptIn": true
+    },
+    "intelHeldOutScript": {
+      "characters": 158,
+      "cpuEdits": 5,
+      "coremlEdits": 6
+    }
+  }
+}

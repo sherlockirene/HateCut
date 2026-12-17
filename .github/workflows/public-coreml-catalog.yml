@@ -1,0 +1,78 @@
+name: Sign reviewed optional Core ML component
+on:
+  push:
+    tags: ['v0.1.4-components-arm64']
+permissions: {}
+concurrency:
+  group: public-dependencies-mutations
+  cancel-in-progress: false
+env:
+  GH_PROMPT_DISABLED: '1'
+  COMPONENT_PUBLIC_KEY_B64: ${{ vars.HATECUT_COMPONENT_PUBLIC_KEY_B64 }}
+jobs:
+  gate:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the reviewed M4 receipt and immutable model assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The owner can start the verified workflow while the sole large
+          # payload is still uploading. Only the fail-closed gate grants signing.
+          for i in $(seq 1 85); do
+            if [ "$(gh api repos/sherlockirene/HateCut/releases/484474769 \
+              --jq '[.assets[] | select(.name == "speech-production-0.1.1-arm64-sensevoice-coreml-encoder-weight.bin.gz" and .state == "uploaded" and .size == 209413526)] | length')" = 1 ]; then
+              break
+            fi
+            sleep 12
+          done
+          python3 -B scripts/public_coreml_catalog.py gate "$RUNNER_TEMP/coreml"
+  sign:
+    needs: gate
+    environment: public-component-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Sign only the exact reviewed Core ML manifest
+        env:
+          COMPONENT_SIGNING_KEY: ${{ secrets.HATECUT_COMPONENT_SIGNING_PRIVATE_KEY }}
+        run: |
+          set +x
+          ulimit -c 0
+          python3 -B scripts/public_coreml_catalog.py sign "$RUNNER_TEMP/coreml"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: coreml-catalog-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coreml
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: coreml-catalog-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coreml
+      - name: Append the manifest and verify public download and trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/public_coreml_catalog.py publish "$RUNNER_TEMP/coreml"

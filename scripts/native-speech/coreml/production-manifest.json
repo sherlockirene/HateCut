@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "sensevoice-coreml",
+  "version": "0.1.0",
+  "arch": "aarch64",
+  "purpose": "production",
+  "license": "Apache-2.0",
+  "provider": "apple-coreml",
+  "sourceRevision": "70514a3da51f1160f51d18449dab6128bbd4928b",
+  "contract": 1,
+  "files": [
+    {
+      "name": "frontend-analytics.bin",
+      "size": 243,
+      "packed": 172,
+      "sha256": "f316bc8a26a6605f4f5abe6fe0158cc58677431d46c7cbe123d26932520aeb9c",
+      "packedSha256": "224d550fcc5c4ca005cb8bd84df365e197e488cc0e2f14dbcc23032c29df83dd"
+    },
+    {
+      "name": "frontend-metadata.bin",
+      "size": 329,
+      "packed": 218,
+      "sha256": "e5847b34ed405a3b31a18d3139c1b3fa28faf19faffeda496a8b97daf71d87a2",
+      "packedSha256": "9d5ea78510c50d584c46127ecef66298a2a730c13fe6332c1fd2963e06f4de67"
+    },
+    {
+      "name": "frontend-metadata.json",
+      "size": 1922,
+      "packed": 760,
+      "sha256": "fa37bdec182262f8aa5853d294f3dedb7e52156b7e30e062e4ca2105d72b8f2f",
+      "packedSha256": "b23a76c997a10a5e0ff28049bfe1e91a7b6e4fa2063c0d24e9196129c71a696c"
+    },
+    {
+      "name": "frontend-model.mil",
+      "size": 11434,
+      "packed": 2324,
+      "sha256": "dec8468eb29eeefe18c98253f448a75bbae540eb784ca696e8c7b91945245d07",
+      "packedSha256": "3bf7f5f898d15401ff017f3303b37e67bd21450fdf616446089bc56d51a401b6"
+    },
+    {
+      "name": "frontend-weight.bin",
+      "size": 2807232,
+      "packed": 605701,
+      "sha256": "a5b3bfb544479b8a782384a7d75268e2ac2eba1f55e44302f04ecfd8a49d1795",
+      "packedSha256": "f14538f88a87a4f26410cb341fdca7c6b2b96d91b1ab252199cf08ef2db6cabc"
+    },
+    {
+      "name": "encoder-analytics.bin",
+      "size": 243,
+      "packed": 172,
+      "sha256": "f248d937e8ec1055f38ac70f056b80afebd7be44deaca070103c824fcc0936e1",
+      "packedSha256": "0533b11044f268a02afeb6109aa8eb617825096f41b19e80c41551c2acf410c2"
+    },
+    {
+      "name": "encoder-metadata.bin",
+      "size": 573,
+      "packed": 215,
+      "sha256": "7349a36527ab28dc4f89c49d0945ef14d45f53ac0aa352392a5a3a2019ffceea",
+      "packedSha256": "c673e9572cc2f03eb6e22ef1ed7c3b1b354a49280174e85ff6b268cabfbc73ee"
+    },
+    {
+      "name": "encoder-metadata.json",
+      "size": 10656,
+      "packed": 1427,
+      "sha256": "35185cbc025367d9c7c11fe969e5438007dd1064ac2547030d667fb9c7a8aea9",
+      "packedSha256": "812733f2d6af78c44703a9dbbe65bea4f9d6c2a6f7580e1c59a358916ac34b33"
+    },
+    {
+      "name": "encoder-model.mil",
+      "size": 4355742,
+      "packed": 553333,
+      "sha256": "7eb9f59f9d4029adf069f21a6f67c77e5836ed8ff2ce445c280ba64f938d4b1e",
+      "packedSha256": "9db6692c095375f41e3d2548be623dccdbd1014488d862fba383e20594b3fe91"
+    },
+    {
+      "name": "encoder-weight.bin",
+      "size": 235667520,
+      "packed": 209413526,
+      "sha256": "32968b02a3712b500f1f9837cb893fc1604d396a4bdb04d6b52f744b38647457",
+      "packedSha256": "199c2195890b0ace34f3cfcfef29dd5eee7f9f54eb8abed2b7464325084c5bda"
+    },
+    {
+      "name": "vocab.json",
+      "size": 226788,
+      "packed": 94982,
+      "sha256": "d2867193c92d70656bbbe5409c00a7c8f8a6002b8d2b9ab363e087fcd45fb8aa",
+      "packedSha256": "2d93a0109392d9684a5f33d0c968b7795549e97f8ac6a80345520e7b6080613f"
+    }
+  ]
+}
