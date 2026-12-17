@@ -1,0 +1,51 @@
+name: Recover the exact reviewed Core ML encoder weight
+on:
+  push:
+    tags: ['coreml-weight-recovery-0.1.0']
+permissions: {}
+concurrency:
+  group: coreml-weight-recovery-0.1.0
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/tags/coreml-weight-recovery-0.1.0' && !github.event.repository.private && !github.event.repository.fork && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
+      PYTHONHASHSEED: '0'
+      OMP_NUM_THREADS: '4'
+      HF_HUB_OFFLINE: '1'
+      TORCH_FORCE_WEIGHTS_ONLY_LOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11.4'
+          architecture: x64
+      - name: Require the reviewed Intel compiler and locked build wheels
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(xcodebuild -version)" = "$(printf 'Xcode 16.2\nBuild version 16C5032a')"
+          test "$(xcrun --sdk macosx --show-sdk-version)" = 15.2
+          python -c 'import platform; assert platform.python_version() == "3.11.4"'
+          python -m pip --isolated --disable-pip-version-check install --no-input --no-cache-dir --index-url https://pypi.org/simple --require-hashes --no-deps --only-binary=:all: -r scripts/native-speech/coreml/recovery-requirements.txt
+          python -m pip --disable-pip-version-check check
+      - name: Verify pinned publisher bytes and rebuild just the missing release attachment
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/reproduced-weight"
+          python -B scripts/native-speech/coreml_recover_weight.py "$RUNNER_TEMP/reproduced-weight"
+          python -B scripts/native-speech/coreml_recover_weight.py "$RUNNER_TEMP/reproduced-weight" --verify-only
+      - name: Append only the verified missing weight and confirm its public identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          python -B scripts/coreml_weight_recovery_release.py "$RUNNER_TEMP/reproduced-weight"
