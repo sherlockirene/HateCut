@@ -23,7 +23,7 @@ FILES = tuple(
         ("weight.bin", "weights/weight.bin"),
     )
 ) + (("vocab.json", "vocab.json"),)
-PINS = Path(__file__).resolve().parent
+PINS = Path(__file__).resolve().parent / "coreml"
 
 
 def digest(path):

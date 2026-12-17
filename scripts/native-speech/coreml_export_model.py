@@ -10,7 +10,7 @@ import sys
 from urllib.request import urlopen
 
 HERE = Path(__file__).resolve().parent
-MODEL_INPUT = HERE.parent / "production-models.lock.json"
+MODEL_INPUT = HERE / "production-models.lock.json"
 
 
 def sha(path: Path):
@@ -88,7 +88,7 @@ def build(source, out, pin):
     import sentencepiece as sp
     import torch
     from torch import nn
-    from frontend import Frontend
+    from coreml_frontend import Frontend
 
     torch.manual_seed(20261217)
     torch.set_num_threads(4)
@@ -206,4 +206,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     verify_source(args.source, json.loads(MODEL_INPUT.read_text())["sensevoice"])
     args.out.mkdir(mode=0o700)
-    build(args.source.resolve(), args.out.resolve(), json.loads((HERE / "provenance.json").read_text()))
+    build(args.source.resolve(), args.out.resolve(), json.loads((HERE / "coreml/provenance.json").read_text()))

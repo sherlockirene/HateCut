@@ -64,6 +64,7 @@ pub(super) fn plans(package: &Package, source: &str) -> Value {
     let mut result = json!({});
     for id in ROWS
         .into_iter()
+        .chain([coreml::SLOT])
         .filter(|id| self::package(id) == package.id)
     {
         let mut bytes = 0;

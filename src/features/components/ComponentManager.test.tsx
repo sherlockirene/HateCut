@@ -67,3 +67,39 @@ test("推理后端使用组件列表内的选择行，不把 Python 算成原生
   expect(overridden).not.toContain("<select");
   expect(overridden).toContain("指定");
 });
+
+test("未分发加速程序的旧构建保留原生后端展示", () => {
+  const accelerated = { ...profile, id: "apple-coreml", name: "Apple 芯片加速 · Core ML", managed: false };
+  expect(modelQueue("all", [])).not.toContain("sensevoice-coreml");
+  expect(modelQueue("sensevoice-coreml", [])).toEqual(["sensevoice-coreml"]);
+  expect(control({ profiles: [profile, accelerated] })).toContain('value="auto" selected=""');
+  const selected = control({ profiles: [profile, accelerated], current: accelerated.id });
+  expect(selected).toContain('value="apple-coreml" selected=""');
+  expect(selected).toContain("仅加速后续转写");
+  const broken = control({ current: "apple-coreml", coremlUnavailable: true });
+  expect(broken).toContain("手动切回 ONNX CPU");
+  expect(broken).not.toContain("已回退");
+});
+
+test("Apple Silicon recommended setup includes only Core ML ASR and shared components", () => {
+  expect(modelQueue("all", [], "sensevoice-coreml")).toEqual(
+    ["runtime", "sensevoice-coreml", "align", "vad", "punctuate"]);
+  expect(modelQueue("all", ["runtime"], "sensevoice")).toEqual(
+    ["sensevoice", "align", "vad", "punctuate"]);
+  expect(speechReady(["runtime", "sensevoice-coreml", "align", "vad"], "sensevoice-coreml")).toBe(true);
+  expect(speechReady(["runtime", "sensevoice-coreml", "align", "vad"], "sensevoice")).toBe(false);
+});
+
+test("Apple 芯片新装预选 Core ML；只有已明确选 CPU 才提示下载 ONNX", () => {
+  const start = { profiles: [], current: null, coremlSupported: true, onnxInstalled: false, asrReady: false };
+  const fresh = control({ ...start, asrSelection: "apple-coreml" });
+  expect(fresh).toContain('value="apple-coreml" selected=""');
+  expect(fresh).toContain("不会自动下载 ONNX CPU 转写");
+  const chosen = control({ ...start, asrSelection: "onnx-cpu" });
+  expect(chosen).toContain('value="onnx-cpu" selected=""');
+  expect(chosen).toContain("请安装所选 ONNX CPU 转写模型");
+  const existing = control({ coremlSupported: true, onnxInstalled: true, asrReady: true,
+    asrSelection: "onnx-cpu", profiles: [profile] });
+  expect(existing).toContain('value="onnx-cpu" selected=""');
+  expect(existing).not.toContain("ONNX CPU（待安装）");
+});

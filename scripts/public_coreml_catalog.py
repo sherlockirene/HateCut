@@ -14,8 +14,8 @@ import dependency_release as deps
 from release_catalog import asset_head, get
 
 SOURCE = Path(__file__).resolve().parent / 'native-speech/coreml'
-sys.path.insert(0, str(SOURCE))
-from catalog import FILES, PREFIX, VERSION, validate_receipt
+sys.path.insert(0, str(SOURCE.parent))
+from coreml_catalog import FILES, PREFIX, VERSION, validate_receipt
 
 CONTROL = 'v0.1.4-components-arm64'
 WORKFLOW = '.github/workflows/public-coreml-catalog.yml'

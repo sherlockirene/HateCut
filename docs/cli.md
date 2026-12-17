@@ -544,7 +544,7 @@ podcastctl components remove --id media
 
 ### Apple Silicon 离线组件目录
 
-如果已有适用于 macOS 14 或更高版本的签名组件包（完整或精简），解压后使用 `podcastctl components catalog --input DIRECTORY` 查看语音、标点。通过 `components install --id speech --input DIRECTORY` 安装语音，再以相同方式安装 punctuate。精简目录中的 upstream.txt 指示从 sherpa-onnx 官方 GitHub 获取标准权重。只匹配内置哈希，校验压缩归档和签名清单中的目标文件。完整包不联网。download 和 required 计入上游归档及本地压缩文件。暂停后使用同一目录重试，网络失败返回 COMPONENT_SOURCE，校验或模型加载失败返回 COMPONENT_INVALID。语音包不提供可选的完整 FFmpeg。先移除标点再移除语音。仅旧版兼容构建提供 storage models 清理全部组件。
+如果已有适用于 macOS 14 或更高版本的签名组件包（完整或精简），且当前预选 Core ML，先切换至 ONNX CPU；再解压并使用 `podcastctl components catalog --input DIRECTORY` 查看语音、标点。通过 `components install --id speech --input DIRECTORY` 安装语音，再以相同方式安装 punctuate。精简目录中的 upstream.txt 指示从 sherpa-onnx 官方 GitHub 获取标准权重。只匹配内置哈希，校验压缩归档和签名清单中的目标文件。完整包不联网。download 和 required 计入上游归档及本地压缩文件。暂停后使用同一目录重试，网络失败返回 COMPONENT_SOURCE，校验或模型加载失败返回 COMPONENT_INVALID。语音包不提供可选的完整 FFmpeg。先移除标点再移除语音。仅旧版兼容构建提供 storage models 清理全部组件。
 
 ### 一键准备语音
 
@@ -553,3 +553,9 @@ podcastctl components remove --id media
 应用更新仓不会自动成为组件源。只有内部版对构建时指定的组件仓允许受限时复用 gh 登录。公开版和自定义地址均不使用 GitHub 登录。
 
 指定兼容的组件仓后，两种 Mac 使用受签名保护的架构清单、原生运行库与项目适配的 fa-zh。SenseVoiceSmall 和词表、CT-Transformer、Silero VAD 由安装器直接从固定上游获取。自定义目录、完整离线包与 Lite 原有行为保留。组件列表支持逐项安装，CLI components setup 仍可安装组合。
+
+### Apple 芯片可选转写后端
+
+Apple 芯片、macOS 15 或更新版本、且没有主动选择过后端、也没有已安装的 ONNX 转写时，`podcastctl components setup` 只安装 Core ML 转写模型及共用组件，不下载 ONNX 转写。已使用 ONNX 的安装继续运行原模型，直到安装已签名的 Core ML 模型后手动切换；两个文件集均不会自动删除。
+
+`podcastctl components install --id sensevoice-coreml` 安装可选的签名 Core ML 权重，`podcastctl components select --id apple-coreml` 选择后续转写。要使用 ONNX，显式运行 `podcastctl components select --id onnx-cpu`，如果模型未安装，再运行 `podcastctl components install --id sensevoice`。`select --id auto` 恢复自动选择。Intel、macOS 14 及更早版本仍使用 ONNX。VAD、字级对齐、标点和共用运行库不受影响；所选转写模型不可用时明确失败，不混用另一后端。

@@ -43,6 +43,9 @@ impl Transfer<'_> {
         }
         let data = fs::read(&manifest).map_err(io)?;
         crate::distribution::check_model_scope(group, &data)?;
+        if group == coreml::SLOT {
+            coreml::check_manifest(&data)?;
+        }
         let package: Package = serde_json::from_slice(&data).map_err(|_| invalid())?;
         if package.id != group
             || package.arch != std::env::consts::ARCH

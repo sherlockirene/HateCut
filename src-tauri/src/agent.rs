@@ -73,6 +73,8 @@ struct Installation {
     skill: BTreeMap<String, [u8; 32]>,
     #[serde(default)]
     speech_worker: Option<[u8; 32]>,
+    #[serde(default)]
+    coreml_worker: Option<[u8; 32]>,
 }
 
 struct Paths {
@@ -134,10 +136,19 @@ impl Paths {
         } else {
             true
         };
+        let coreml_matches =
+            match crate::components::worker_bundle::coreml_packaged_for(&self.cli()) {
+                Ok(Some(path)) => file_digest(&path).ok().flatten().is_some_and(|key| {
+                    recorded.as_ref().and_then(|record| record.coreml_worker) == Some(key)
+                }),
+                Ok(None) => true,
+                Err(_) => false,
+            };
         let compatible = build_id.is_some()
             && build_id == installed_build_id
             && skill_matches
             && worker_matches
+            && coreml_matches
             && recorded.is_some_and(|record| Some(hex(&record.cli)) == installed_build_id);
         Status {
             connected: self.manifest().is_file() && compatible,
@@ -278,6 +289,7 @@ pub fn install(source: &Path) -> Result<Status> {
         media: saved.media.clone(),
         skill: BTreeMap::new(),
         speech_worker: None,
+        coreml_worker: None,
     };
     let mut changes = Vec::new();
     for (name, content) in SKILL {
@@ -335,6 +347,12 @@ pub fn install(source: &Path) -> Result<Status> {
             // Content-addressed worker first, atomic executable switch second.
             // A concurrent old invocation still sees its old matching worker.
             record.speech_worker = Some(sync_worker(&from, &to, saved.speech_worker)?);
+        }
+        if let (Some(from), Some(to)) = (
+            worker_bundle::coreml_packaged_for(&source)?,
+            worker_bundle::coreml_standalone_destination(&cli)?,
+        ) {
+            record.coreml_worker = Some(sync_worker(&from, &to, saved.coreml_worker)?);
         }
     }
     if existing.as_ref() != Some(&record.cli) {

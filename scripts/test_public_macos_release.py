@@ -29,6 +29,21 @@ class PublicCatalog(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
 
+    def test_reviewed_catalog_loads_and_only_arm_checks_it_in_stable_builds(self):
+        import neutral_speech
+        import public_coreml_catalog as coreml
+        lock, body = coreml.load_reviewed()
+        self.assertEqual(coreml.sha(body), lock["manifestSha256"])
+        with patch.dict(os.environ, HATECUT_RELEASE_CHANNEL='public',
+                        HATECUT_COMPONENT_DEPENDENCY_PREFIX=catalog.PRODUCTION_PREFIX,
+                        HATECUT_ENABLE_COREML_ASR='1'), \
+                patch.object(neutral_speech, 'validate_catalog'), \
+                patch.object(coreml, 'require_signed_public') as check:
+            catalog.production_dependencies('x64', 'sherlockirene/HateCut', b'fixture')
+            check.assert_not_called()
+            catalog.production_dependencies('arm64', 'sherlockirene/HateCut', b'fixture')
+            check.assert_called_once_with(b'fixture')
+
     def test_missing_license_approval_tag_or_separate_key_is_closed(self):
         fixture = b'-----BEGIN PUBLIC KEY-----\n' + b'x'*100 + b'\n-----END PUBLIC KEY-----\n'
         with patch.dict(os.environ, HATECUT_COMPONENT_PUBLIC_KEY_B64=base64.b64encode(fixture).decode()):

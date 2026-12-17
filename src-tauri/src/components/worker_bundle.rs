@@ -13,6 +13,7 @@ const EMBEDDED: &str = env!("HATECUT_CLIENT_SPEECH_METADATA");
 pub(crate) const ENABLED: bool = !EMBEDDED.is_empty();
 pub(super) const LIBRARIES: [&str; 2] = ["libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"];
 const WORKER: &str = "podcast-speech";
+const COREML_WORKER: &str = "podcast-coreml-asr";
 const CACHE: &str = "speech-programs-v1";
 
 #[derive(Clone, Deserialize)]
@@ -35,6 +36,8 @@ struct Spec {
     app_version: String,
     arch: String,
     worker: Fingerprint,
+    #[serde(rename = "coreML")]
+    core_ml: Option<Fingerprint>,
     libraries: Vec<Library>,
 }
 
@@ -68,6 +71,10 @@ impl Spec {
             || self.arch != arch
             || self.app_version != version
             || !self.worker.valid()
+            || self
+                .core_ml
+                .as_ref()
+                .is_some_and(|f| arch != "aarch64" || !f.valid())
             || !self
                 .libraries
                 .iter()
@@ -202,6 +209,43 @@ pub(crate) fn standalone_destination(cli: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     Ok(Some(worker_path(cli, &spec()?, false)))
+}
+
+// Optional app-owned worker. A dedicated fingerprint ensures that a copied CLI
+// only sees the helper built for its own application version.
+fn coreml_path(cli: &Path, expected: &Fingerprint, bundled: bool) -> PathBuf {
+    let root = cli.with_file_name("PodcastSpeech");
+    if bundled {
+        root.join(COREML_WORKER)
+    } else {
+        root.join(&expected.sha256).join(COREML_WORKER)
+    }
+}
+
+pub(crate) fn coreml_packaged_for(cli: &Path) -> Result<Option<PathBuf>> {
+    if !ENABLED {
+        return Ok(None);
+    }
+    let Some(expected) = spec()?.core_ml else {
+        return Ok(None);
+    };
+    let path = coreml_path(cli, &expected, in_app_bundle(cli));
+    if !fs::symlink_metadata(path.parent().ok_or_else(unavailable)?).is_ok_and(|m| m.is_dir())
+        || !fs::symlink_metadata(cli.with_file_name("PodcastSpeech")).is_ok_and(|m| m.is_dir())
+    {
+        return Err(unavailable());
+    }
+    verify_file(&path, &expected)?;
+    Ok(Some(path))
+}
+
+pub(crate) fn coreml_standalone_destination(cli: &Path) -> Result<Option<PathBuf>> {
+    if !ENABLED {
+        return Ok(None);
+    }
+    Ok(spec()?
+        .core_ml
+        .map(|expected| coreml_path(cli, &expected, false)))
 }
 
 pub(super) fn fingerprint() -> Result<Option<String>> {
@@ -397,6 +441,7 @@ mod tests {
             app_version: "1.2.3".into(),
             arch: "aarch64".into(),
             worker: bytes(worker),
+            core_ml: None,
             libraries: LIBRARIES
                 .iter()
                 .map(|name| Library {
@@ -417,6 +462,20 @@ mod tests {
             fs::write(runtime.join(name), name).unwrap();
         }
         runtime
+    }
+
+    #[test]
+    fn optional_coreml_worker_is_arm_only_and_has_distinct_content_address() {
+        let mut spec = fixture(b"shared ONNX");
+        let optional = bytes(b"app-owned Core ML");
+        spec.core_ml = Some(optional.clone());
+        assert!(spec.validate("aarch64", "1.2.3").is_ok());
+        spec.arch = "x86_64".into();
+        assert!(spec.validate("x86_64", "1.2.3").is_err());
+        let cli = Path::new("/test/podcastctl");
+        let path = coreml_path(cli, &optional, false);
+        assert!(path.ends_with(Path::new(&optional.sha256).join(COREML_WORKER)));
+        assert_ne!(path, worker_path(cli, &spec, false));
     }
 
     #[test]

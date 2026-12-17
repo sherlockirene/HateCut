@@ -45,7 +45,7 @@ impl Profiles {
                 .transcribe
                 .program
                 .file_name()
-                .is_some_and(|n| n == "podcast-speech")
+                .is_some_and(|n| n == "podcast-speech" || n == "podcast-coreml-asr")
             && self.vad.is_some()
             && !self.align.missing
             && !self.transcribe.missing
@@ -80,6 +80,26 @@ impl Profiles {
                 .punctuate
                 .map(|dir| profile("punctuate", "CT-Transformer", Some(dir))),
         }
+    }
+
+    pub(crate) fn use_coreml(
+        &mut self,
+        program: PathBuf,
+        model: PathBuf,
+        version: &str,
+        identity: &str,
+    ) {
+        self.transcribe.missing = false;
+        self.transcribe.program = program;
+        self.transcribe.args = vec!["transcribe".into(), model.to_string_lossy().into_owned()];
+        self.transcribe.model = format!("SenseVoiceSmall / Core ML · {version}");
+        self.transcribe.identity = Some(
+            format!(
+                "Apple 芯片加速转写 · Core ML · {version} · {}",
+                &identity[..12]
+            )
+            .into(),
+        );
     }
 
     pub(crate) fn bind_timings(&self) {

@@ -41,6 +41,28 @@ export function verifyExecutable(executable, arch) {
   run("codesign", "--verify", "--strict", executable);
 }
 
+export function prepareCoreMLWorker(out) {
+  const worker = join(out, "podcast-coreml-asr");
+  const from = "scripts/native-speech/coreml/";
+  execFileSync("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", "-target", "arm64-apple-macos14.0", "-O",
+    ...["Contract.swift", "Inference.swift", "main.swift"].map(name => from + name), "-o", worker], {stdio:"inherit"});
+  run("codesign", "--force", "--sign", "-", worker);
+  verifyCoreMLExecutable(worker);
+  if (process.arch === "arm64") {
+    assert.deepEqual(JSON.parse(execFileSync(worker, ["--contract-check"], {encoding:"utf8"})),
+      {contract:"coreml-asr",schema:1}, "Core ML worker request contract");
+  }
+  return { worker, fingerprint: {size:statSync(worker).size,sha256:sha(readFileSync(worker))} };
+}
+
+export function verifyCoreMLExecutable(worker) {
+  assert.equal(run("lipo", "-archs", worker), "arm64");
+  const linked = run("otool", "-L", worker).split("\n").slice(1).map(s => s.trim().split(" ")[0]);
+  assert.ok(linked.some(s => s.includes("/CoreML.framework/")));
+  assert.ok(linked.every(path => path.startsWith("/System/Library/") || path.startsWith("/usr/lib/")));
+  run("codesign", "--verify", "--strict", worker);
+}
+
 export function prepareAppWorker(stage, arch, appVersion, stable = false) {
   assert.ok(arch === "x64" || arch === "arm64");
   const triple = arch === "arm64" ? "aarch64" : "x86_64";
@@ -77,6 +99,11 @@ export function prepareAppWorker(stage, arch, appVersion, stable = false) {
   const metadata = { schema: 1, appVersion, arch: triple,
     worker: { size: statSync(worker).size, sha256: sha(readFileSync(worker)) },
     libraries: expected.map(({name, size, sha256}) => ({name, size, sha256})) };
+  // The public production gate is only enabled alongside an independently
+  // verified, signed catalog. Candidate bytes are never in the application.
+  const coreML = stable && arch === "arm64" && process.env.HATECUT_ENABLE_COREML_ASR === "1"
+    ? prepareCoreMLWorker(out) : undefined;
+  if (coreML) metadata.coreML = coreML.fingerprint;
   console.log(`Compiled app-owned speech worker from this source for ${arch}; libraries are not bundled.`);
-  return { worker, metadata };
+  return { worker, metadata, coreML: coreML?.worker };
 }

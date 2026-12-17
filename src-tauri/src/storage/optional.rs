@@ -20,9 +20,10 @@ pub(super) fn exclusive_use(dir: &Path) -> Result<File> {
     Ok(usage)
 }
 
-const IDS: [&str; 7] = [
+const IDS: [&str; 8] = [
     "runtime",
     "sensevoice",
+    "sensevoice-coreml",
     "align",
     "vad",
     "punctuate",
@@ -182,6 +183,11 @@ pub(super) fn rows(dir: &Path, can_remove_models: bool) -> Result<Vec<Row>> {
             "sensevoice",
             "语音转写 · SenseVoiceSmall",
             "生成逐字稿和情绪标记。",
+        ),
+        (
+            "sensevoice-coreml",
+            "语音转写 · Apple 芯片",
+            "Core ML 转写权重。",
         ),
         ("align", "逐字对齐 · fa-zh", "让文字与音频时间一一对应。"),
         (

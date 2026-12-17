@@ -1,7 +1,7 @@
 import { signUpdate } from "./update-package.mjs";
 import { verifyMedia } from "./verify-media-mac.mjs";
 import { verifyPublicSpeech } from "./verify-public-speech.mjs";
-import { prepareAppWorker, verifyExecutable } from "./native-speech/bundle-app-worker.mjs";
+import { prepareAppWorker, verifyCoreMLExecutable, verifyExecutable } from "./native-speech/bundle-app-worker.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -245,14 +245,22 @@ function release() {
 
 function verifySpeechInventory(app, arch, metadata) {
   const dir = join(app, "Contents/MacOS/PodcastSpeech");
-  assert.deepEqual(readdirSync(dir), ["podcast-speech"]);
+  assert.deepEqual(readdirSync(dir).sort(),
+    metadata.coreML ? ["podcast-coreml-asr", "podcast-speech"] : ["podcast-speech"]);
   const worker = join(dir, "podcast-speech");
   verifyExecutable(worker, arch);
   const bytes = readFileSync(worker);
   assert.equal(bytes.length, metadata.worker.size);
   assert.equal(createHash("sha256").update(bytes).digest("hex"), metadata.worker.sha256);
+  if (metadata.coreML) {
+    const helper = join(dir, "podcast-coreml-asr");
+    verifyCoreMLExecutable(helper);
+    const payload = readFileSync(helper);
+    assert.equal(payload.length, metadata.coreML.size);
+    assert.equal(createHash("sha256").update(payload).digest("hex"), metadata.coreML.sha256);
+  }
   for (const name of readdirSync(app, { recursive: true })) {
-    assert.doesNotMatch(name, /(?:libonnxruntime|libsherpa-onnx-c-api)\.dylib$|\.onnx(?:\.gz)?$/i);
+    assert.doesNotMatch(name, /(?:libonnxruntime|libsherpa-onnx-c-api)\.dylib$|\.onnx(?:\.gz)?$|\.mlmodelc|\.mlpackage/i);
   }
   console.log("App inventory verified: worker present; inference libraries and models absent.");
 }
@@ -296,6 +304,7 @@ export function packageMac(target, version, arch, dmg, output, dmgOnly = false, 
       const speech = join(app, "Contents/MacOS/PodcastSpeech");
       mkdirSync(speech);
       copyFileSync(bundledWorker.worker, join(speech, "podcast-speech"));
+      if (bundledWorker.coreML) copyFileSync(bundledWorker.coreML, join(speech, "podcast-coreml-asr"));
     }
     const notices = join(app, "Contents/Resources/FFmpeg");
     mkdirSync(notices);

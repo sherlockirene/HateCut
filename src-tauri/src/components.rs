@@ -2,6 +2,7 @@
 #[cfg(all(test, target_os = "macos"))]
 mod acceptance;
 mod batch;
+mod coreml;
 mod manifest;
 mod metadata_transport;
 mod models;
@@ -50,6 +51,7 @@ pub(crate) fn names(id: &str) -> Result<&'static [&'static str]> {
             "libsherpa-onnx-c-api.dylib",
         ]),
         "sensevoice" => Ok(&["model.int8.onnx", "tokens.txt"]),
+        coreml::SLOT => Ok(&coreml::FILES),
         "align" => Ok(&["align.onnx"]),
         "vad" => Ok(&["vad.onnx"]),
         "punctuate" => Ok(&["punc.onnx"]),
@@ -149,16 +151,24 @@ fn source(input: Option<&str>) -> String {
 }
 
 fn list(dir: &Path) -> Value {
-    let rows = models::ROWS.map(|id| models::row(dir, id));
+    let mut rows: Vec<_> = models::ROWS
+        .into_iter()
+        .map(|id| models::row(dir, id))
+        .collect();
+    rows.extend(coreml::available().then(|| models::row(dir, coreml::SLOT)));
+    let asr = profiles::asr_package(dir);
     let mut speech = models::row(dir, "speech");
+    let group = ["runtime", "align", "vad"].into_iter().chain(asr);
+    let ready = group.clone().all(|id| active(id).is_some());
+    speech["installed"] = json!(ready);
     speech["bytes"] = json!(
-        rows[..4]
-            .iter()
+        rows.iter()
+            .filter(|r| group.clone().any(|id| r["id"] == id))
             .map(|r| r["bytes"].as_u64().unwrap_or(0))
             .sum::<u64>()
     );
     speech["version"] = rows[0]["version"].clone();
-    let mut catalog = json!({"items":[speech,rows[4],rows[5]],"models":rows,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()});
+    let mut catalog = json!({"items":[speech,rows[4],rows[5]],"models":rows,"asrModel":asr,"hasSpeechPreference":dir.join(profiles::CHOICE).is_file(),"source":source(None),"override":std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()});
     if crate::distribution::REFERENCE {
         catalog["referenceConsent"] =
             crate::distribution::consent_status(dir, !github::BASE.is_empty());
@@ -326,6 +336,11 @@ impl Transfer<'_> {
         if resume && size(dest) == limit {
             return Ok(());
         }
+        let transport_limit = if self.id == coreml::SLOT {
+            limit.saturating_add(65536).max(262144)
+        } else {
+            limit
+        };
         let mut cmd = Command::new("/usr/bin/curl");
         cmd.args([
             "-q",
@@ -341,7 +356,7 @@ impl Transfer<'_> {
             "--retry",
             "2",
             "--max-filesize",
-            &limit.to_string(),
+            &transport_limit.to_string(),
         ]);
         let (url, auth) = if github::component_source(base) {
             if self.id == "media" {
@@ -513,7 +528,9 @@ impl Transfer<'_> {
                     break;
                 }
             }
-            if valid {
+            if valid
+                && (id != coreml::SLOT || coreml::verified(dir, models::trust()?.as_ref()).is_ok())
+            {
                 return Ok(None);
             }
         }
@@ -611,7 +628,10 @@ impl Transfer<'_> {
         }
         self.stage(0, "load")?;
         // Load each model before switching the active pointer.
-        let speech = if matches!(id, "speech" | "runtime" | "media") {
+        if id == coreml::SLOT {
+            coreml::admit_staging(path)?;
+        }
+        let speech = if matches!(id, "speech" | "runtime" | "media" | coreml::SLOT) {
             path.to_owned()
         } else {
             active("runtime")
@@ -622,7 +642,7 @@ impl Transfer<'_> {
             "sensevoice" => &["transcribe"],
             "align" => &["align"],
             "vad" => &["vad"],
-            "runtime" => &[],
+            "runtime" | coreml::SLOT => &[],
             "punctuate" => &["punctuate"],
             _ => &["ffmpeg", "ffprobe"],
         };
@@ -743,8 +763,10 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
         if op == "install" {
             return action("setup", "speech", input);
         }
-        for part in models::GROUP {
-            action(op, part, input)?;
+        for (part, _) in batch::selection(profiles::asr_package(&dir)) {
+            if part != "punctuate" {
+                action(op, part, input)?;
+            }
         }
         return Ok(list(&dir));
     }
@@ -761,16 +783,13 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
             }
             return batch::setup(&dir, id, &source(input));
         }
-        for (part, label) in [
-            ("runtime", "推理运行库"),
-            ("sensevoice", "语音识别"),
-            ("align", "逐字对齐"),
-            ("vad", "语音检测"),
-            ("punctuate", "智能标点"),
-        ] {
+        for (part, label) in batch::selection(profiles::asr_package(&dir)) {
             if (id == "speech" && part == "punctuate") || (op == "setup" && active(part).is_some())
             {
                 continue;
+            }
+            if part == coreml::SLOT && Path::new(&source(input)).is_absolute() {
+                return Err(coreml::unavailable());
             }
             action(
                 if op == "setup" { "install" } else { "repair" },
@@ -826,9 +845,12 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
             };
             result["models"][index]["error"] = info["error"].clone();
         }
+        coreml::catalog_row(&dir, &mut result, &base)?;
         return Ok(result);
     }
     names(id)?;
+    profiles::check_asr_install(&dir, op, id)?;
+    coreml::check_source(id, input)?;
     if !cfg!(target_os = "macos") {
         return Err(Error::new("COMPONENT_PLATFORM", "组件包仅支持 macOS。"));
     }
@@ -848,7 +870,11 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
             {
                 return Err(Error::new("COMPONENT_DEPENDENCY", "请先安装推理运行库。"));
             }
-            let source = source(input);
+            let source = if id == coreml::SLOT {
+                coreml::native_source(input)?
+            } else {
+                source(input)
+            };
             let result = Transfer {
                 dir: &dir,
                 id,
@@ -864,6 +890,12 @@ pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
             }
         }
         "remove" => {
+            if id == coreml::SLOT && profiles::coreml_selected(&dir) {
+                return Err(Error::new(
+                    "COMPONENT_DEPENDENCY",
+                    "请先将转写切回 ONNX CPU，再移除 Apple 芯片加速模型。",
+                ));
+            }
             if id == "speech" && current(&dir, "punctuate").is_some() {
                 return Err(Error::new("COMPONENT_DEPENDENCY", "请先移除智能标点。"));
             }

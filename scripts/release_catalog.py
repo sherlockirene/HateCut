@@ -225,6 +225,10 @@ def production_dependencies(arch, repo, key, shared=None):
     from neutral_speech import validate_catalog
 
     validate_catalog(get, asset_head, arch, key, shared)
+    if arch == 'arm64' and os.getenv('HATECUT_ENABLE_COREML_ASR') == '1':
+        from public_coreml_catalog import require_signed_public
+
+        require_signed_public(key)
 
 
 def main(arch, shared=None):

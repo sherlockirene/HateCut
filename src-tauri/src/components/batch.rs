@@ -3,13 +3,19 @@ use super::*;
 use std::sync::{Mutex, mpsc};
 
 const DOWNLOAD_LIMIT: usize = 4;
-const SETUP: [(&str, &str); 5] = [
-    ("runtime", "推理运行库"),
-    ("sensevoice", "语音识别"),
-    ("align", "逐字对齐"),
-    ("vad", "语音检测"),
-    ("punctuate", "智能标点"),
-];
+pub(super) fn selection(
+    asr: Option<&'static str>,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    [
+        Some(("runtime", "推理运行库")),
+        asr.map(|part| (part, "语音识别")),
+        Some(("align", "逐字对齐")),
+        Some(("vad", "语音检测")),
+        Some(("punctuate", "智能标点")),
+    ]
+    .into_iter()
+    .flatten()
+}
 
 pub(super) fn ordered_downloads<T: Send, U: Send>(
     jobs: Vec<T>,
@@ -130,11 +136,12 @@ pub(super) fn setup(dir: &Path, id: &str, source: &str) -> Result<Value> {
     let mut first = None;
     let mut jobs = Vec::new();
     let mut speech_manifest = None;
-    for (part, label) in SETUP {
+    for (part, label) in selection(profiles::asr_package(dir)) {
         if (id == "speech" && part == "punctuate") || active(part).is_some() {
             continue;
         }
         let _ = fs::remove_file(dir.join(format!("{part}.pause")));
+        coreml::check_source(part, Some(source))?;
         let transfer = Transfer {
             dir,
             id: part,

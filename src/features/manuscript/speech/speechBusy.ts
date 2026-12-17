@@ -26,5 +26,10 @@ export function speechFailure(error: unknown, fallback: string) {
   if ("code" in error && (error.code === "SPEECH_CONFIG" || error.code === "SPEECH_WORKER")) {
     return "本地语音组件暂不可用。你可以继续剪辑波形或导入已有字幕，检查语音配置后再试。";
   }
-  return "message" in error && typeof error.message === "string" ? error.message : fallback;
+  const message = "message" in error && typeof error.message === "string" ? error.message : fallback;
+  if ("code" in error && (error.code === "COREML_COMPONENT" || error.code === "COMPONENT_ASR" ||
+    error.code === "COMPONENT_INVALID") && !message.includes("语音组件")) {
+    return "本地语音组件未就绪。" + message;
+  }
+  return message;
 }

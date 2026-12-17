@@ -10,6 +10,7 @@
 | 前端和 Rust 依赖 | 部分代码会打进应用，例如 React 和内嵌的 SQLite。锁文件还包括开发工具及其他平台依赖，不能直接当作随包清单。 |
 | 原生语音运行库 | 在「模型与组件」中另装 ONNX Runtime 和 sherpa-onnx。启用性能测试的 Apple 芯片版会附带测试用的语音程序，但不附带这两份动态库或模型权重。 |
 | 语音模型 | 另行安装。配置了[独立组件仓](release-channels.md)时，先从该仓取得签名清单，再按清单下载。该仓还需提供运行库和导出的字级对齐模型。普通构建不预设下载仓。 |
+| SenseVoiceSmall · Core ML | 适用的 Apple 芯片正式包内置独立的 `podcast-coreml-asr` 程序；Core ML 由 macOS 提供，权重从 [统一依赖页](https://github.com/sherlockirene/HateCut/releases/tag/dependencies) 单独下载并验签。源权重为 [Alibaba Group 的 ModelScope 固定版本](https://modelscope.cn/models/iic/SenseVoiceSmall)，转换参照 [madeye 的 Apache-2.0 实现](https://github.com/madeye/sensevoice-mlx/tree/2f5f05bc3815a2228a8e6903672ba2be3588574e)。发行附件保留各自来源、修订和 Apache-2.0 声明，见[规格和验收](spec/2026-12-17-coreml-speech-provider-spec.md#来源和发布条件)。 |
 
 ## 安装所需文件
 

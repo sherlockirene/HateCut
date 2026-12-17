@@ -10,10 +10,11 @@ import "./ComponentManager.css";
 
 const options = {
   sensevoice: { name: "语音识别", icon: AudioLines, description: "转写与情绪 · INT8", original: "SenseVoiceSmall · FunAudioLLM / Alibaba Group" },
+  "sensevoice-coreml": { name: "Apple 芯片加速转写", icon: Cpu, description: "SenseVoiceSmall · Core ML", original: "SenseVoiceSmall · ModelScope / Alibaba Group" },
   align: { name: "字级对齐", icon: ScanText, description: "逐字时间戳", original: "FunASR fa-zh · Alibaba Group" },
   vad: { name: "语音检测", icon: Activity, description: "识别音频中的说话区间", original: "Silero VAD v6 · Silero Team" },
   punctuate: { name: "智能标点", icon: Text, description: "转写补标点 · INT8", original: "CT-Transformer · FunASR / Alibaba Group" },
-  runtime: { name: "推理运行库", icon: Cpu, description: "所有模型共用" },
+  runtime: { name: "推理运行库", icon: Cpu, description: "ONNX 模型共用" },
   media: { name: "完整 FFmpeg", icon: Captions, description: "扩展解码与 ffprobe" },
 };
 function modelOriginal(id: Id) {
@@ -21,20 +22,25 @@ function modelOriginal(id: Id) {
   return "original" in option ? option.original : undefined;
 }
 type Target = Id | "all";
-const models: Id[] = ["runtime", "sensevoice", "align", "vad", "punctuate"];
+type AsrModel = State["asrModel"];
+const setupModels = (asr: AsrModel = "sensevoice"): Id[] =>
+  ["runtime", ...(asr ? [asr] : []), "align", "vad", "punctuate"];
 const order = Object.keys(options) as Id[];
-const rows = (state?: State): Item[] => order.map(id =>
-  state?.models.find(item => item.id === id) ?? { id, installed: false, bytes: 0 });
+const rows = (state?: State): Item[] => order
+  .filter(id => id !== "sensevoice-coreml" || state?.models.some(item => item.id === id))
+  .map(id => state?.models.find(item => item.id === id) ?? { id, installed: false, bytes: 0 });
 const installedIds = (items: Item[]): Id[] => items.filter(item => item.installed).map(item => item.id);
 const hasPlans = (items: Item[], ids: Id[]) => ids.every(id => items.find(item => item.id === id)?.available);
-export const speechReady = (installed: Id[]) => models.slice(0, 4).every(id => installed.includes(id));
+export const speechReady = (installed: Id[], asr?: AsrModel) =>
+  setupModels(asr).filter(id => id !== "punctuate").every(id => installed.includes(id));
 
-export function modelQueue(target: Target, installed: Id[]): Id[] {
+export function modelQueue(target: Target, installed: Id[], asr?: AsrModel): Id[] {
   if (target === "all") {
-    const missing = models.filter(id => !installed.includes(id));
-    return missing.length ? missing : models;
+    const setup = setupModels(asr);
+    const missing = setup.filter(id => !installed.includes(id));
+    return missing.length ? missing : setup;
   }
-  if (target === "runtime" || target === "media" || installed.includes("runtime")) return [target];
+  if (target === "runtime" || target === "media" || target === "sensevoice-coreml" || installed.includes("runtime")) return [target];
   return ["runtime", target];
 }
 
@@ -122,7 +128,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       if (ticket !== profileSequence.current || !mounted.current) return;
       setProfiles(next);
       if (id) {
-        setNotice("已切换，后续任务使用新后端");
+        setState(old => old && ({ ...old, asrModel: next.current === "python" ? null :
+          next.asrSelection === "apple-coreml" ? "sensevoice-coreml" : "sensevoice" }));
+        setNotice(next.asrReady === false ? "请安装所选转写模型后再开始任务。" : "已切换，后续任务使用新后端");
         window.dispatchEvent(new Event("podcast-components-changed"));
       }
     } catch (failure) {
@@ -142,7 +150,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     try {
       const local = await request("list");
       if (!mounted.current || ref.current?.open) return;
-      if (automatic && (prompted || local.override || (local.source === "" && !selectedDirectory) || speechReady(local.models.filter(i => i.installed).map(i => i.id)) ||
+      if (automatic && (prompted || local.override || (local.source === "" && !selectedDirectory) || speechReady(local.models.filter(i => i.installed).map(i => i.id), local.asrModel) ||
         document.querySelector('dialog[open], [role="alertdialog"]'))) return;
       if (automatic && local.hasSpeechPreference) {
         const available = await readOrSelectNativeProfiles();
@@ -152,7 +160,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       if (suggest) prompted = true;
       setState(local);
       setProfiles(undefined);
-      if (!onReady && !automatic) void loadProfiles();
+      if ((!onReady && !automatic) || local.models.some(item => item.id === "sensevoice-coreml")) void loadProfiles();
       ref.current?.showModal();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
@@ -189,8 +197,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
   const items = rows(state);
   const installed = installedIds(items);
-  const complete = models.every(id => installed.includes(id));
-  const missing = modelQueue("all", installed);
+  const complete = setupModels(state?.asrModel).every(id => installed.includes(id));
+  const missing = modelQueue("all", installed, state?.asrModel);
   const canInstall = (ids: Id[]) => hasPlans(items, ids);
   const amount = items.reduce((sum, item) => sum + (missing.includes(item.id) ? item.available?.download ?? 0 : 0), 0);
   const disabled = running || choosing || checking || enablingReference;
@@ -239,7 +247,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     }
     const available = rows(checked);
     const present = installedIds(available);
-    if (!checked.source || !hasPlans(available, modelQueue(target, present))) return;
+    if (!checked.source || !hasPlans(available, modelQueue(target, present, checked.asrModel))) return;
     setReferenceRetryTarget(undefined);
     await apply(target, false, checked);
   }
@@ -284,10 +292,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     const initial = checked ?? state;
     const initialItems = checked ? rows(checked) : items;
     const initialInstalled = checked ? installedIds(initialItems) : installed;
-    const allInstalled = models.every(id => initialInstalled.includes(id));
-    const queue: Id[] = remove && target !== "all" ? [target] : modelQueue(target, initialInstalled);
+    const allInstalled = setupModels(initial?.asrModel).every(id => initialInstalled.includes(id));
+    const queue: Id[] = remove && target !== "all" ? [target] : modelQueue(target, initialInstalled, initial?.asrModel);
     const input = initial?.source;
-    if (!remove && !speechReady(initialInstalled)) pendingResume.current = true;
+    if (!remove && !speechReady(initialInstalled, initial?.asrModel)) pendingResume.current = true;
     let latest = initial;
     let changed = false;
     setError("");
@@ -297,7 +305,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     setPaused(undefined);
     setRetryReferenceInstall(false);
     function merge(snapshot: State) {
-      setState(old => old && ({ ...old, models: old.models.map(item => {
+      setState(old => old && ({ ...old, asrModel: snapshot.asrModel, models: old.models.map(item => {
         const local = snapshot.models.find(row => row.id === item.id);
         // Local status has no download plan; a partial install must not discard the signed catalog.
         return { ...item, ...local, available: local?.available ?? item.available };
@@ -305,7 +313,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     }
     function resume(snapshot: State) {
       if (!remove && !snapshot.override && mounted.current && pendingResume.current &&
-        speechReady(snapshot.models.filter(item => item.installed).map(item => item.id))) {
+        speechReady(snapshot.models.filter(item => item.installed).map(item => item.id), snapshot.asrModel)) {
         pendingResume.current = false;
         ready.current?.();
       }
@@ -384,7 +392,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     } finally {
       if (changed) {
         window.dispatchEvent(new Event("podcast-components-changed"));
-        if (!onReady && ref.current?.open) void loadProfiles();
+        if ((!onReady || items.some(item => item.id === "sensevoice-coreml")) && ref.current?.open) void loadProfiles();
       }
       setQueued([]);
       setBusy(undefined);
@@ -427,7 +435,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
       {error && !referenceAgreement && <p role="alert">{error}</p>}
       <div className="component-list">
-        {profiles && !onReady ? <NativeProfileControl data={profiles}
+        {profiles && (!onReady || profiles.coremlSupported) ? <NativeProfileControl data={profiles}
           busy={running || choosing || !!plan || !!confirm} onChange={id => void loadProfiles(id)} /> :
           state?.override && <p>当前优先使用指定的语音配置。</p>}
         <div className="component-columns" aria-hidden><span>模型与工具</span><span>来源</span><span>大小</span><span>操作</span></div>
@@ -439,7 +447,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
           const batching = batch.includes(id);
           const working = busy === id || (batching && !!progress);
           const mayRequest = (referenceLocked || referenceLocalOnly) && id !== "media" && !present;
-          const blocked = !mayRequest && !canInstall(modelQueue(id, installed));
+          const needsOnnxSelection = id === "sensevoice" && state?.asrModel === "sensevoice-coreml" && !present;
+          const blocked = needsOnnxSelection || (!mayRequest && !canInstall(modelQueue(id, installed)));
           const percent = progress?.total ? Math.min(100, Math.floor(100 * progress.received / progress.total)) : undefined;
           const phase = progress?.phase === "load" ? "加载自检" : progress?.phase === "verify" ? "校验中" :
             progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
@@ -462,10 +471,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
                 </> : <>
                   {present && <button type="button" aria-label={"移除" + name} disabled={disabled} onClick={() => { setPlan(undefined); setConfirm(id); }}><Trash2 size={14} /></button>}
                   {!available && !checking && !mayRequest ? <small>{present ? "已安装" : id === "media" ? "暂未提供" : "暂不可用"}</small> :
-                    <button type="button" title={blocked && available ? "运行库来源不可用" : undefined} disabled={disabled || blocked} className={present ? "" : "component-install"}
+                    <button type="button" title={needsOnnxSelection ? "请先切换推理后端为 ONNX CPU" : blocked && available ? "运行库来源不可用" : undefined} disabled={disabled || blocked} className={present ? "" : "component-install"}
                       aria-label={present ? undefined : "安装" + name}
                       onClick={() => { setConfirm(undefined); if (present && paused !== id) setPlan(id); else requestInstall(id); }}>
-                      {paused === id ? "继续" : present ? same ? "修复" : "更新" : "推荐安装"}
+                      {paused === id ? "继续" : present ? same ? "修复" : "更新" : needsOnnxSelection ? "未选用" : id === "sensevoice-coreml" && state?.asrModel !== id ? "安装（可选）" : "推荐安装"}
                     </button>}
                 </>}
             </div>

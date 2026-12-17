@@ -1,4 +1,4 @@
-"""Gate a Core ML candidate on the real JSONL adapter with the public demo only."""
+"""Run the original strict A/B diagnostic on the public demo, not the signing gate."""
 
 import argparse
 from contextlib import contextmanager
@@ -13,9 +13,9 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 import wave
 
-from catalog import DEMO_SHA, identities
+from coreml_catalog import DEMO_SHA, identities
 
-DEMO = Path(__file__).resolve().parents[3] / "src-tauri/resources/intro-demo/recording.flac"
+DEMO = Path(__file__).resolve().parents[2] / "src-tauri/resources/intro-demo/recording.flac"
 
 
 @contextmanager

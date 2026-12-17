@@ -16,6 +16,7 @@ fn hex(bytes: impl AsRef<[u8]>) -> String {
         .collect()
 }
 pub(super) const CHOICE: &str = "native-profile";
+const ONNX_CHOICE: &str = "onnx-cpu";
 const SLOTS: [&str; 5] = ["runtime", "sensevoice", "align", "vad", "punctuate"];
 const META: [&str; 3] = ["manifest.json", "signature", "public.pem"];
 
@@ -413,6 +414,46 @@ fn preference(dir: &Path) -> Option<String> {
     }
 }
 
+fn asr_policy(
+    supports_coreml: bool,
+    saved: Option<&str>,
+    onnx_established: bool,
+) -> Option<&'static str> {
+    match saved {
+        Some("python") => None,
+        Some(coreml::CHOICE) => Some(coreml::SLOT),
+        Some(_) => Some("sensevoice"),
+        None if supports_coreml && !onnx_established => Some(coreml::SLOT),
+        None => Some("sensevoice"),
+    }
+}
+
+pub(super) fn asr_package(dir: &Path) -> Option<&'static str> {
+    asr_policy(
+        coreml::available(),
+        preference(dir).as_deref(),
+        Layout::managed(dir).0[1].is_some(),
+    )
+}
+
+pub(super) fn coreml_selected(dir: &Path) -> bool {
+    asr_package(dir) == Some(coreml::SLOT)
+}
+
+pub(super) fn check_asr_install(dir: &Path, op: &str, id: &str) -> Result<()> {
+    if id == "sensevoice"
+        && matches!(op, "install" | "update" | "repair")
+        && coreml_selected(dir)
+        && active(id).is_none()
+    {
+        return Err(Error::new(
+            "COMPONENT_ASR",
+            "请先明确切换到 ONNX CPU，再安装该转写模型。",
+        ));
+    }
+    Ok(())
+}
+
 fn resolve(dir: &Path, trusted: &[u8]) -> Option<Route> {
     let default = Layout::managed(dir);
     if let Some(id) = preference(dir) {
@@ -435,6 +476,19 @@ fn resolve(dir: &Path, trusted: &[u8]) -> Option<Route> {
 }
 
 fn engine(dir: &Path, trusted: &[u8], config: Option<&Path>) -> Result<Option<Profiles>> {
+    if coreml_selected(dir) {
+        let ready = coreml::verified(dir, trusted)?;
+        let layout = Layout::managed(dir);
+        if [0, 2, 3].into_iter().any(|i| layout.0[i].is_none()) {
+            return Err(Error::new(
+                "COREML_COMPONENT",
+                "请安装推理运行库、逐字对齐和语音检测，再使用 Apple 芯片转写。",
+            ));
+        }
+        let mut profiles = Profiles::from_native(layout.route().ok_or_else(coreml::unavailable)?);
+        profiles.use_coreml(ready.program, ready.model, &ready.version, &ready.identity);
+        return Ok(Some(profiles));
+    }
     if preference(dir).as_deref() == Some("python") {
         match Profiles::checked_python(config) {
             Ok(profiles) => return Ok(Some(profiles)),
@@ -449,7 +503,16 @@ fn engine(dir: &Path, trusted: &[u8], config: Option<&Path>) -> Result<Option<Pr
             }
         }
     }
-    Ok(resolve(dir, trusted).map(Profiles::from_native))
+    let route = resolve(dir, trusted);
+    if preference(dir).as_deref() == Some(ONNX_CHOICE)
+        && route.as_ref().is_none_or(|r| r.sensevoice.is_none())
+    {
+        return Err(Error::new(
+            "COMPONENT_ASR",
+            "已选择 ONNX CPU，请在「模型与组件」安装 ONNX CPU 转写模型。",
+        ));
+    }
+    Ok(route.map(Profiles::from_native))
 }
 
 // Explicit CLI benchmark: use the selected signed native set, independently
@@ -503,11 +566,13 @@ pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Res
         || (op == "select"
             && id != "auto"
             && id != "python"
+            && id != coreml::CHOICE
+            && id != ONNX_CHOICE
             && (id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit())))
     {
         return Err(Error::new(
             "PROFILE_ARGUMENT",
-            "只接受本机原生标识、python 或 auto。",
+            "只接受本机已安装的方案、python 或 auto。",
         ));
     }
     if std::env::var_os("PODCAST_SPEECH_CONFIG").is_some() {
@@ -583,11 +648,35 @@ fn registry_at(
             }
         }
     }
+    let supports_coreml = coreml::available();
+    if supports_coreml
+        && [0, 2, 3].into_iter().all(|i| default.0[i].is_some())
+        && let Ok(ready) = coreml::verified(dir, trusted)
+    {
+        if !profiles.iter().any(|p| p.managed)
+            && let Some(d) = default.descriptor(true)
+        {
+            profiles.push(d);
+        }
+        profiles.push(Descriptor {
+            id: coreml::CHOICE.into(),
+            name: "Apple 芯片加速转写 · Core ML",
+            worker: "Core ML".into(),
+            version: ready.version,
+            managed: false,
+            punctuation: default.0[4].is_some(),
+        });
+    }
     if let Some(id) = change {
         let path = dir.join(CHOICE);
         let managed = if id == "auto" {
             true
-        } else if id == "python" {
+        } else if id == "python" || id == ONNX_CHOICE {
+            false
+        } else if id == coreml::CHOICE {
+            if !profiles.iter().any(|p| p.id == id) {
+                return Err(coreml::unavailable());
+            }
             false
         } else {
             if profiles.len() < 2 && !available {
@@ -609,10 +698,15 @@ fn registry_at(
             saved = Some(id.into());
         }
     }
+    let asr = asr_policy(supports_coreml, saved.as_deref(), default.0[1].is_some());
     let selected = saved
         .as_ref()
         .and_then(|id| profiles.iter().find(|p| !p.managed && &p.id == id));
-    let current = selected.or_else(|| profiles.iter().find(|p| p.managed));
+    let current = if asr == Some(coreml::SLOT) {
+        profiles.iter().find(|p| p.id == coreml::CHOICE)
+    } else {
+        selected.or_else(|| profiles.iter().find(|p| p.managed))
+    };
     let automatic = default.0[0].is_some().then(|| {
         if default.0[..4].contains(&None) {
             "自动 · 当前原生配置".into()
@@ -625,7 +719,15 @@ fn registry_at(
     });
     let pinned = saved.as_deref() == Some("python");
     let python_active = available && (pinned || (selected.is_none() && automatic.is_none()));
-    let active_id = if python_active {
+    let coreml_missing = asr == Some(coreml::SLOT) && current.is_none();
+    let asr_ready = match asr {
+        Some(coreml::SLOT) => !coreml_missing,
+        Some(_) => default.0[1].is_some() || selected.is_some(),
+        None => available,
+    };
+    let active_id = if coreml_missing {
+        None
+    } else if python_active {
         Some("python")
     } else {
         current.map(|p| p.id.as_str())
@@ -634,7 +736,11 @@ fn registry_at(
         "profiles":profiles,"current":active_id,"automatic":automatic,
         "nativeReady":!default.0[..3].contains(&None),
         "python":{"available":available,"reason":reason,"detected":detected,"pinned":pinned},
-        "fallback":saved.is_some()&&selected.is_none()&&!(pinned&&available)
+        "coremlUnavailable": coreml_missing,
+        "asrSelection": asr.map(|id| if id == coreml::SLOT { coreml::CHOICE } else { ONNX_CHOICE }),
+        "asrReady": asr_ready, "coremlSupported": supports_coreml, "onnxInstalled": default.0[1].is_some(),
+        "fallback":!coreml_missing&&saved.is_some()&&saved.as_deref()!=Some(ONNX_CHOICE)
+            &&selected.is_none()&&!(pinned&&available)
     }))
 }
 #[cfg(all(test, unix))]

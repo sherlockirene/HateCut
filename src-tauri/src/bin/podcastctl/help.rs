@@ -16,10 +16,10 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   components catalog [--input DIRECTORY_OR_URL]  检查签名、版本与下载大小
   components repair [--id ID] [--input DIRECTORY_OR_URL]  校验并修复模型
   components list                         查看本机模型与组件和逐项进度
-  components profiles                     查看本机原生方案和 Python 后端
-  components select --id HASH|python|auto 切换推理后端或恢复自动
-  components inspect|install|update --id runtime|sensevoice|align|vad|punctuate|media|speech [--input DIRECTORY_OR_URL]
-  components pause|remove --id runtime|sensevoice|align|vad|punctuate|media|speech
+  components profiles                     查看本机推理后端与转写就绪状态
+  components select --id HASH|apple-coreml|onnx-cpu|python|auto 切换推理后端或恢复自动（Core ML 只由兼容 Apple 芯片正式包提供）
+  components inspect|install|update --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech [--input DIRECTORY_OR_URL]
+  components pause|remove --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech
   components pause --id setup             暂停在线批量安装
   media probe --input MEDIA               list every audio stream and its timing
   project current                        查找桌面已打开的工程，无需路径

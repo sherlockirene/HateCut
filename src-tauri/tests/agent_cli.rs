@@ -30,6 +30,8 @@ fn help_progressively_discloses_agent_commands_without_a_project() {
     assert!(!patch.contains("wave play-series"));
     assert!(text(&["help", "advanced"]).contains("speech"));
     assert!(text(&["wave", "play-series", "--help"]).contains("--follow-latest"));
+    let components = text(&["components", "select", "--help"]);
+    assert!(components.contains("apple-coreml") && components.contains("onnx-cpu"));
 }
 
 fn agent(home: &Path, args: &[&str]) -> Value {

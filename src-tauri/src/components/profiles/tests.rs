@@ -510,3 +510,69 @@ fn stale_python_is_explained_and_falls_back_without_launching_invalid_configurat
     );
     assert_eq!(select(Some("auto")).unwrap()["fallback"], false);
 }
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn coreml_choice_is_intel_unavailable_without_silent_onnx_reuse() {
+    let f = Fixture::new();
+    f.split();
+    assert_eq!(
+        transcribe(&engine(&f.dir, &f.public, None).unwrap().unwrap()),
+        "A-A"
+    );
+    assert!(f.select(coreml::CHOICE).is_err());
+    assert!(!f.dir.join(CHOICE).exists());
+    fs::write(f.dir.join(CHOICE), coreml::CHOICE).unwrap();
+    assert_eq!(
+        engine(&f.dir, &f.public, None).err().unwrap().code,
+        "COREML_COMPONENT"
+    );
+    assert_eq!(f.list()["coremlUnavailable"], true);
+    assert_eq!(f.list()["fallback"], false);
+    f.select("auto").unwrap();
+    assert_eq!(
+        transcribe(&engine(&f.dir, &f.public, None).unwrap().unwrap()),
+        "A-A"
+    );
+}
+
+#[test]
+fn fresh_apple_defaults_to_exactly_one_asr_without_migrating_established_onnx() {
+    assert_eq!(asr_policy(true, None, false), Some(coreml::SLOT));
+    assert_eq!(asr_policy(true, None, true), Some("sensevoice"));
+    assert_eq!(asr_policy(false, None, false), Some("sensevoice"));
+    assert_eq!(
+        asr_policy(true, Some(coreml::CHOICE), true),
+        Some(coreml::SLOT)
+    );
+    assert_eq!(
+        asr_policy(true, Some(ONNX_CHOICE), false),
+        Some("sensevoice")
+    );
+    assert_eq!(
+        asr_policy(true, Some("previous-profile"), false),
+        Some("sensevoice")
+    );
+    let setup: Vec<_> = crate::components::batch::selection(asr_policy(true, None, false))
+        .map(|(part, _)| part)
+        .collect();
+    assert_eq!(
+        setup,
+        ["runtime", coreml::SLOT, "align", "vad", "punctuate"]
+    );
+}
+
+#[test]
+fn explicit_onnx_persists_but_is_not_ready_without_the_onnx_model() {
+    let f = Fixture::new();
+    f.split();
+    let onnx = current(&f.dir, "sensevoice").unwrap();
+    fs::remove_file(pointer(&f.dir, "sensevoice")).unwrap();
+    f.select(ONNX_CHOICE).unwrap();
+    assert_eq!(f.list()["asrReady"], false);
+    assert_eq!(
+        engine(&f.dir, &f.public, None).err().unwrap().code,
+        "COMPONENT_ASR"
+    );
+    assert!(onnx.exists(), "selection never deletes the old model files");
+}

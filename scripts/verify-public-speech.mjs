@@ -19,8 +19,11 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
       return reply.result;
     };
     const cliCall = (...args) => invoke(sandbox, ...args);
-    const wanted = ["runtime", "sensevoice", "align", "vad", "punctuate"];
     const before = cliCall("components", "list");
+    const coreml = "sensevoice-coreml";
+    const hasCoreML = before.models.some(x => x.id === coreml);
+    const asr = before.asrModel ?? "sensevoice";
+    const wanted = ["runtime", asr, "align", "vad", "punctuate"];
     if (reference && !installedHome) {
       assert.equal(before.source, "");
       assert.equal(before.referenceConsent?.accepted, false);
@@ -97,6 +100,27 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
       const program = join(store, "speech-programs-v1", active, bundled.worker.sha256, "podcast-speech");
       assert.equal(createHash("sha256").update(readFileSync(program)).digest("hex"), bundled.worker.sha256);
       console.log("Cold library-only runtime and this exact bundled worker served all local speech tasks.");
+    }
+    if (bundled?.coreML) {
+      assert.equal(process.arch, "arm64");
+      assert.equal(hasCoreML, true);
+      if (!installedHome) {
+        assert.equal(asr, coreml, "fresh Apple Silicon installs recommend only Core ML ASR");
+        assert.equal(after.models.find(x => x.id === "sensevoice")?.installed, false,
+          "recommended setup must not download ONNX ASR");
+        assert.ok(!readdirSync(store).some(name => /^sensevoice-(?!coreml)/.test(name)));
+        const offline = (...args) => invoke(sandbox + "(deny network*)", "components", ...args);
+        const profiles = offline("profiles");
+        assert.equal(profiles.current, "apple-coreml", "Core ML is the verified effective new default");
+        const fallback = offline("select", "--id", "onnx-cpu");
+        assert.equal(fallback.asrSelection, "onnx-cpu");
+        assert.equal(fallback.asrReady, false, "selecting fallback does not download ONNX implicitly");
+        assert.equal(offline("select", "--id", "auto").current, "apple-coreml");
+        console.log("Fresh Apple Silicon confirmed Core ML only, with explicit ONNX fallback and no duplicate download.");
+      }
+    } else if (bundled) {
+      assert.equal(hasCoreML, false, "no Core ML option on unsupplied builds");
+      assert.equal(asr, "sensevoice", "Intel/non-enabled builds retain ONNX");
     }
     console.log(installedHome ? "GUI-installed models served real fictional-Mandarin transcription, alignment and punctuation." :
       "Anonymous first-run setup and real fictional-Mandarin transcription, alignment and punctuation verified.");
