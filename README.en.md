@@ -9,15 +9,18 @@ Edit Mandarin podcasts and long interviews by editing the transcript. Delete a s
 <!-- screenshots -->
 
 <p align="center">
-  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="32%" alt="01 Home"></a>
-  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="32%" alt="02 Text editor"></a>
-  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="32%" alt="03 Edit traces"></a>
+  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="48%" alt="Models and Components on the home screen"></a>
+  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="48%" alt="02 Text editor"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="32%" alt="04 Version comparison"></a>
-  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="32%" alt="05 Highlight marks"></a>
-  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="32%" alt="06 WAV export"></a>
+  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="48%" alt="03 Edit traces"></a>
+  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="48%" alt="04 Version comparison"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="48%" alt="05 Highlight marks"></a>
+  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="48%" alt="06 WAV export"></a>
 </p>
 
 ## Hear the difference
@@ -30,6 +33,13 @@ Under **Assets** on the [latest release](https://github.com/sherlockirene/HateCu
 
 For your own recordings, install a local speech model under **模型与组件** on the home screen, then import and transcribe your audio.
 
+Select an edit trace to see the deleted wording and the surrounding cut. To hear the uncut audio, switch to the original interview under **版本**.
+
+<p align="center">
+  <a href="docs/screenshots/08-trace-detail.png"><img src="docs/screenshots/08-trace-detail.png" width="100%" alt="Edit trace details with the deleted wording expanded"></a>
+</p>
+<p align="center"><sub>Built-in demo: the details for a deletion.</sub></p>
+
 ## Edit with Codex
 
 Choose **连接 Codex** to install the editing skill. Open a project with a transcript, type `@` in Codex, select **podcast-edit**, and describe the cut you want.
@@ -38,11 +48,21 @@ Choose **连接 Codex** to install the editing skill. Open a project with a tran
 
 Listen back in HateCut and adjust the cuts. Transcription runs locally on your Mac. The [editing skill](skills/podcast-edit/SKILL.md) sends transcript text and editing results from the [CLI](docs/cli.md) to your Codex conversation. It does not require uploading the original audio.
 
+<p align="center">
+  <a href="docs/screenshots/07-cli-activity.png"><img src="docs/screenshots/07-cli-activity.png" width="100%" alt="Editor edge glow and completion notification from a CLI operation"></a>
+</p>
+<p align="center"><sub>The edge glow and bottom notification show operation status. This screenshot uses a real CLI command to organize the demo; Codex uses the same indicator.</sub></p>
+
 ## Local speech processing
 
 On an M4 Mac mini, the same **4 h 58 min 54 s** recording took **9:13.2 with ONNX CPU** and **4:53.9 with Core ML** from import through local speech processing. That saved **4 min 19 s**. Transcription alone fell from **4:52.4** to **1:05.7**, about **4.45×** as fast. These were two runs on the same Mac without controlling warm-up or run order. Editing and export were not timed.
 
 Earlier ONNX results with 0.1.24: **9:58.0** on the M4 Mac mini and **17:28.6** on a 2019 Intel Core i9 MacBook Pro. [Benchmark details in Chinese](docs/speech-benchmark.md)
+
+<p align="center">
+  <a href="docs/screenshots/09-task-timings.png"><img src="docs/screenshots/09-task-timings.png" width="100%" alt="Speech task timings in the status bar"></a>
+</p>
+<p align="center"><sub>Open the task overview from the status bar. This screenshot measures a 45-second demo excerpt, not the long-recording benchmark above.</sub></p>
 
 ## Development and licensing
 

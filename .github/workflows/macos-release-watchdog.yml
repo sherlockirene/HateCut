@@ -1,0 +1,39 @@
+name: Recover transient public macOS release jobs
+
+on:
+  workflow_run:
+    workflows: [Verified public macOS release (Intel + Apple Silicon)]
+    types: [completed]
+  schedule:
+    # GITHUB_TOKEN side effects need not deliver another workflow_run event.
+    - cron: "7,22,37,52 * * * *"
+
+permissions: {}
+concurrency:
+  group: public-macos-release-watchdog
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.repository == 'sherlockirene/HateCut' && github.repository_id == '1498136827' && github.ref == 'refs/heads/main' && vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci_release_watchdog.py
+            scripts/test_ci_release_watchdog.py
+          sparse-checkout-cone-mode: false
+      - name: Test recovery policy without GitHub writes
+        run: python3 -B -m unittest discover -s scripts -p test_ci_release_watchdog.py
+      - name: Requeue one proven transient job, or give the reason for stopping
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/ci_release_watchdog.py

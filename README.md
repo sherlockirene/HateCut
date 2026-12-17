@@ -9,15 +9,18 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 <!-- screenshots -->
 
 <p align="center">
-  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="32%" alt="01 软件首页"></a>
-  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="32%" alt="02 文字剪辑主界面"></a>
-  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="32%" alt="03 剪辑痕迹"></a>
+  <a href="docs/screenshots/01-home.png"><img src="docs/screenshots/01-home.png" width="48%" alt="首页的模型与组件"></a>
+  <a href="docs/screenshots/02-text-editor.png"><img src="docs/screenshots/02-text-editor.png" width="48%" alt="02 文字剪辑主界面"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="32%" alt="04 版本对比"></a>
-  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="32%" alt="05 金句标记"></a>
-  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="32%" alt="06 导出 WAV"></a>
+  <a href="docs/screenshots/03-edit-traces.png"><img src="docs/screenshots/03-edit-traces.png" width="48%" alt="03 剪辑痕迹"></a>
+  <a href="docs/screenshots/04-version-comparison.png"><img src="docs/screenshots/04-version-comparison.png" width="48%" alt="04 版本对比"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/05-highlight-marks.png"><img src="docs/screenshots/05-highlight-marks.png" width="48%" alt="05 金句标记"></a>
+  <a href="docs/screenshots/06-export-wav.png"><img src="docs/screenshots/06-export-wav.png" width="48%" alt="06 导出 WAV"></a>
 </p>
 
 ## 第一次用，先听听剪辑前后的区别
@@ -30,6 +33,13 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 
 要剪自己的录音，在首页的 **模型与组件** 安装本地语音模型，再导入录音并转写。已有转写稿的项目可以直接开始剪辑。
 
+点一下文稿里的剪辑痕迹，可以展开被删的原句和剪口上下文；要听未剪的原音，在「版本」切回原始访谈。
+
+<p align="center">
+  <a href="docs/screenshots/08-trace-detail.png"><img src="docs/screenshots/08-trace-detail.png" width="100%" alt="剪辑痕迹详情，展开了被删的原句"></a>
+</p>
+<p align="center"><sub>《街角的声音》示例 · 删除痕迹详情</sub></p>
+
 ## 用 Codex 剪辑
 
 可以自己按文字剪，也可以让 Codex 先剪一版。比如，给它这样的要求：
@@ -40,11 +50,21 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 
 本地转写在 Mac 上完成。使用 Codex 剪辑时，相关文稿和剪辑结果会进入 Codex 对话，无需上传原始录音。[了解剪辑技能](skills/podcast-edit/SKILL.md) · [命令行参考](docs/cli.md)
 
+<p align="center">
+  <a href="docs/screenshots/07-cli-activity.png"><img src="docs/screenshots/07-cli-activity.png" width="100%" alt="CLI 操作触发的边缘呼吸光和完成通知"></a>
+</p>
+<p align="center"><sub>处理状态会显示为窗口边缘的呼吸光和底部通知。图中用真实 CLI 命令整理示例章节，与 Codex 调用共享同一提示。</sub></p>
+
 ## 长录音转写要多久？
 
 用同一段 **4 小时 58 分 54 秒**的无字幕录音实测，Mac mini M4 上全程本地语音处理由 **9:13.2（ONNX CPU）**缩短至 **4:53.9（Core ML）**，少用 **4 分 19 秒**；其中转写由 **4:52.4** 缩短至 **1:05.7**，速度约为原来的 **4.45 倍**。这些是同机两轮实际用时，未控制预热与运行顺序，不含剪辑和导出。
 
 此前 0.1.24 的 ONNX 实测：Mac mini M4 **9:58.0**，2019 款 MacBook Pro Intel i9 **17:28.6**。[查看各阶段耗时和待核对片段](docs/speech-benchmark.md)
+
+<p align="center">
+  <a href="docs/screenshots/09-task-timings.png"><img src="docs/screenshots/09-task-timings.png" width="100%" alt="底部状态栏打开的语音任务耗时"></a>
+</p>
+<p align="center"><sub>从底部状态栏打开任务概览。图中用内置示例的 45 秒片段实拍，不是上面的长录音实测。</sub></p>
 
 ## 开发与反馈
 
