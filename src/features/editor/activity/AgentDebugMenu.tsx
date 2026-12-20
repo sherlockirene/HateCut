@@ -55,7 +55,7 @@ export default function AgentDebugMenu({ path }: { path: string }) {
       aria-label="开发" title="查看 Agent 调试文件">
       <CodeXml size={13} aria-hidden="true" /><span>开发</span>
     </button>
-    <section id={id} popover="auto" className="speech-model-panel agent-debug-panel" aria-label="开发"
+    <section id={id} popover="auto" className="speech-model-panel agent-debug-panel content-popover" aria-label="开发"
       onToggle={(event) => {
         const visible = event.currentTarget.matches(":popover-open");
         if (import.meta.env.DEV && visible) {

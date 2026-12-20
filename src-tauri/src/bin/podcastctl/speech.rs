@@ -7,6 +7,22 @@ use std::{io::Write, path::Path};
 pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
     let command = args.subcommand.as_str();
     Ok(match command {
+        "handoff" => {
+            if args
+                .flags
+                .keys()
+                .any(|flag| !matches!(flag.as_str(), "--project" | "--project-id"))
+            {
+                return Err(Error::new(
+                    "INVALID_ARGUMENT",
+                    "转写交接只接受工程路径和身份。",
+                ));
+            }
+            podcast_desktop_lib::agent::request_speech_handoff(
+                Path::new(args.required("--project")?),
+                args.required("--project-id")?,
+            )?
+        }
         "cues" => serde_json::to_value(store.speech_cues()?)?,
         "review-audio" => {
             let audio = store.speech_review_audio(

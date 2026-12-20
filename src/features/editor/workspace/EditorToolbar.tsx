@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from "react";
-import { ArrowLeft, AudioLines, Copy, Download, PanelLeft, PanelRight, Redo2, Undo2 } from "lucide-react";
+import { ArrowLeft, AudioLines, Copy, FileCheck2, FileText, PanelLeft, PanelRight, Redo2, Scissors, SquareArrowOutUpRight, Undo2 } from "lucide-react";
 import { AppearanceControl } from "../../../shared/theme/AppearanceControl";
 import type { SourceTrack, WaveActions } from "../../../shared/multitrack";
 import type { EditorPlayback } from "../../playback/useEditorPlayback";
 import type { useEditorLayout } from "./EditorWorkspace";
+import { CodexGuide } from "../../agent-guide/CodexGuide";
+import type { GuideRecommendation } from "../../agent-guide/guideStages";
 
 export function EditorToolbar({ layout, title, subtitle, onHome, versionControl, onCopyCodex, setCodexFeedback,
-  sourceTrack, waveActions, speechReview, playback, history, view, changeView }: {
+  sourceTrack, waveActions, speechReview, playback, history, view, changeView, guide }: {
   layout: ReturnType<typeof useEditorLayout>;
   title: string;
   subtitle?: string;
@@ -21,6 +23,7 @@ export function EditorToolbar({ layout, title, subtitle, onHome, versionControl,
   history: { busy: boolean; canUndo: boolean; canRedo: boolean; undo(): void; redo(): void };
   view: "edit" | "source";
   changeView(next: "edit" | "source"): void;
+  guide?: GuideRecommendation;
 }) {
   const { sidebarVisible, showMarks, showReview, canReview } = layout;
   const { ready, download } = playback;
@@ -43,7 +46,8 @@ export function EditorToolbar({ layout, title, subtitle, onHome, versionControl,
         <button onClick={() => actions.redo()} disabled={actions.busy || !actions.canRedo} aria-label="重做" title="重做"><Redo2 size={16} /></button>
       </div>}
       <div className="editor-tools">
-        <AppearanceControl />
+        {guide && <CodexGuide recommendation={guide} />}
+        <AppearanceControl compact />
         {versionControl}
         {onCopyCodex && <button type="button" className="editor-icon codex-handoff" disabled={copyingCodex}
           aria-label="复制给 Codex" title="复制给 Codex" onClick={async () => {
@@ -59,14 +63,18 @@ export function EditorToolbar({ layout, title, subtitle, onHome, versionControl,
               setCopyingCodex(false);
             }
           }}>
-          <Copy size={15} aria-hidden="true" /><span>复制给 Codex</span>
+          <Copy size={16} aria-hidden />
         </button>}
         {!sourceTrack && <div className="editor-switch" role="group" aria-label="稿件视图">
-          <button aria-pressed={view === "source"} onClick={() => changeView("source")}>源稿</button>
-          <button aria-pressed={view === "edit"} onClick={() => changeView("edit")}>剪后稿</button>
+          <button type="button" aria-pressed={view === "source"} aria-label="源稿" title="源稿" onClick={() => changeView("source")}><FileText size={16} aria-hidden /></button>
+          <button type="button" aria-pressed={view === "edit"} aria-label="剪后稿" title="剪后稿" onClick={() => changeView("edit")}><FileCheck2 size={16} aria-hidden /></button>
         </div>}
-        <button className="editor-icon" aria-pressed={showMarks} onClick={layout.toggleMarks}>剪辑痕迹</button>
-        {(!sourceTrack || waveActions) && <button className="editor-export" onClick={waveActions ? waveActions.export : download} disabled={!ready || (waveActions ? waveActions.busy : !playback.hasEditedAudio)}><Download size={15} /> 导出 WAV</button>}
+        <button type="button" className="editor-icon" aria-pressed={showMarks} aria-label="剪辑痕迹" title="剪辑痕迹"
+          onClick={layout.toggleMarks}><Scissors size={16} aria-hidden /></button>
+        {(!sourceTrack || waveActions) && <button type="button" className="editor-export" aria-label="导出 WAV" title="导出 WAV"
+          onClick={waveActions ? waveActions.export : download} disabled={!ready || (waveActions ? waveActions.busy : !playback.hasEditedAudio)}>
+          <SquareArrowOutUpRight size={16} aria-hidden />
+        </button>}
         {canReview && <button type="button" className="editor-icon" title="核对总览"
           aria-label={speechReview ? "语音核对" : "剪辑痕迹总览"} aria-expanded={showReview} aria-controls="editor-speech-review"
           onClick={layout.toggleReview}>

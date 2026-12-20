@@ -16,7 +16,7 @@ const names = ["libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const run = (tool, ...args) => execFileSync("/usr/bin/" + tool, args, { encoding: "utf8" }).trim();
 
-function get(url, expected, limit) {
+export function getPinned(url, expected, limit) {
   const content = execFileSync("/usr/bin/curl", ["-q", "--proto", "=https", "--proto-redir", "=https", "-fLsS",
     "--max-redirs", "4", "--retry", "2", "--connect-timeout", "8", "--max-time", "100",
     "--max-filesize", String(limit), url], { env: { PATH: "/usr/bin:/bin" }, maxBuffer: limit + 64 * 1024 });
@@ -82,16 +82,16 @@ export function prepareAppWorker(stage, arch, appVersion, stable = false) {
       : `speech-reference-0.1.0-${arch}-speech-${entry.name}.gz`;
     const pinned = stable ? { bytes: entry.packed, sha256: entry.packedSha256 } : legacyAssets[name];
     assert.equal(pinned.bytes, entry.packed);
-    const bytes = unpackLinkInput(get(`${root}/${name}`, pinned.sha256, pinned.bytes), entry);
+    const bytes = unpackLinkInput(getPinned(`${root}/${name}`, pinned.sha256, pinned.bytes), entry);
     const path = join(link, entry.name);
     writeFileSync(path, bytes, { flag: "wx" });
     assert.equal(run("lipo", "-archs", path), sdk.cpu);
     run("codesign", "--verify", "--strict", path);
   }
   const capi = `https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v${sdk.sherpa}/sherpa-onnx/c-api/c-api.h`;
-  writeFileSync(join(headers, "c-api.h"), get(capi, sdk.headerSha256, 1024 * 1024), { flag: "wx" });
+  writeFileSync(join(headers, "c-api.h"), getPinned(capi, sdk.headerSha256, 1024 * 1024), { flag: "wx" });
   writeFileSync(join(headers, "ort.h"),
-    get(inputs.ortHeader.url, inputs.ortHeader.sha256, 1024 * 1024), { flag: "wx" });
+    getPinned(inputs.ortHeader.url, inputs.ortHeader.sha256, 1024 * 1024), { flag: "wx" });
   compileWorker(link, out, { ...process.env, MACOSX_DEPLOYMENT_TARGET: sdk.minTarget });
   const worker = join(out, "podcast-speech");
   run("codesign", "--force", "--sign", "-", worker);

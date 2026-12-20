@@ -58,6 +58,24 @@ export function listenForDesktopProjectOpen(onOpen: () => void) {
   return listen("open-project-file", onOpen);
 }
 
+export type PreparedAgentProject = {
+  ticket?: string;
+  deleted?: boolean;
+  path: string;
+  projectId: string;
+  title: string;
+  codex: boolean;
+  startSpeech: boolean;
+  state: "queued" | "started" | "ready" | "missingModels" | "notRequested" | "paused" | "failed" | "empty" | "pending";
+};
+
+export const reportPreparedProject = (ticket: string, opened: boolean, haloActive: boolean) =>
+  invoke<void>("project_report_prepared", { ticket, opened, haloActive });
+export const takePreparedAgentProjects = () => invoke<PreparedAgentProject[]>("project_take_prepared");
+export const listenForPreparedAgentProjects = (onReady: () => void) => listen("prepared-agent-project", onReady);
+export const startPreparedProjectInBackground = ({ path, projectId }: PreparedAgentProject) =>
+  invoke<void>("project_start_prepared", { path, projectId });
+
 export function chooseDesktopProjectFile(name: string, extensions: string[]) {
   return open({ filters: [{ name, extensions }] });
 }
@@ -93,3 +111,7 @@ export function packageDesktopProject(path: string, output: string) {
 export function saveDesktopProjectCopy(path: string, output: string) {
   return invoke<void>("project_save_as", { path, output });
 }
+
+export type CodexWork = { position?: number; total?: number; live?: boolean; commentary?: string | null; id: string; stage: string; at: number; count?: number | null };
+export const listenForCodexWork = (receive: (work: CodexWork) => void) =>
+  listen<CodexWork>("codex-work", event => receive(event.payload));

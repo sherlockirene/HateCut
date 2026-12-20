@@ -121,6 +121,32 @@ pub(crate) fn open(path: &Path, owner: &str) -> Result<u64> {
     }
 }
 
+// Bind an explicitly handed-off project to the desktop process without
+// opening an editor or disturbing any other attached project.
+pub(crate) fn handoff(path: &Path, owner: &str) -> Result<Option<Arc<Work>>> {
+    let key = agent::identity(path)?;
+    let mut entries = ENTRIES.lock().unwrap();
+    prune(&mut entries);
+    if entries.contains_key(&key) {
+        // The attached renderer or an existing detached worker owns it.
+        return Ok(None);
+    }
+    let work = Arc::new(Work::default());
+    work.background.store(true, Release);
+    entries.insert(
+        key,
+        Entry {
+            owner: owner.to_owned(),
+            serial: 0,
+            attached: false,
+            reserved: false,
+            preview: false,
+            work: work.clone(),
+        },
+    );
+    Ok(Some(work))
+}
+
 pub(crate) fn acquire(path: &Path, owner: &str, serial: u64) -> Result<Arc<Work>> {
     let key = agent::identity(path)?;
     let entries = ENTRIES.lock().unwrap();

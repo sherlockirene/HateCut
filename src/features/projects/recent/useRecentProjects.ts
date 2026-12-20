@@ -3,7 +3,7 @@ import { readRecentProjectInfo } from "../../../platform/nativeProjects";
 import { listProjects, type ProjectEntry } from "../../../platform/projects";
 import { recentLoaded, sizesLoaded } from "../../../platform/startup";
 import { projectError } from "../projectError";
-import { readRecentProjects, sourcePrefix } from "./recentProjects";
+import { readRecentProjects, rememberRecentSource, sourcePrefix } from "./recentProjects";
 
 export function useRecentProjects(desktop: boolean) {
   const [projects, setProjects] = useState<ProjectEntry[]>([]);
@@ -44,5 +44,11 @@ export function useRecentProjects(desktop: boolean) {
     setLoading(false);
   }, [desktop]);
 
-  return { projects, loading, listError, setListError, loadProjects };
+  function addRecent(path: string, title: string) {
+    const entry = rememberRecentSource(path, title);
+    setProjects(previous => [entry, ...previous.filter(item => item.id !== entry.id)]);
+    void loadProjects();
+  }
+
+  return { projects, loading, listError, setListError, loadProjects, addRecent };
 }

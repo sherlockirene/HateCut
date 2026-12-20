@@ -41,7 +41,7 @@ export function AgentActivityPreview({ children }: { children: ReactNode }) {
       const timer = window.setTimeout(() => {
         setPlaying(false);
         setPhase("idle");
-      }, 1100);
+      }, 2000);
       return () => window.clearTimeout(timer);
     }
   }, [active, phase, playing]);
@@ -50,7 +50,13 @@ export function AgentActivityPreview({ children }: { children: ReactNode }) {
     <div className="agent-preview cli-activity-surface">
       <div className="agent-preview-window">
         {children}
-        <CliActivityIndicator view={view} dismiss={() => show("idle")} />
+        <CliActivityIndicator view={view}
+          stage={phase === "read" ? "reading" : phase === "complete" ? "done" : phase}
+          summary={phase === "read" ? "开场从老街的声音说起，接下来是第一次离开家乡的故事。"
+            : phase === "organize" ? "把相隔十年的两次回乡放在一起，故事的转折就清楚了。"
+            : phase === "complete" ? "大纲已整理完成" : undefined}
+          detail={phase === "read" ? "本批已读 6,000 / 9,000 字" : phase === "organize" ? "整理章节和大纲" : undefined}
+          dismiss={() => show("idle")} />
       </div>
       <div className="agent-preview-controls" role="group" aria-label="模拟命令">
         <button type="button" className="agent-preview-play" onClick={() => {

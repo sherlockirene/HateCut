@@ -240,6 +240,7 @@ impl Store {
         let mut connection = self.connect(false)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut state = Self::read(&transaction)?;
+        crate::agent::activity::begin_edit();
         if let Some((id, identity)) = operation
             && manuscript_changes::receipt(&transaction, id, Some(identity))?.is_some()
         {
@@ -249,7 +250,8 @@ impl Store {
         let audio_revision = state.current.audio_revision();
         let asset_count = state.current.assets.len();
         state.current.audio_revision = Some(audio_revision);
-        if change(&mut state, &transaction)? {
+        let changed = change(&mut state, &transaction)?;
+        if changed {
             if state.current.assets.len() != asset_count
                 && state.current.audio_revision() == audio_revision
             {
@@ -276,6 +278,9 @@ impl Store {
             )?;
         }
         transaction.commit()?;
+        if changed {
+            crate::agent::activity::committed_edit();
+        }
         #[cfg(feature = "editor-test-timing")]
         if let Some(start) = started {
             crate::test_timing::record(

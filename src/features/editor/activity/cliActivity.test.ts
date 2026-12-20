@@ -3,53 +3,72 @@ import { activityPollDelay, advanceActivity, initialActivity } from "./cliActivi
 import type { CliActivity } from "../../../platform/cliActivity";
 
 const read = { id: "a", command: "document read", source: "cli", startedAt: 100, status: "running" } satisfies CliActivity;
-const exportWav = { ...read, id: "b", command: "timeline export", source: "codex", startedAt: 220 } satisfies CliActivity;
+const quotes = {
+  id: "q", command: "document organize", source: "codex", startedAt: 180, finishedAt: 181,
+  status: "complete", feedback: { kind: "quotes", count: 3 },
+} satisfies CliActivity;
+const queued = {
+  ...quotes, id: "s", command: "speech handoff", feedback: { kind: "queued" },
+} satisfies CliActivity;
 
 describe("CLI operation feedback", () => {
-  it("backs off only between operations and retains fast calls, grace/receipt and demo cadence", () => {
-    const idle = initialActivity(10);
-    expect(activityPollDelay(idle, false)).toBe(600);
-    expect(activityPollDelay(idle, true)).toBe(150);
-    const complete = { ...read, status: "complete", finishedAt: 110 } as const;
-    const shown = advanceActivity(idle, [complete], 610);
-    expect(shown.view.phase).toBe("complete");
-    expect(activityPollDelay(shown, false)).toBe(150);
-    const receipt = advanceActivity(shown, [complete], 1310);
-    expect(activityPollDelay(receipt, false)).toBe(150);
-    expect(activityPollDelay(advanceActivity(receipt, [complete], 2410), false)).toBe(600);
-    expect(activityPollDelay(advanceActivity(idle, [read], 610), false)).toBe(150);
+  it("keeps reads, previews, errors without a commit and running probes silent; retains diagnostics outside the UI", () => {
+    const idle = initialActivity(90);
+    const calls: CliActivity[] = [read,
+      { ...quotes, id: "preview", command: "document patch", feedback: undefined },
+      { ...quotes, id: "failed", status: "failed", feedback: undefined },
+      { ...quotes, id: "running", status: "running", feedback: undefined },
+    ];
+    const state = advanceActivity(idle, calls, 210);
+    expect(state.view.phase).toBe("idle");
+    expect(activityPollDelay(state, false)).toBe(600);
+    expect(activityPollDelay(state, true)).toBe(150);
   });
-  it("shows fast calls and keeps the halo through the grace period and next command", () => {
-    const complete = { ...read, status: "complete", finishedAt: 110 } as const;
-    const start = advanceActivity(initialActivity(90), [complete], 150);
-    expect(start.view).toMatchObject({ phase: "complete", active: true, call: complete });
-    const next = advanceActivity(start, [complete, exportWav], 240);
-    expect(next.view).toMatchObject({ phase: "working", active: true, call: exportWav });
-    const end = advanceActivity(next, [complete, { ...exportWav, status: "complete", finishedAt: 300 }], 310);
-    expect(advanceActivity(end, [], 1009).view.active).toBe(true);
-    const fading = advanceActivity(end, [], 1010);
+
+  it("lights a fast committed write for at least 1.2 seconds and keeps its receipt for four", () => {
+    const start = advanceActivity(initialActivity(90), [quotes], 600);
+    expect(start.view).toMatchObject({ phase: "complete", active: true, feedback: { kind: "quotes", count: 3 } });
+    expect(advanceActivity(start, [], 1799).view.active).toBe(true);
+    const fading = advanceActivity(start, [], 1800);
     expect(fading.view).toMatchObject({ phase: "complete", active: false });
-    expect(advanceActivity(fading, [], 2110).view.phase).toBe("idle");
+    expect(advanceActivity(fading, [], 4599).view.phase).toBe("complete");
+    expect(advanceActivity(fading, [], 4600).view.phase).toBe("idle");
+    expect(advanceActivity(initialActivity(190), [quotes], 210).view.phase).toBe("idle");
   });
 
-  it("continues while another command is running and keeps a failure for the result", () => {
-    const initial = advanceActivity(initialActivity(90), [read, exportWav], 240);
-    expect(initial.view.call).toBe(exportWav);
-    const failed = { ...exportWav, status: "failed", finishedAt: 250, errorCode: "OUTPUT_EXISTS" } as const;
-    const reading = advanceActivity(initial, [read, failed], 260);
-    expect(reading.view.call).toBe(read);
-    const stopped = advanceActivity(reading, [failed], 270);
-    const result = advanceActivity(stopped, [failed], 970);
-    expect(result.view).toMatchObject({ phase: "failed", active: false, call: failed });
-    expect(advanceActivity(result, [], 10_000).view).toBe(result.view);
+  it("merges bursts and counts only distinct commits even through intermittent polls", () => {
+    const one = advanceActivity(initialActivity(100), [quotes], 700);
+    const missing = advanceActivity(one, [], 840);
+    const twice = advanceActivity(missing, [quotes], 930);
+    expect(twice.view.feedback).toEqual({ kind: "quotes", count: 3 });
+    const second = { ...quotes, id: "q2", startedAt: 935, finishedAt: 940, feedback: { kind: "quotes" as const, count: 5 } };
+    const merged = advanceActivity(twice, [quotes, second], 1000);
+    expect(merged.view.feedback).toEqual({ kind: "quotes", count: 8 });
+    expect(merged.view.active).toBe(true);
+    const queue = advanceActivity(merged, [{ ...queued, finishedAt: 1030 }], 1100);
+    expect(queue.view.feedback).toEqual({ kind: "queued" });
+    expect(advanceActivity(queue, [], 4500).view.active).toBe(false);
   });
 
-  it("resumes live operations when opening the editor and does not replay old results", () => {
-    const old = { ...exportWav, status: "complete", finishedAt: 230 } as const;
-    expect(advanceActivity(initialActivity(300), [old], 320).view.phase).toBe("idle");
-    const started = advanceActivity(initialActivity(300), [read, old], 320);
-    expect(started.view.call).toBe(read);
-    const stopped = advanceActivity(started, [old], 340);
-    expect(stopped.view).toMatchObject({ phase: "stopped", active: true, call: { ...read, status: "stopped" } });
+  it("caps continuous glow and notice without treating later background work as a new action", () => {
+    let state = advanceActivity(initialActivity(100), [quotes], 500);
+    for (let i = 1; i < 10; i++) {
+      const now = 500 + i * 1000;
+      const call = { ...quotes, id: "loop" + i, startedAt: now - 2, finishedAt: now - 1 };
+      state = advanceActivity(state, [call], now);
+      if (now >= 4100) expect(state.view.active).toBe(false);
+    }
+    expect(state.view.phase).toBe("idle");
+    const next = advanceActivity(state, [{ ...queued, startedAt: 12_000, finishedAt: 12_001 }], 12_020);
+    expect(next.view.active).toBe(true);
   });
+});
+
+it("完成通知退场后不再露出之前的 Codex 写入回执，保留新的操作", async () => {
+  const { visibleActivity } = await import("./cliActivity");
+  const { view } = advanceActivity(initialActivity(90), [quotes], 600);
+  expect(visibleActivity(view, 182).phase).toBe("idle");
+  expect(visibleActivity(view, 180)).toBe(view);
+  const manual = { ...view, call: { ...quotes, source: "cli" as const } };
+  expect(visibleActivity(manual, 182)).toBe(manual);
 });

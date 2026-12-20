@@ -1,4 +1,6 @@
 import { EditorToolbar } from "./workspace/EditorToolbar";
+import { guideTargetsForSequence, recommendGuide } from "../agent-guide/guideStages";
+import type { MainSequenceClip } from "../../shared/mainSequence";
 import { EditorTransport } from "./workspace/EditorTransport";
 import { useEditorPlayback } from "../playback/useEditorPlayback";
 import { useManuscriptProjection } from "../manuscript/document/useManuscriptProjection";
@@ -62,6 +64,7 @@ type AppProps = {
   liveSession?: LiveSession;
   onHome?: (stop: () => void) => void;
   onCopyCodex?: () => Promise<void>;
+  guideClips?: readonly MainSequenceClip[];
   debugTools?: ReactNode;
   savedEdit?: SavedEdit;
   onSave?: (edit: SavedEdit) => void;
@@ -94,7 +97,7 @@ type AppProps = {
 
 export default function App({
   layoutStorage, waveformLoading, projectTitle, versionControl, demo = emptyWorkspace, media, active: isActive = true,
-  liveSession, onHome, onCopyCodex, debugTools, savedEdit, onSave, projectError, saveStatus, sourceTrack, waveActions,
+  liveSession, onHome, onCopyCodex, guideClips, debugTools, savedEdit, onSave, projectError, saveStatus, sourceTrack, waveActions,
   review, trackControl, startAtSource, initialSelection, onVisibleText, sourceMarks, onSourceMark, onCorrectText,
   onSourceStructure, sourceLibrary, sequenceTimeline, cueAlignment, onRetryAlignment,
 }: AppProps) {
@@ -177,6 +180,16 @@ export default function App({
     reviewHost, documentRef, dismissSelection, locateReview,
   });
   const hasTimedText = wordTiming.characters > 0 || wordTiming.cues > 0;
+  const guideTargets = useMemo(() => guideClips && sourceLibrary
+    ? guideTargetsForSequence(guideClips, sourceLibrary.assets) : [], [guideClips, sourceLibrary?.assets]);
+  const hasReadableText = useMemo(() => {
+    for (const clip of demo.clipMap.values()) if (!clip.untranscribed && clip.text.trim()) return true;
+    return false;
+  }, [demo.clipMap]);
+  const guide = onCopyCodex ? recommendGuide({
+    hasText: hasReadableText, targets: guideTargets, jobs: sourceLibrary?.speechJobs ?? [],
+    outlined: groups.some(group => group.level !== undefined),
+  }) : undefined;
   const waitingForFirstWords = !hasTimedText && scopedSpeech?.some((job) => job.kind === "transcribe" && speechTrackState(job).active);
   function setWavePoint(point: "start" | "end") {
     if (!waveActions || waveActions.busy || !total) return;
@@ -268,7 +281,7 @@ export default function App({
       <EditorToolbar layout={layout} title={title} subtitle={sourceTrack?.sequenceOnly && projectTitle ? sourceTrack.name : undefined}
         onHome={onHome} versionControl={versionControl} onCopyCodex={onCopyCodex} setCodexFeedback={setCodexFeedback}
         sourceTrack={sourceTrack} waveActions={waveActions} speechReview={Boolean(sourceLibrary?.speechIssues)}
-        playback={playback} view={view} changeView={changeView}
+        playback={playback} view={view} changeView={changeView} guide={guide}
         history={{
           busy: live.busy, canUndo: snapshot ? snapshot.canUndo : revision > 0,
           canRedo: snapshot ? snapshot.canRedo : revision < history.length - 1,

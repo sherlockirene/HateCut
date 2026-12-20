@@ -3,6 +3,7 @@
 mod acceptance;
 mod batch;
 mod coreml;
+pub(crate) mod dev_borrow;
 mod manifest;
 mod metadata_transport;
 mod models;
@@ -745,6 +746,9 @@ pub(crate) fn operation_lock(dir: &Path) -> Result<File> {
 
 pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     let dir = root()?;
+    if dev_borrow::ENABLED {
+        return dev_borrow::action(&dir, op, id, input);
+    }
     if matches!(op, "accept-reference" | "dismiss-reference") && crate::distribution::REFERENCE {
         crate::distribution::save_reference_choice(
             &dir,
@@ -916,6 +920,9 @@ mod batch_tests;
 // Hold a shared lease through the worker/decoder lifetime. Unlike the installer
 // lock this does not block downloading or validating replacement components.
 pub(crate) fn usage_guard() -> Result<Option<File>> {
+    if dev_borrow::ENABLED {
+        return dev_borrow::usage_guard();
+    }
     let Ok(dir) = root() else { return Ok(None) };
     if !dir.exists() {
         return Ok(None);

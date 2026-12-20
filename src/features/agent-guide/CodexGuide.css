@@ -1,0 +1,94 @@
+.codex-guide { display: flex; flex: none; }
+.codex-guide > button.codex-guide-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-primary);
+  background: var(--surface-hover);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+.codex-guide-card {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto;
+  width: min(348px, calc(100vw - 24px));
+  margin: 0;
+  padding: 16px 17px 11px;
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  border: 0;
+  border-radius: 17px;
+  box-shadow: 0 13px 35px var(--shadow);
+  font: 13px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .codex-guide > button.codex-guide-trigger {
+    background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
+    -webkit-backdrop-filter: blur(7px);
+    backdrop-filter: blur(7px);
+  }
+  .codex-guide-card {
+    background-color: var(--confirmation-glass);
+    background-image: linear-gradient(154deg, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent 58%);
+    box-shadow: 0 13px 35px var(--shadow), inset 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent);
+    -webkit-backdrop-filter: blur(21px) saturate(.82);
+    backdrop-filter: blur(21px) saturate(.82);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .codex-guide > button.codex-guide-trigger, .codex-guide-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .codex-guide > button.codex-guide-trigger { background: var(--surface-hover); }
+  .codex-guide-card { background: var(--surface-overlay); }
+  .codex-guide-trigger svg { stroke: currentColor; }
+}
+.codex-guide > button.codex-guide-trigger:is(:hover:enabled, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--surface-hover) 89%, var(--text-primary));
+}
+.codex-guide > button.codex-guide-trigger:active:enabled {
+  background: color-mix(in srgb, var(--surface-hover) 80%, var(--text-primary));
+}
+.codex-guide > button.codex-guide-trigger:focus-visible, .codex-guide .codex-guide-card button:focus-visible {
+  outline: 2px solid var(--text-muted);
+  outline-offset: 2px;
+}
+.codex-guide-card:focus { outline: none; }
+.codex-guide-card:popover-open { display: grid; gap: 9px; }
+.codex-guide-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 9px; }
+.codex-guide-card h2 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; line-height: 1.45; }
+.codex-guide-stage { color: var(--text-muted); font-size: 11px; font-weight: 500; }
+.codex-guide-prompt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "SF Mono", "PingFang SC", monospace;
+  font-size: 12px;
+}
+.codex-guide-bottom, .codex-guide-bottom nav { display: flex; align-items: center; gap: 3px; }
+.codex-guide-bottom { justify-content: space-between; margin-inline-start: -4px; }
+.codex-guide .codex-guide-card button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 3px 5px;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.codex-guide-card .codex-guide-copy { font-weight: 620; }
+.codex-guide .codex-guide-card button:hover:enabled { background: var(--surface-hover); }
+.codex-guide-sr { width: 1px; height: 1px; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap; }

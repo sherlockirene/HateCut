@@ -59,7 +59,10 @@ fn installs_the_bundled_skill_and_cli_for_use_outside_the_source_checkout() {
     assert_eq!(installed["result"]["compatible"], true);
     let binary = Path::new(installed["result"]["cliPath"].as_str().unwrap());
     let skill = Path::new(installed["result"]["skillPath"].as_str().unwrap());
-    assert!(skill.join("SKILL.md").is_file());
+    assert_eq!(
+        std::fs::read(skill.join("SKILL.md")).unwrap(),
+        include_bytes!("../../skills/podcast-edit/SKILL.md"),
+    );
     for entry in std::fs::read_dir(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../skills/podcast-edit/references"

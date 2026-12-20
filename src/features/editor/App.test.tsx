@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
+import type { MediaAsset } from "../../shared/multitrack";
+import type { SpeechJob } from "../../shared/speechQueue";
 import App from "./App";
 
 test("合成素材提供选区工具、前后试听和固定标记筛选，波形默认折叠", () => {
@@ -48,4 +50,33 @@ test("三级大纲只展示标题，折叠控件与定位按钮分别可聚焦",
     expect(outline).toContain(`data-level="${level}"`);
     expect(outline).toMatch(new RegExp(`<button[^>]*>${label}</button>`));
   }
+});
+
+
+test("真实剪辑工具栏只按主序列里的转写阶段推荐，模型和对齐信息不阻塞已保存的文稿", () => {
+  const asset: MediaAsset = {
+    id: "fixture", path: "synthetic.wav", alignmentStatus: "partial", alignedStreams: [1],
+    media: { primaryStreamIndex: 1, startUs: 0, durationUs: 1000000, tracks: [] },
+  };
+  const counts = { queued: 0, running: 0, done: 2, failed: 0, cancelled: 0, review: 0 };
+  const job: SpeechJob = { ...counts, assetId: asset.id, stream: 1, transcription: counts };
+  function stage(jobs: SpeechJob[], heading?: 1, text = "合成文字") {
+    const clip = { id: "clip", text, start: 0, end: 1, group: 0 };
+    const page = renderToStaticMarkup(<App
+      demo={{ source: { start: 0, end: 1 }, groups: [{ id: 0, start: 0, label: "示例大纲", level: heading }],
+        order: [clip.id], firstEdit: { order: [clip.id], deleted: [] },
+        clipMap: new Map([[clip.id, clip]]), paragraphs: new Map([[clip.id, clip.id]]) }}
+      onCopyCodex={async () => {}}
+      guideClips={[{ id: "placed", sourceId: asset.id, timelineStartFrame: 0, timelineEndFrame: 48000 }]}
+      sourceLibrary={{ assets: [asset], busy: false, choose() {}, add() {}, speechJobs: jobs,
+        speechLoading: true, speechSetupError: "无关的模型配置错误" }}
+    />);
+    return page.match(/class="codex-guide-stage"[^>]*>([^<]*)/)?.[1];
+  }
+  expect(stage([{ ...job, stream: 0, transcription: { ...counts, running: 1 } }])).toBe("阶段：文稿就绪");
+  expect(stage([{ ...job, runningKind: "align", running: 1, alignment: { ...counts, running: 1 } }], 1)).toBe("阶段：准备粗剪");
+  expect(stage([{ ...job, transcription: { ...counts, running: 1 } }], 1)).toBe("阶段：转写中");
+  expect(stage([{ ...job, paused: true, transcription: { ...counts, queued: 1 } }])).toBe("阶段：转写已暂停");
+  expect(stage([{ ...job, transcription: { ...counts, failed: 1 } }])).toBe("阶段：转写失败");
+  expect(stage([], undefined, "  ")).toBe("阶段：暂无文稿");
 });

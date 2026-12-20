@@ -70,12 +70,14 @@
 - `features/editor/App.tsx` 组装正文、工具栏与时间线。`SharedSourceEditor.tsx` 接线工程、素材与版本选择，不持有原生播放会话；`editor/playback/useNativePlaybackSession.ts` 负责原生播放请求、停止、状态轮询、位置和重试，经 `platform/nativePlayback.ts` 接入既有命令。 `useNativePlaybackCache.ts` 则负责读绿线就绪区间和投影，播放通知与定时读取不抢占同一在途查询。两处入口、全工作台样式及只依赖其上下文的剪辑快捷键、试剪命令、原生播放接线留在编辑器根。浏览器侧播放器与播放跟随见 `features/playback/useEditorPlayback.ts`。
 - `editor/media/` 分管素材清单轮询（`useProjectAssetInventory`）、波形批次与在途通道（`useEditorWaveforms`）、原音短试听和临时 URL（`useSourceAudition`），通过 `platform/nativeEditorMedia.ts` 接入。路由用工程路径标识工作台，旧波形和试听结果不能更新新工程。波形峰值不是绿线所用的播放 PCM。
 - `features/editor/` 的 `workspace/` 放分栏、侧栏、工具栏、播放控制及工作台预览；`sessions/` 放进出工程、快照与会话审阅；`activity/` 放 CLI 执行动效和诊断。语音任务本身仍在 `manuscript/speech/`，详细性能面板由 `editor/activity/SpeechPerformance.tsx` 提供。
+- `features/agent-guide/` 提供首页与编辑器共用的 Codex 指南、阶段建议和示例提示。剪贴板写入经过 `platform/nativeEditorHandoff.ts`；指南不接管工程交接或语音队列。
 - `features/manuscript/` 按职责查看：`document/` 是正文、投影和同步；`selection/` 是选区、选区工具和段落移动；`annotations/` 是大纲、标记和情绪呈现；`speech/` 是语音任务、对齐和人工复核；`traces/` 是剪辑痕迹与移动链接。相关样式、测试和预览就近放置。
 - `features/projects/import/` 的表单负责输入、配对与反馈，`platform/nativeProjectImport.ts` 接入选择器、拖入订阅和媒体探测；`AppShell` 接线新建路径，`nativeProjects.ts` 持有新建协议。追加已有工程归 `editor/media/useEditorMediaImport.ts`。已有工程批量导入不是一次事务：后项失败仍保留先前已提交的素材；新建工程失败仍清理本次新建目录。
 - `features/projects/relink/` 的 View 展示缺失文件，Hook 管取消、暂时打开、找回和重新打开；`recent/manageRecentProject.ts` 管改名、移除、清缓存和另存后的最近记录。保留原单次确认与删除令牌，不让 View 执行写入。
 - `editor/sessions/saveVersionedTimelineEdit.ts` 保留原编辑版本和忙重试，`platform/nativeManuscript.ts` 管桌面时间线写入和文字编辑回执。源轨文稿读取和过期写回过滤归 `editor/media/useSourceTrackDocument.ts`，原生读取、标记、结构命令由 `nativeEditorMedia.ts` 适配。原生拒绝旧版本或无效字 ID 时，不更改已有波形或文稿；撤销冲突保持当前范围，提交后才读回新版本。
 - `platform/nativeProjects.ts` 核验工程、读取缺失素材信息、接入系统打开事件和活跃工程标记；`AppShell` 决定何时挂载、何时切回首页，以及如何提示。开发演示不进入真实最近记录。
 - `manuscript/speech/speechSession.ts` 串行任务写入并淘汰过期读回；`nativeSpeechQueue.ts` 封装进度、句子复核和队列协议；`nativeSpeechWorker.ts` 负责工作进程事件通道及租约、焦点、播放预算传输。前端 `useSpeechJobs.ts` 仍拥有轮询、计时和文稿版本发布；`useProjectExit.tsx` 拥有退回首页的确认与继续/暂停，`nativeProjectAudio.ts` 只接收会话号和选择。Rust 仍决定何时真正取消后台任务。
+- `features/projects/SkillVersionPopover.tsx` 用于首页「连接 Codex」的版本卡，Storybook 复用正式组件。平台桥只转发状态、打开、恢复和显式安装。Rust `agent/skill_version.rs` 与 CLI 共用只读摘要检查、安装锁和限域备份，不把 Skill 正文传给页面。
 - `features/projects/recent/` 按列表刷新和显示分工：`useRecentProjects` 先交付基础项目，再经 `platform/nativeProjects.ts` 补齐缓存与标题；`RecentProjectsView` 用 props 呈现列表和转发操作。`AppShell` 仍决定何时加载、维护路由和原生文件打开订阅；`ProjectHome` 保留菜单、确认和首页诊断。
 - `features/projects/storage/` 负责存储与卸载：`StorageDialog` 管原生模态和焦点，`StoragePlanView` 显示清单，`useStorageDialog` 管预览、确认与刷新的顺序。`platform/nativeStorage.ts` 适配 `storage_action` 请求与返回类型，原生仍是令牌和实际清理的权威。 公开参考版与正式版由原生 `storage/scoped.rs` 盘点各自目录，旧版清理兼容路径不共享。
 - 首页「体验示例」由用户主动打开。`project/intro_demo.rs` 从内置录音和时间表创建独立工程，沿用正常标记、剪辑、快照和导出服务；不把带本机路径的数据库打进应用。它与开发期的测试信号演示无关。
@@ -136,10 +138,14 @@ PCM 读写细节按用途维护：`audio/pcm_cache.rs` 协调读取和解码，`
 
 ## 本地 Agent 接口
 
+- `agent/reading.rs` 基于成片文稿的单次投影生成本机阅读批次，独立于工程内的编辑进度。用摘要和段落指纹跨转写版本续读。原有文稿游标和工程写入校验不变。
+- `agent/work.rs` 传递有时限的工作阶段，`agent/foreground.rs` 观察阶段和焦点请求、采样系统窗口状态。前端由 `platform/nativeProjects.ts` 接收事件，`features/projects/useCodexWork.ts` 复用全窗口交接提示。
+
 - Agent 可以读取或导出完整源稿与序列稿，也可以按章节、时段、关键词和上下文定位。固定快照支持分页，不完整的处理范围明确报告。
 - CLI 提供机器可读契约。外部入口与桌面共用[固定标记字典和筛选预设](mark-taxonomy.json)、来源和范围，也共用创建序列、插入、删除、拆分、移动、校正、试听、应用、撤销和导出能力。接口交换可引用的源区间或序列出现位置。
 - 预览、应用和导出以明确版本为准。版本用于复现结果和检测编辑冲突。用户可直接编辑和导出任意可渲染的序列版本。Agent 代剪时按用户确认的意向执行，收到用户导出指示后调用同一导出接口。低可信切点、多个匹配、版本冲突或失效锚点返回结构化结果，状态更新通过事务完成。重复请求可安全重试。
 - Agent 负责选材与编辑决定，软件负责定位、剪口验证、持久化和渲染。MCP 或其他入口以后可复用同一服务。默认处理在本地。
+- [Codex 写入反馈](spec/2026-12-19-codex-write-feedback-spec.md)复用工程 CLI 活动，实际提交后才显示。桌面原生前台策略只读取短时本机脉冲和偏好，不依赖 WebView 定时器，也不会替 CLI 拉起关闭的应用。
 
 ## 长任务与验证
 
@@ -158,6 +164,10 @@ PCM 读写细节按用途维护：`audio/pcm_cache.rs` 协调读取和解码，`
 - `project/speech_jobs.rs` 保留队列数据结构、表结构与共享音频输入。命令从 `queue.rs` 入队或更改状态，从 `status.rs` 读取任务进度与复核详情。
 - `project/speech_jobs/runtime.rs` 持有工程级调度锁，检查播放优先级和任务代次后领取任务；`stage.rs` 取音、推理、组织结果并按原条件回退。后台对齐可返回草稿，不直接写稿。
 - `project/speech_jobs/writeback.rs` 在写事务内重查任务、素材和当前稿件，保留撤销和版本规则；成功提交后才通知界面。回归入口见[语音任务模块规格](spec/2026-12-15-speech-job-coordinator-spec.md)。
+- `agent/desktop_delivery.rs` 通过运行实例持有的文件锁和一次性目录传递交接请求。开发版和正式版分别监听同渠道请求，共用 `desktop/project_commands.rs` 的待处理队列。前端在最近列表更新、编辑器路由提交后报告结果。前台激活由 `agent/foreground.rs` 独立控制，关闭前台开关不影响交接。
+- 明确的转写交接（见[规格](spec/2026-12-19-speech-handoff-spec.md)）复用工程语音队列和桌面进程：`agent/speech_handoff.rs` 处理短寿命的本机打开请求，`project/background.rs` 提供同项目、可重新联系编辑窗口的后台作业租约。普通工程打开和单实例行为保持分离。 [从单录音准备项目](spec/2026-12-19-agent-audio-intake-spec.md)走同一受限载体的呈现模式：AppShell 复用最近列表、编辑器和 CLI 光晕，当前工程已忙则保持界面不切换。
 - `project/speech_jobs/transcription.rs` 将识别结果转成原始时间轴上的候选词和情绪。相邻窗口的归属判断和对现有稿件的冲突检查是两件事：前者在组装候选时完成，后者留在事务里。
 - `project/speech_jobs/alignment.rs` 挑选仍待对齐的句子，核对字序、相邻时间边界和整批结果。单句回退和整批校验共用同一套规则。两个结果模块均不读写工程或调用模型。参见[语音结果边界与回归用例](spec/2026-12-15-speech-result-boundaries-spec.md)。
 - 每段独占一段源时间，上下文仅供推理。转写进度按独占时长累计，标点与对齐独立调度。配置与兼容规则见 [CLI](cli.md) 和 [动态分段规格](spec/2026-12-11-dynamic-asr-spec.md)。
+
+Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事件，agent/commentary.rs 按用户选择增量解析关联本地轮次。仅在内存合并公开消息，经 codex-work 送达 useCodexWork。会话读取不占用前台激活和工程交接的轮询线程。详见 [工作反馈](spec/2026-12-20-codex-activity-spec.md)。

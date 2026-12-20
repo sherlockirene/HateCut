@@ -100,6 +100,7 @@ impl Store {
                 "请先转写或导入这条轨道的字幕。",
             ));
         }
+        let mut added_asr = false;
         if !annotate && asset.aligned_streams.contains(&stream) {
             let doc = Self::read_track_document(&tx, id, stream)?;
             let mut group = Vec::<Word>::new();
@@ -152,10 +153,14 @@ impl Store {
                 )?;
                 if !annotate {
                     tx.execute("INSERT INTO speech_asr_windows VALUES (?1,2)", [chunk])?;
+                    added_asr = true;
                 }
             }
         }
         tx.commit()?;
+        if added_asr {
+            crate::agent::activity::committed_speech_queue();
+        }
         Ok(())
     }
 

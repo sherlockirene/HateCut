@@ -120,6 +120,10 @@ pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
             result
         }
         ("document", "export") => {
+            args.export_flags(
+                &["--input", "--output"],
+                "document export 只按选段 JSON 中的原话导出当前成片。整集请用 timeline export --base-revision N。",
+            )?;
             let path = Path::new(args.required("--output")?);
             let sample_count = store.export_manuscript_selection(args.input()?, path)?;
             json!({"path":path,"sampleRate":podcast_desktop_lib::wave::RATE,"sampleCount":sample_count})

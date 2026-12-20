@@ -11,21 +11,29 @@ use std::{
 };
 
 pub mod activity;
+pub mod commentary;
 mod current;
+pub(crate) mod desktop_delivery;
+pub mod reading;
+pub mod work;
+pub use desktop_delivery::report_deleted;
+pub(crate) mod foreground;
+mod skill_version;
+pub(crate) mod speech_handoff;
+pub use skill_version::{RestoredSkill, SkillVersion, open_skill, restore_skill, skill_status};
+pub use speech_handoff::{from_audio as prepare_recording, handoff as request_speech_handoff};
 pub mod debug;
 #[cfg(all(target_os = "macos", debug_assertions))]
 pub mod demo;
 pub(crate) use current::Windows;
 pub use current::{current, identity};
+const SKILL_SOURCE: &str = include_str!("../../skills/podcast-edit/SKILL.md");
 const SKILL: &[(&str, &str)] = &[
     (
         "references/workflow.md",
         include_str!("../../skills/podcast-edit/references/workflow.md"),
     ),
-    (
-        "SKILL.md",
-        include_str!("../../skills/podcast-edit/SKILL.md"),
-    ),
+    ("SKILL.md", SKILL_SOURCE),
     (
         "references/commands.md",
         include_str!("../../skills/podcast-edit/references/commands.md"),
@@ -71,6 +79,12 @@ struct Installation {
     #[serde(default)]
     media: BTreeMap<String, [u8; 32]>,
     skill: BTreeMap<String, [u8; 32]>,
+    #[serde(
+        default,
+        rename = "skillVersion",
+        skip_serializing_if = "Option::is_none"
+    )]
+    skill_version: Option<String>,
     #[serde(default)]
     speech_worker: Option<[u8; 32]>,
     #[serde(default)]
@@ -92,6 +106,7 @@ impl Paths {
         }
         let home = std::env::home_dir()
             .ok_or_else(|| Error::new("AGENT_HOME_UNAVAILABLE", "无法定位当前用户目录。"))?;
+        let home = home.canonicalize().map_err(io)?;
         Ok(Self {
             root: home.join(".local/share/podcast-desktop/agent"),
             skill: home.join(".agents/skills/podcast-edit"),
@@ -103,6 +118,13 @@ impl Paths {
     }
     fn manifest(&self) -> PathBuf {
         self.root.join("installation.json")
+    }
+
+    fn install_lock(&self) -> Result<File> {
+        skill_version::checked_directory(&self.root)?;
+        fs::create_dir_all(&self.root).map_err(io)?;
+        let path = self.root.join("install.lock");
+        managed_lock(&path)
     }
 
     fn status(&self) -> Status {
@@ -197,6 +219,22 @@ fn file_digest(path: &Path) -> Result<Option<[u8; 32]>> {
     Ok(Some(digest.finalize().into()))
 }
 
+fn managed_lock(path: &Path) -> Result<File> {
+    if fs::symlink_metadata(path).is_ok_and(|meta| !meta.is_file()) {
+        return Err(conflict(path));
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let lock = options.open(path).map_err(io)?;
+    lock.lock().map_err(io)?;
+    Ok(lock)
+}
+
 fn write_file(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<()> {
     let dir = path.parent().expect("managed file path has a parent");
     fs::create_dir_all(dir).map_err(io)?;
@@ -245,6 +283,10 @@ fn sync_worker(
 }
 
 pub fn install(source: &Path) -> Result<Status> {
+    install_checked(source, None)
+}
+
+pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
     let paths = Paths::user()?;
     let source = source.canonicalize().map_err(|_| {
         Error::new(
@@ -252,14 +294,10 @@ pub fn install(source: &Path) -> Result<Status> {
             "应用包内找不到 podcastctl。请使用带 CLI 的桌面包。",
         )
     })?;
-    fs::create_dir_all(&paths.root).map_err(io)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(paths.root.join("install.lock"))
-        .map_err(io)?;
-    lock.lock().map_err(io)?;
+    let _lock = paths.install_lock()?;
+    skill_version::confirm_install(&paths, ticket)?;
+    skill_version::checked_directory(&paths.skill)?;
+    skill_version::checked_directory(&paths.skill.join("references"))?;
 
     let manifest = paths.manifest();
     let saved: Installation = match fs::read(&manifest) {
@@ -288,6 +326,7 @@ pub fn install(source: &Path) -> Result<Status> {
         cli: digest,
         media: saved.media.clone(),
         skill: BTreeMap::new(),
+        skill_version: Some(skill_version::bundled_version().to_string()),
         speech_worker: None,
         coreml_worker: None,
     };
@@ -303,7 +342,7 @@ pub fn install(source: &Path) -> Result<Status> {
             return Err(conflict(&path));
         }
         if actual.as_ref() != Some(&digest) {
-            changes.push((path, content));
+            changes.push((path, content, actual));
         }
         record.skill.insert((*name).into(), digest);
     }
@@ -361,7 +400,12 @@ pub fn install(source: &Path) -> Result<Status> {
             dest.set_permissions(fs::metadata(&source)?.permissions())
         })?;
     }
-    for (path, content) in changes {
+    skill_version::confirm_install(&paths, ticket)?;
+    for (path, content, prior) in changes {
+        skill_version::checked_directory(path.parent().expect("skill file parent"))?;
+        if file_digest(&path)? != prior {
+            return Err(conflict(&path));
+        }
         write_file(&path, |file| file.write_all(content.as_bytes()))?;
     }
     let version = Command::new(&cli).arg("--version").output().map_err(io)?;

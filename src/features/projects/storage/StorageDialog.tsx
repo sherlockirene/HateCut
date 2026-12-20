@@ -22,7 +22,7 @@ export default function StorageDialog({ disabled, projects = [], onRefresh }: Pr
   }, [busy, action, plan, error]);
   const close = () => { if (!isRunning()) ref.current?.close(); };
   return <>
-    <button ref={trigger} type="button" className="component-open" disabled={disabled} onClick={() => {
+    <button ref={trigger} type="button" className="component-open" title="存储与卸载" disabled={disabled} onClick={() => {
       ref.current?.showModal();
       void load("inspect", false, true);
     }}><HardDrive size={15} aria-hidden />存储与卸载</button>

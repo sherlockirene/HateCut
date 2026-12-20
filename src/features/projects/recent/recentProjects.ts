@@ -19,4 +19,5 @@ export function readRecentProjects(): ProjectEntry[] {
 export function rememberRecentSource(path: string, name: string) {
   const entry = { id: sourcePrefix + path, name, updated: Date.now(), linked: true };
   localStorage.setItem(recentKey, JSON.stringify([entry, ...readRecentProjects().filter((project) => project.id !== entry.id)]));
+  return entry;
 }

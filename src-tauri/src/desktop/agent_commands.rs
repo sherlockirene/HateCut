@@ -7,8 +7,31 @@ use std::path::PathBuf;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 #[tauri::command]
-pub async fn connect_codex() -> Result<agent::Status> {
-    tauri::async_runtime::spawn_blocking(|| agent::install(&agent::bundled_cli()?))
+pub async fn connect_codex(ticket: Option<String>) -> Result<agent::Status> {
+    tauri::async_runtime::spawn_blocking(move || {
+        agent::install_checked(&agent::bundled_cli()?, ticket.as_deref())
+    })
+    .await
+    .map_err(|error| Error::new("AGENT_INSTALL_IO", error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn codex_skill_status() -> Result<agent::SkillVersion> {
+    tauri::async_runtime::spawn_blocking(agent::skill_status)
+        .await
+        .map_err(|error| Error::new("AGENT_INSTALL_IO", error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn open_codex_skill() -> Result<()> {
+    tauri::async_runtime::spawn_blocking(agent::open_skill)
+        .await
+        .map_err(|error| Error::new("AGENT_SKILL_OPEN", error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn restore_codex_skill(ticket: String) -> Result<agent::RestoredSkill> {
+    tauri::async_runtime::spawn_blocking(move || agent::restore_skill(&ticket))
         .await
         .map_err(|error| Error::new("AGENT_INSTALL_IO", error.to_string()))?
 }
@@ -30,6 +53,13 @@ pub(crate) fn active_project(
     path: Option<PathBuf>,
 ) -> Result<()> {
     windows.set(window.label(), path.as_deref())
+}
+
+#[tauri::command]
+pub async fn codex_foreground(enabled: Option<bool>) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || agent::foreground::setting(enabled))
+        .await
+        .map_err(|error| Error::new("AGENT_FOCUS_IO", error.to_string()))?
 }
 
 #[tauri::command]
@@ -149,4 +179,14 @@ fn speech_performance_preview_keeps_agent_files_developer_only() {
         require_enabled(crate::speech::performance::available()).is_ok(),
         dev || cfg!(feature = "speech-perf-preview")
     );
+}
+
+#[tauri::command]
+pub async fn codex_updates(enabled: Option<bool>) -> Result<bool> {
+    agent::commentary::setting(enabled)
+}
+
+#[tauri::command]
+pub async fn codex_follow(enabled: Option<bool>) -> Result<bool> {
+    agent::commentary::follow(enabled)
 }

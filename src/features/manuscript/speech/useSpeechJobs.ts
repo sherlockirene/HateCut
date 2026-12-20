@@ -31,7 +31,7 @@ function equalJob(a: SpeechJob, b: SpeechJob) {
 }
 type Target = { assetId: string; stream: number };
 
-export function useSpeechJobs(path: string, serial: number | undefined, publishTranscript: (event: TranscriptSaved) => Promise<void>) {
+export function useSpeechJobs(path: string, serial: number | undefined, publishTranscript: (event: TranscriptSaved) => Promise<void>, autoPrepare = true) {
   const onTranscript = useRef(publishTranscript);
   onTranscript.current = publishTranscript;
   const [active, setActive] = useState<ActiveAlignment[]>([]);
@@ -150,11 +150,17 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
     function componentsChanged() {
       loadModels();
       current.blocked = false;
-      prepare();
+      if (autoPrepare) prepare();
+      else void tasks.refresh();
     }
     window.addEventListener("podcast-components-changed", componentsChanged);
-    prepare();
-    const lease = window.setInterval(() => { void renewLease().then(startWorker); }, 12_000);
+    if (autoPrepare) prepare();
+    else { ready.current = Promise.resolve(); void tasks.refresh(); }
+    const lease = window.setInterval(() => {
+      if (autoPrepare || latestJobs.current.some(job => speechTrackState(job).shouldRun)) {
+        void renewLease().then(startWorker);
+      }
+    }, 12_000);
     const timer = window.setInterval(() => void tasks.refresh(), 850);
     return () => {
       tasks.close();
@@ -169,7 +175,7 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
       window.clearTimeout(nextFocus.current?.timer);
       nextFocus.current = undefined;
     };
-  }, [path, serial]);
+  }, [path, serial, autoPrepare]);
 
   function tasksForProject() {
     if (!operations.current || session.current?.path !== path) throw new Error("语音任务所属工程已关闭。");

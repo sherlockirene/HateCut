@@ -1,0 +1,123 @@
+.skill-version-control { display: flex; }
+
+/* One glass surface shared by the homepage and Storybook. */
+.project-toolbar .skill-version-control:not([data-state="missing"]) .project-connect-codex {
+  color: var(--text-primary);
+  background: transparent;
+  font-weight: 520;
+}
+
+.project-toolbar .skill-version-control:not([data-state="missing"]) .project-connect-codex:is(:hover:enabled, [aria-expanded="true"]) {
+  background: var(--surface-hover);
+}
+
+.skill-version-control[data-state="update"] .project-connect-codex::after {
+  content: "可更新";
+  padding: 2px 5px;
+  color: var(--accent-text);
+  background: var(--surface-hover);
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.skill-version-control .skill-version-sheet {
+  width: min(268px, calc(100vw - 24px));
+  padding: 13px 15px;
+  font: 12px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}
+
+.skill-version-control .skill-version-sheet:popover-open {
+  gap: 9px;
+}
+
+.skill-version-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 7px 14px;
+  margin: 0;
+  padding: 0;
+}
+
+.skill-version-rows dt { color: var(--text-muted); }
+
+.skill-version-rows dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 620;
+  text-align: end;
+}
+
+.skill-version-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.skill-version-actions, .skill-version-choices {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.skill-version-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.skill-version-update, .skill-version-secondary {
+  min-height: 28px;
+  border: 0;
+  border-radius: 7px;
+  padding: 3px 9px;
+  font: inherit;
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.skill-version-update {
+  color: var(--surface-document);
+  background: var(--text-primary);
+}
+
+.skill-version-secondary {
+  color: var(--text-muted);
+  background: transparent;
+  font-weight: 520;
+}
+
+.skill-version-update:hover:enabled { background: var(--text-muted); }
+.skill-version-secondary:hover:enabled {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.skill-version-secondary:disabled {
+  opacity: .62;
+  cursor: not-allowed;
+}
+
+.skill-version-actions button:focus-visible {
+  outline: 2px solid var(--text-muted);
+  outline-offset: 2px;
+}
+
+.skill-version-backup { overflow-wrap: anywhere; user-select: text; }
+
+@media (max-width: 540px) {
+  .skill-version-control[data-state="update"] .project-connect-codex { position: relative; }
+
+  .skill-version-control[data-state="update"] .project-connect-codex::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 5px;
+    inset-inline-end: 2px;
+    width: 4px;
+    height: 4px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--accent-text);
+  }
+}

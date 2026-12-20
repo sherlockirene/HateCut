@@ -5,15 +5,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { desktopPids, waitUntil } from "./dev-support.mjs";
+import { desktopPids, developmentPids, waitUntil } from "./dev-support.mjs";
 
 const tauriRun = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/cli/main.js", () => ({ default: { run: tauriRun } }));
 vi.mock("node:child_process", async (original) => ({
   ...await original(),
-  execFileSync: vi.fn(() => ""),
+  execFileSync: vi.fn((program, args) => program === "cargo" && args?.[0] === "metadata"
+    ? JSON.stringify({ target_directory: "/synthetic/target" }) : ""),
   execSync: vi.fn(),
 }));
+vi.mock("./native-speech/dev-worker.mjs", () => ({ prepareDevSpeech: vi.fn(() => ({})) }));
 vi.mock("node:net", () => ({
   createServer: () => ({
     once() {},
@@ -29,6 +31,13 @@ test("only target the exact desktop executable including paths with spaces", () 
  18 /tmp/podcast-desktop-helper
  19 podcast-desktop
  20 /tmp/my-podcast-desktop`), [15, 19]);
+});
+
+test("development restart never closes an installed bundle", () => {
+  assert.deepEqual(developmentPids(` 15 /Applications/HateCut.app/Contents/MacOS/podcast-desktop
+ 16 /synthetic/target/debug/podcast-desktop
+ 17 target/debug/podcast-desktop
+ 18 /elsewhere/target/debug/podcast-desktop`, "/synthetic/target"), [16, 17]);
 });
 
 function runCargoFixture(args, fail = "") {

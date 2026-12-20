@@ -41,6 +41,13 @@
   position: relative;
 }
 
+.agent-intake-surface {
+  position: fixed;
+  z-index: 12;
+  inset: 0;
+  pointer-events: none;
+}
+
 .agent-preview-window {
   position: relative;
   isolation: isolate;
@@ -302,11 +309,92 @@
 
   .agent-preview-receipt { animation: agent-preview-arrive 350ms cubic-bezier(.2, .75, .3, 1) both; }
   .agent-preview-copy { animation: agent-preview-command 180ms ease-out both; }
-  .agent-preview-message[data-active="false"]:is([data-phase="complete"], [data-phase="stopped"]) .agent-preview-receipt {
+  .agent-preview-message[data-active="false"]:not([data-bounded="true"]):is([data-phase="complete"], [data-phase="stopped"]) .agent-preview-receipt {
     animation: agent-preview-result 1100ms ease both;
   }
 
   .agent-preview-meter i { animation: agent-preview-meter 1.3s ease-in-out infinite; }
   .agent-preview-meter i:nth-child(2) { animation-delay: -.49s; }
   .agent-preview-meter i:nth-child(3) { animation-delay: -.87s; }
+}
+
+.agent-intake-surface[data-breathing="true"] .agent-preview-halo[data-active="true"] {
+  opacity: .58;
+}
+
+body:has(.agent-intake-surface) .cli-activity-workspace > :is(.agent-preview-halo, .agent-preview-message) {
+  visibility: hidden;
+}
+
+/* A narrow spectral rim and a slower, diffuse reflection share one orbit. */
+.agent-preview-halo[data-stage] {
+  --flare: color-mix(in srgb, var(--agent-preview-blue) 58%, var(--error-edge));
+  --agent-preview-film: conic-gradient(from var(--agent-preview-angle),
+    var(--agent-preview-mint), var(--agent-preview-glint) 12deg,
+    var(--agent-preview-blue) 38deg, var(--flare) 71deg,
+    var(--agent-preview-edge) 117deg, var(--agent-preview-glint) 165deg,
+    var(--agent-preview-mint) 188deg, var(--agent-preview-edge) 228deg,
+    var(--flare) 267deg, var(--agent-preview-blue) 306deg, var(--agent-preview-mint));
+}
+.agent-preview-halo:is([data-stage="reading"], [data-stage="page"]) {
+  --flare: var(--spoken-indicator);
+}
+.agent-preview-halo:is([data-stage="analysis"], [data-stage="organize"], [data-stage="selection"]) {
+  --agent-preview-mint: color-mix(in srgb, var(--spoken-indicator) 66%, var(--error-edge));
+}
+.agent-preview-halo[data-stage="failed"] {
+  --agent-preview-mint: var(--risk-edge);
+  --agent-preview-blue: var(--risk-edge);
+  --agent-preview-glint: var(--error-edge);
+}
+.agent-preview-halo[data-stage] .agent-preview-rim { padding: 2.5px; }
+.agent-preview-halo[data-stage] .agent-preview-bloom i { padding: 24px; }
+.agent-preview-message[data-stage] .agent-preview-receipt {
+  min-width: 0;
+  max-width: min(460px, calc(100vw - 32px));
+  border-radius: 21px;
+  padding: 9px 16px 9px 9px;
+  backdrop-filter: blur(28px) saturate(1.3);
+}
+.agent-preview-message[data-stage] .agent-preview-icon { border-radius: 50%; }
+.agent-preview-message[data-stage] .agent-preview-copy {
+  min-width: 0;
+  gap: 4px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.agent-preview-headline[title] {
+  display: -webkit-box;
+  text-wrap: balance;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.agent-preview-message[data-stage] small { font-variant-numeric: tabular-nums; }
+.agent-preview-message[data-stage="failed"] .agent-preview-icon { color: var(--error-text); }
+
+@keyframes codex-sweep {
+  from { --agent-preview-pulse-angle: 524deg; opacity: .33; }
+  50% { opacity: .92; }
+  to { --agent-preview-pulse-angle: 164deg; opacity: .33; }
+}
+@keyframes codex-settle {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-preview-halo[data-stage][data-active="true"] { animation-duration: 14s; }
+  .agent-preview-halo[data-stage="editing"][data-active="true"] { animation-duration: 6s; }
+  .agent-preview-halo[data-stage][data-active="true"][data-phase="working"] .agent-preview-pulse {
+    animation: agent-preview-ignite 600ms ease-out both, codex-sweep 9s 600ms linear infinite backwards;
+    animation-fill-mode: forwards, none;
+  }
+  .agent-preview-halo:is([data-stage="edited"], [data-stage="organized"], [data-stage="quotes"]) .agent-preview-rim {
+    animation: agent-preview-ignite 680ms ease-out;
+  }
+  .agent-preview-halo[data-stage="done"] { animation: codex-settle 800ms ease-out both; }
+  .agent-preview-message[data-stage="done"] .agent-preview-receipt {
+    animation: agent-preview-arrive 180ms ease-out, codex-settle 180ms 1820ms ease-in forwards;
+  }
 }

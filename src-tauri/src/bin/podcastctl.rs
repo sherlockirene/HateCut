@@ -52,7 +52,8 @@ impl Args {
                 | "--source"
                 | "--follow-latest"
                 | "--apply"
-                | "--keep-warm" => {
+                | "--keep-warm"
+                | "--no-speech" => {
                     flags.insert(item, "true".into());
                 }
                 "--pipeline-matrix" | "--backend" | "--pairs" | "--project-id" | "--project"
@@ -119,6 +120,25 @@ impl Args {
             .map_err(|_| Error::new("INVALID_ARGUMENT", "音轨编号超出范围。"))
     }
 
+    // Export scope must be explicit: never silently ignore a range or source.
+    fn export_flags(&self, command_flags: &[&str], hint: &str) -> Result<()> {
+        if let Some(flag) = self
+            .flags
+            .keys()
+            .map(String::as_str)
+            .filter(|flag| {
+                !matches!(*flag, "--project" | "--project-id") && !command_flags.contains(flag)
+            })
+            .min()
+        {
+            return Err(Error::new(
+                "INVALID_ARGUMENT",
+                format!("导出不支持参数 {flag}。{hint}"),
+            ));
+        }
+        Ok(())
+    }
+
     fn input<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
         let file = std::fs::read(self.required("--input")?)
             .map_err(|error| Error::new("INPUT_IO", error.to_string()))?;
@@ -136,6 +156,14 @@ fn unknown_command() -> Error {
 
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
+    if args.flags.contains_key("--no-speech")
+        && !matches!(action, ("project", "ingest" | "from-audio"))
+    {
+        return Err(Error::new(
+            "INVALID_ARGUMENT",
+            "--no-speech 仅支持 project ingest 或 project from-audio。",
+        ));
+    }
     if action.0 == "storage" {
         if args.flags.keys().any(|key| key != "--apply") {
             return Err(Error::new("STORAGE_ARGUMENT", "仅支持 --apply。"));
@@ -176,6 +204,31 @@ fn run(args: Args) -> Result<Value> {
     }
     if args.command == "agent" {
         return Ok(match args.subcommand.as_str() {
+            "updates" | "follow" => {
+                let value = match args.required("--stage")? {
+                    "status" => None,
+                    "on" => Some(true),
+                    "off" => Some(false),
+                    _ => return Err(Error::new("INVALID_ARGUMENT", "请选择 status、on 或 off。")),
+                };
+                json!({"enabled":if args.subcommand=="follow" {agent::commentary::follow(value)?} else {agent::commentary::setting(value)?}})
+            }
+            "work" => agent::work::stage(
+                args.required("--stage")?,
+                args.flags.get("--id").map(String::as_str),
+            )?,
+            "read" => agent::reading::read(
+                Path::new(args.required("--project")?),
+                args.flags.get("--stage").map_or("page", String::as_str),
+                args.flags.get("--id").map(String::as_str),
+                args.flags.get("--after").map(String::as_str),
+                args.flags.get("--cursor").map(String::as_str),
+                args.optional_count("--max-chars")?.unwrap_or(6000),
+                args.flags
+                    .get("--input")
+                    .map(|_| args.input())
+                    .transpose()?,
+            )?,
             "progress" => agent::progress(
                 Path::new(args.required("--project")?),
                 args.flags
@@ -188,7 +241,24 @@ fn run(args: Args) -> Result<Value> {
                 args.flags.get("--thread").map(String::as_str),
             )? }),
             "status" => serde_json::to_value(agent::status()?)?,
-            "install" => serde_json::to_value(agent::install(&agent::bundled_cli()?)?)?,
+            "install" => serde_json::to_value(agent::install_checked(
+                &agent::bundled_cli()?,
+                args.flags.get("--id").map(String::as_str),
+            )?)?,
+            "skill-status" => serde_json::to_value(agent::skill_status()?)?,
+            "skill-open" => {
+                agent::open_skill()?;
+                json!({"opened":true})
+            }
+            "skill-restore" => {
+                if !args.flags.contains_key("--apply") {
+                    return Err(Error::new(
+                        "CONFIRM_REQUIRED",
+                        "确认替换后，请传 --apply 和状态中的 --id TICKET。",
+                    ));
+                }
+                serde_json::to_value(agent::restore_skill(args.required("--id")?)?)?
+            }
             "handoff" => {
                 serde_json::to_value(agent::handoff(Path::new(args.required("--project")?))?)?
             }
@@ -208,6 +278,25 @@ fn run(args: Args) -> Result<Value> {
             args.required("--input")?,
         ))?)?);
     }
+    if action == ("project", "from-audio") {
+        if args.flags.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "--input" | "--output" | "--name" | "--no-speech"
+            )
+        }) {
+            return Err(Error::new(
+                "INVALID_ARGUMENT",
+                "新录音只接受一个输入文件、可选保存位置和名称。",
+            ));
+        }
+        return agent::prepare_recording(
+            Path::new(args.required("--input")?),
+            args.flags.get("--output").map(Path::new),
+            args.flags.get("--name").map(String::as_str),
+            !args.flags.contains_key("--no-speech"),
+        );
+    }
     if action == ("project", "create")
         && (args.flags.contains_key("--output") || args.flags.contains_key("--name"))
     {
@@ -224,7 +313,11 @@ fn run(args: Args) -> Result<Value> {
             false,
         )?;
         let mut result = summary(&Store::open(&path)?.snapshot()?);
-        result["path"] = json!(path);
+        result["path"] = json!(
+            path.canonicalize()
+                .map_err(|error| Error::new("PROJECT_IO", error.to_string()))?
+        );
+        result["projectId"] = json!(agent::identity(&path)?);
         return Ok(result);
     }
     let project = Path::new(args.required("--project")?);
@@ -236,7 +329,11 @@ fn run(args: Args) -> Result<Value> {
                     "请先执行 project delete 预览，再用 --apply --id TOKEN 确认。",
                 )
             })?;
+            let original = project.canonicalize().ok();
             Store::delete_confirmed(project, token)?;
+            if let Some(path) = original {
+                agent::report_deleted(&path);
+            }
             return Ok(json!({"trashed":true}));
         }
         return Ok(serde_json::to_value(Store::preview_delete(project)?)?);
@@ -286,14 +383,22 @@ fn run(args: Args) -> Result<Value> {
             if !args.flags.contains_key("--apply") {
                 return Err(Error::new("CONFIRM_REQUIRED", "删除项目需要 --apply。"));
             }
+            let original = project.canonicalize().ok();
             store.delete_project_file()?;
+            if let Some(path) = original {
+                agent::report_deleted(&path);
+            }
             json!({"deleted":true})
         }
         ("project", "relink") => {
             json!({"relinked":store.relink_project_media(Path::new(args.required("--input")?))?})
         }
         ("project", "ingest") => {
-            store.ingest_media(args.input()?, args.flags.contains_key("--apply"))?;
+            store.ingest_media_with_speech(
+                args.input()?,
+                args.flags.contains_key("--apply"),
+                !args.flags.contains_key("--no-speech"),
+            )?;
             summary(&store.snapshot()?)
         }
         ("project", "status") => summary(&store.snapshot()?),
@@ -444,6 +549,12 @@ fn run(args: Args) -> Result<Value> {
             args.required("--word")?,
         )?)?,
         ("timeline", "preview" | "export") => {
+            if action.1 == "export" {
+                args.export_flags(
+                    &["--base-revision", "--output"],
+                    "timeline export 只导出整集成片。按原话选段请用 document export --input selection.json。",
+                )?;
+            }
             let revision = args.number("--base-revision")?;
             let output = Path::new(args.required("--output")?);
             let interval = if action.1 == "preview" {
@@ -667,7 +778,7 @@ fn run_perf(args: &Args) -> Result<Value> {
     )
 }
 
-fn run_and_print(args: Args) -> Result<()> {
+fn run_and_print(args: Args, activity: Option<&mut agent::activity::Call>) -> Result<()> {
     if args.command == "timeline" && args.subcommand == "document" {
         let bytes =
             Store::open(Path::new(args.required("--project")?))?.timeline_document_json()?;
@@ -677,7 +788,23 @@ fn run_and_print(args: Args) -> Result<()> {
             .and_then(|_| out.write_all(b"}\n"))
             .map_err(|error| Error::new("OUTPUT_IO", error.to_string()))?;
     } else {
-        let value = run(args)?;
+        let reading = matches!(
+            (args.command.as_str(), args.subcommand.as_str()),
+            ("document", "read" | "find") | ("outline", "read") | ("agent", "read")
+        ) && !args.flags.contains_key("--stage");
+        let task = if reading {
+            agent::work::Task::start("reading")
+        } else {
+            None
+        };
+        let result = run(args);
+        if let Some(task) = task {
+            if let (Some(call), Ok(value)) = (activity, &result) {
+                call.locate(value);
+            }
+            task.finish_read(result.as_ref().ok());
+        }
+        let value = result?;
         println!("{}", json!({"schemaVersion":1,"ok":true,"result":value}));
     }
     Ok(())
@@ -747,10 +874,27 @@ fn main() {
             ));
         }
 
-        let activity = args.flags.get("--project").and_then(|project| {
+        let mut activity = args.flags.get("--project").and_then(|project| {
             agent::activity::Call::start(Path::new(project), &args.command, &args.subcommand)
         });
-        let result = run_and_print(args);
+        if let Some(call) = &activity {
+            let qualifies = match (args.command.as_str(), args.subcommand.as_str()) {
+                ("document", "patch") => {
+                    args.flags.contains_key("--apply-plan") && !args.flags.contains_key("--check")
+                }
+                ("document", "delete-text") => args.flags.contains_key("--apply"),
+                ("document", "correct" | "organize")
+                | ("outline" | "mark", "add" | "update" | "remove")
+                | ("paragraph", "split" | "join")
+                | ("timeline", "edit" | "compose")
+                | ("wave", "move" | "delete" | "mute" | "unmute")
+                | ("edit", "apply" | "undo" | "redo")
+                | ("speech", "enqueue" | "handoff") => true,
+                _ => false,
+            };
+            call.capture(qualifies);
+        }
+        let result = run_and_print(args, activity.as_mut());
         if let Some(call) = activity {
             call.finish(result.as_ref().err().map(|error| error.code));
         }

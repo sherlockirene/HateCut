@@ -55,7 +55,7 @@ pub(super) fn unavailable() -> Error {
     )
 }
 
-fn supported_macos() -> bool {
+pub(super) fn supported_macos() -> bool {
     static MAJOR: OnceLock<Option<u32>> = OnceLock::new();
     MAJOR
         .get_or_init(|| {
@@ -79,7 +79,7 @@ fn supported_macos() -> bool {
 
 fn program() -> Result<PathBuf> {
     if !cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        || !crate::distribution::PUBLIC
+        || (!crate::distribution::PUBLIC && !super::dev_borrow::ENABLED)
         || !supported_macos()
     {
         return Err(unavailable());
@@ -286,7 +286,11 @@ pub(super) fn verified(dir: &Path, trust: &[u8]) -> Result<Ready> {
     } else {
         let package = verified_package(SLOT, &folder, trust)?;
         let manifest = fs::read(folder.join("manifest.json")).map_err(io)?;
-        crate::distribution::check_model_scope(SLOT, &manifest)?;
+        if super::dev_borrow::ENABLED {
+            super::dev_borrow::check_purpose(&manifest)?;
+        } else {
+            crate::distribution::check_model_scope(SLOT, &manifest)?;
+        }
         check_manifest(&manifest)?;
         if !package.files.iter().map(|d| d.name.as_str()).eq(FILES)
             || semver::Version::parse(&package.version).is_err()

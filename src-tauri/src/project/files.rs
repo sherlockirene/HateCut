@@ -44,6 +44,25 @@ pub struct ImportMedia {
     pub stream: Option<usize>,
 }
 
+pub(crate) fn project_location(parent: &Path, title: &str) -> Result<(PathBuf, PathBuf)> {
+    let name = title.replace(['/', '\\', ':'], "-");
+    // Leave room for the database extension and adjacent PCM cache name.
+    if name.is_empty()
+        || matches!(name.as_str(), "." | "..")
+        || title.chars().count() > 180
+        || name.len() + ".podedit.pcm-cache".len() > 255
+        || title.chars().any(char::is_control)
+    {
+        return Err(Error::new(
+            "INVALID_PROJECT_NAME",
+            "请使用有效的项目名称，或缩短名称后重试。",
+        ));
+    }
+    let folder = std::path::absolute(parent).map_err(io)?.join(&name);
+    let output = folder.join(format!("{name}.podedit"));
+    Ok((folder, output))
+}
+
 impl Store {
     pub fn create_project_in(
         parent: &Path,
@@ -62,22 +81,66 @@ impl Store {
         retain: bool,
         cache_budget_mib: Option<u32>,
     ) -> Result<PathBuf> {
+        Self::create_staged(parent, title, items, append, retain, cache_budget_mib, true)
+    }
+
+    pub(crate) fn create_single_recording(
+        parent: &Path,
+        title: &str,
+        input: PathBuf,
+    ) -> Result<(PathBuf, bool)> {
+        let (_, target) = project_location(parent, title.trim())?;
+        let result = Self::create_staged(
+            parent,
+            title,
+            vec![ImportMedia {
+                input: input.clone(),
+                subtitle: None,
+                stream: None,
+            }],
+            true,
+            false,
+            None,
+            false,
+        );
+        match result {
+            Ok(path) => Ok((path, false)),
+            Err(err) if err.code == "PROJECT_FOLDER_EXISTS" => {
+                // Reopen only this exact single-file project. Don't follow aliases,
+                // overwrite names or append the input to another project.
+                if target.canonicalize().ok().as_ref() != Some(&target) {
+                    return Err(err);
+                }
+                let Ok(store) = Self::open(&target) else {
+                    return Err(err);
+                };
+                let Ok(snapshot) = store.snapshot() else {
+                    return Err(err);
+                };
+                if snapshot.assets.len() != 1
+                    || snapshot.assets[0].path.canonicalize().ok().as_ref() != Some(&input)
+                {
+                    return Err(err);
+                }
+                Ok((target, true))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn create_staged(
+        parent: &Path,
+        title: &str,
+        items: Vec<ImportMedia>,
+        append: bool,
+        retain: bool,
+        cache_budget_mib: Option<u32>,
+        prepare_speech: bool,
+    ) -> Result<PathBuf> {
         let budget = super::retention::budget_mib(cache_budget_mib)?;
         let title = title.trim();
-        let name = title.replace(['/', '\\', ':'], "-");
-        // Leave room for the database extension and adjacent PCM cache name.
-        if name.is_empty()
-            || matches!(name.as_str(), "." | "..")
-            || title.chars().count() > 180
-            || name.len() + ".podedit.pcm-cache".len() > 255
-            || title.chars().any(char::is_control)
-        {
-            return Err(Error::new(
-                "INVALID_PROJECT_NAME",
-                "请使用有效的项目名称，或缩短名称后重试。",
-            ));
-        }
-        let folder = std::path::absolute(parent).map_err(io)?.join(&name);
+        let (folder, output) = project_location(parent, title)?;
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
         fs::create_dir(&folder).map_err(|error| {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 Error::new(
@@ -93,9 +156,8 @@ impl Store {
             let stage = tempfile::tempdir_in(&folder).map_err(io)?;
             let store = Self::create_empty(&stage.path().join("new.podedit"))?;
             store.rename_project(title)?;
-            store.ingest_media(items, append)?;
+            store.ingest_media_with_speech(items, append, prepare_speech)?;
             store.set_initial_cache(retain, budget)?;
-            let output = folder.join(format!("{name}.podedit"));
             store.save_copy(&output, Some(&folder))?;
             Ok(output)
         })();
@@ -241,6 +303,15 @@ impl Store {
     }
 
     pub fn ingest_media(&self, items: Vec<ImportMedia>, append: bool) -> Result<()> {
+        self.ingest_media_with_speech(items, append, true)
+    }
+
+    pub fn ingest_media_with_speech(
+        &self,
+        items: Vec<ImportMedia>,
+        append: bool,
+        prepare_speech: bool,
+    ) -> Result<()> {
         let snapshot = self.snapshot()?;
         if snapshot.assets.is_empty() && snapshot.draft.main_sequence.is_none() {
             self.timeline_compose(snapshot.revision, vec![])?;
@@ -265,7 +336,9 @@ impl Store {
                     self.import_track_srt(&asset.id, stream, &subtitle)?;
                 }
             }
-            self.speech_enqueue(&asset.id, stream)?;
+            if prepare_speech {
+                self.speech_enqueue(&asset.id, stream)?;
+            }
             if append {
                 let snapshot = self.snapshot()?;
                 let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;

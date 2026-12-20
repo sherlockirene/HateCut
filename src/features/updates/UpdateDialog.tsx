@@ -128,7 +128,9 @@ export default function UpdateDialog({ disabled }: { disabled: boolean }) {
   }
 
   return <>
-    <button type="button" ref={trigger} disabled={disabled} aria-label={stage === "ready" ? "安装更新" : stage === "downloading" ? "查看下载进度" : "检查更新"} title="软件更新"
+    <button type="button" ref={trigger} className="update-trigger" disabled={disabled}
+      aria-label={stage === "ready" ? "安装更新" : stage === "downloading" ? "查看下载进度 " + progress + "%" : "检查更新"}
+      title={stage === "ready" ? "安装更新" : stage === "downloading" ? "下载进度 " + progress + "%" : "软件更新"}
       onClick={() => {
         prompted = true;
         if (stage === "ready" || stage === "downloading") setOpen(true);

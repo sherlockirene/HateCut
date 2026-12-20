@@ -22,8 +22,8 @@ let status: () => SpeechJob[] | Promise<SpeechJob[]>;
 let nextStatus: SpeechJob[];
 let pauseResult: () => SpeechJob[] | Promise<SpeechJob[]>;
 let startWorker: (path: string) => unknown;
-function Host({ path, serial }: { path: string; serial: number }) {
-  queue = useSpeechJobs(path, serial, event => events(path, event));
+function Host({ path, serial, autoPrepare }: { path: string; serial: number; autoPrepare?: boolean }) {
+  queue = useSpeechJobs(path, serial, event => events(path, event), autoPrepare);
   return null;
 }
 function open(path = "A", serial = 7) {
@@ -168,4 +168,16 @@ it("续租不重复启动工作进程，播放预算维持 650ms 冷却，跳听
   await open("B", 8);
   await act(async () => { await vi.advanceTimersByTimeAsync(120); });
   expect(actionCalls().filter(({ op }) => op === "focus")).toHaveLength(1);
+});
+
+it("明确只打开项目时不自动登记或启动语音，显式加入的任务仍可以运行", async () => {
+  nextStatus = [];
+  await act(async () => root.render(<Host path="A" serial={7} autoPrepare={false} />));
+  await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+  expect(actionCalls().some(call => call.op === "prepare")).toBe(false);
+  expect(workerCalls()).toHaveLength(0);
+  nextStatus = [running];
+  await act(async () => { await vi.advanceTimersByTimeAsync(850); });
+  expect(workerCalls()).toHaveLength(1);
+  expect(actionCalls().some(call => call.op === "prepare")).toBe(false);
 });

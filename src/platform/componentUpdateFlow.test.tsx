@@ -169,7 +169,7 @@ it("更新校验失败可重试，下载跨首页重挂载，验证成功才允�
   await panel.render(null);
   await act(async () => progress().onmessage(71));
   await panel.render(<UpdateDialog disabled={false} />);
-  await press("查看下载进度");
+  await press("查看下载进度 71%");
   expect(panel.element.allText).toContain("71%");
   await act(async () => second.resolve());
   expect(panel.element.allText).toContain("签名验证通过");
@@ -177,4 +177,24 @@ it("更新校验失败可重试，下载跨首页重挂载，验证成功才允�
   expect(requests().slice(-1)[0]).toEqual(["update_install", { version: info.version }]);
   expect(panel.element.allText).toContain("合成安装错误");
   expect(requests().filter(([name]) => name === "update_download").map(([, args]) => args.version)).toEqual([info.version, info.version]);
+});
+
+it("复用正式模型只显示只读状态，不允许安装、修复、移除或设置下载源", async () => {
+  const catalog = { models: ["runtime", "sensevoice", "align", "vad", "punctuate"].map(id => ({
+    id, installed: true, borrowed: true, version: "0.1.0", bytes: 100,
+  })), source: "", override: false, asrModel: "sensevoice", devReuse: { ready: true } };
+  fixture.invoke.mockImplementation(async (command, { op }) => {
+    expect(command).toBe("component_action");
+    if (op === "profiles") return { profiles: [], asrReady: true, asrSelection: "onnx-cpu" };
+    if (op === "list" || op === "catalog") return catalog;
+    throw new Error("复用面板不应发起 " + op);
+  });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  expect(panel.element.allText).toContain("已复用正式版模型 · 只读");
+  expect(panel.element.allText).not.toContain("暂未提供");
+  expect(panel.element.allText).not.toContain("未配置组件下载源");
+  expect(panel.element.allText).not.toContain("选择目录");
+  await press("重新检查");
+  expect(requests().map(([, args]) => args.op)).toEqual(["list", "profiles", "catalog", "profiles"]);
 });

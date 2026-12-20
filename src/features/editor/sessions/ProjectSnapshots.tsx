@@ -105,9 +105,9 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
 
   return <div className="project-snapshots">
     <button type="button" popoverTarget={panelId} className="editor-icon" aria-label="工程版本" title="工程版本">
-      <History size={16} /> <span>版本</span>
+      <History size={16} aria-hidden />
     </button>
-    <section ref={setPanel} id={panelId} popover="auto" className="project-snapshots-panel" aria-label="工程快照列表" aria-busy={busy}
+    <section ref={setPanel} id={panelId} popover="auto" className="project-snapshots-panel content-popover" aria-label="工程快照列表" aria-busy={busy}
       onToggle={event => {
         if (event.newState === "open") void run(reload);
         else {

@@ -1,78 +1,85 @@
-import type { CliActivity } from "../../../platform/cliActivity";
+import { createContext } from "react";
+import type { CliActivity, CliFeedback } from "../../../platform/cliActivity";
 
 export type ActivityView = {
   phase: "idle" | "working" | "complete" | "failed" | "stopped";
   active: boolean;
   call?: CliActivity;
+  feedback?: CliFeedback;
 };
 
 export const idleActivity: ActivityView = { phase: "idle", active: false };
-const graceMs = 700;
-const receiptMs = 1100;
+export const CodexFinishedAt = createContext(0);
+
+export function visibleActivity(view: ActivityView, finished: number) {
+  return view.call?.source === "codex" && (view.call.finishedAt ?? Infinity) <= finished ? idleActivity : view;
+}
+
+export const glowMinimumMs = 1200;
+export const receiptMs = 4000;
+const burstGapMs = 2400;
+const glowCapMs = 3600;
+const noticeCapMs = 8000;
 
 type ActivityState = {
   openedAt: number;
   observed: Map<string, CliActivity>;
+  handled: Map<string, number>;
   view: ActivityView;
-  deadline?: number;
-  parallelFailure?: CliActivity;
+  burst?: { first: number; last: number; glowUntil: number; noticeUntil: number; quotes: number };
 };
 
-// Activity receipts remain discoverable for 10s, including commands that
-// begin and finish between polls. Never slow a running halo or its timeout.
 export function activityPollDelay(state: ActivityState, demo: boolean) {
-  return demo || state.view.active || state.deadline !== undefined ||
-    Array.from(state.observed.values()).some(call => call.status === "running") ? 150 : 600;
+  return demo || state.view.phase !== "idle" ? 150 : 600;
 }
 
 export function initialActivity(openedAt: number): ActivityState {
-  return { openedAt, observed: new Map(), view: idleActivity };
+  return { openedAt, observed: new Map(), handled: new Map(), view: idleActivity };
 }
 
-export function advanceActivity(state: ActivityState, calls: CliActivity[], now: number): ActivityState {
-  const observed = new Map(calls.map((call) => [call.id, call]));
-  const previous = state.observed;
-  const freshResults = calls.filter((call) => {
-    if (call.status === "running") return false;
-    const prior = previous.get(call.id);
-    return prior ? prior.status === "running" : (call.finishedAt ?? call.startedAt) >= state.openedAt;
-  });
-  // A killed command may be pruned in the same poll that discovers the released lock.
-  for (const call of previous.values()) {
-    if (call.status === "running" && !observed.has(call.id)) {
-      freshResults.push({ ...call, status: "stopped" });
+export function advanceActivity(state: ActivityState, calls: CliActivity[], now: number, demo = false): ActivityState {
+  const observed = new Map(calls.map(call => [call.id, call]));
+  const handled = new Map([...state.handled].filter(([, seen]) => now - seen < 15_000));
+  const fresh = calls.filter(call => {
+    if (call.status === "running" || handled.has(call.id) || (!call.feedback && !demo)) return false;
+    const prior = state.observed.get(call.id);
+    return prior ? prior.status === "running"
+      : (call.finishedAt ?? call.startedAt) >= state.openedAt;
+  }).sort((a, b) => (a.finishedAt ?? a.startedAt) - (b.finishedAt ?? b.startedAt));
+
+  if (demo && !fresh.length) {
+    const running = [...calls].reverse().find(call => call.status === "running");
+    if (running) {
+      return { ...state, observed, handled, view: { phase: "working", active: true, call: running },
+        burst: { first: now, last: now, glowUntil: now + glowMinimumMs, noticeUntil: now + receiptMs, quotes: 0 } };
     }
-  }
-  const failure = [...freshResults].reverse().find((call) => call.status === "failed") ?? state.parallelFailure;
-  const current = [...calls].reverse().find((call) => call.status === "running");
-
-  if (current) {
-    const view = state.view.phase === "working" && state.view.call?.id === current.id
-      ? state.view : { phase: "working", active: true, call: current } as const;
-    return { openedAt: state.openedAt, observed, view, parallelFailure: failure };
+    const stopped = [...state.observed.values()].find(call => call.status === "running" && !observed.has(call.id));
+    if (stopped) fresh.push({ ...stopped, status: "stopped" });
   }
 
-  const result = failure ?? freshResults[freshResults.length - 1];
+  for (const result of fresh) handled.set(result.id, now);
+  let { burst, view } = state;
+  const result = fresh[fresh.length - 1];
   if (result && result.status !== "running") {
-    return {
-      openedAt: state.openedAt, observed, deadline: now + graceMs,
-      view: { phase: result.status, active: true, call: result },
+    const grouped = burst && now - burst.last < burstGapMs ? burst : undefined;
+    const first = grouped?.first ?? now;
+    const addedQuotes = fresh.reduce((sum, call) =>
+      sum + (call.feedback?.kind === "quotes" ? call.feedback.count : 0), 0);
+    const quotes = (grouped?.quotes ?? 0) + addedQuotes;
+    burst = { first, last: now, quotes,
+      glowUntil: Math.min(first + glowCapMs, now + glowMinimumMs),
+      noticeUntil: Math.min(first + noticeCapMs, now + receiptMs) };
+    const feedback = result.feedback?.kind === "quotes" ? { kind: "quotes", count: quotes } as const : result.feedback;
+    view = now >= burst.noticeUntil ? idleActivity : {
+      phase: result.status, active: now < burst.glowUntil, call: result, feedback,
     };
+  } else if (burst && view !== idleActivity) {
+    if (now >= burst.noticeUntil) view = idleActivity;
+    else if (view.active && now >= burst.glowUntil) view = { ...view, active: false };
   }
-
-  if (state.deadline !== undefined && now >= state.deadline) {
-    if (state.view.active) {
-      return {
-        openedAt: state.openedAt, observed,
-        deadline: state.view.phase === "failed" ? undefined : now + receiptMs,
-        view: { ...state.view, active: false },
-      };
-    }
-    return { openedAt: state.openedAt, observed, view: idleActivity };
-  }
-  return { ...state, observed };
+  return { ...state, observed, handled, burst, view };
 }
 
 export function dismissActivity(state: ActivityState): ActivityState {
-  return { ...state, view: idleActivity, deadline: undefined };
+  return { ...state, view: idleActivity };
 }

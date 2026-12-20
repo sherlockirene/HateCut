@@ -5,6 +5,20 @@ use super::{
     params, punctuation,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum HandoffState {
+    NotRequested,
+    Empty,
+    Ready,
+    Pending,
+    Queued,
+    Started,
+    Paused,
+    Failed,
+    MissingModels,
+}
+
 #[derive(Serialize)]
 struct SpeechCounts {
     queued: usize,
@@ -99,6 +113,59 @@ impl Store {
                 "paused":job.paused, "failed":job.transcription.failed, "review":job.transcription.review
             })).collect::<Vec<_>>();
         Ok(progress.into())
+    }
+
+    // Judge only the tracks used by the current sequence, not an unrelated
+    // queued track or an alignment/punctuation job after readable ASR.
+    pub(crate) fn speech_handoff_state(&self) -> Result<HandoffState> {
+        let mut connection = self.connect(false)?;
+        connection.busy_timeout(std::time::Duration::ZERO)?;
+        let tx = connection.transaction()?;
+        let snapshot = Self::read(&tx)?.current.with_routes();
+        let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
+        if sequence.clips.is_empty() {
+            return Ok(HandoffState::Empty);
+        }
+        let jobs = Self::speech_status_from(&tx)?;
+        let mut pending = false;
+        let mut queued = false;
+        let mut paused = false;
+        let mut failed = false;
+        let mut text = false;
+        for clip in &sequence.clips {
+            let asset = crate::timeline::find_asset(&snapshot.assets, &clip.source_id)?;
+            let stream = clip.stream.unwrap_or(asset.media.primary_stream_index);
+            let has_text = asset.aligned_streams.contains(&stream);
+            text |= has_text;
+            if let Some(job) = jobs
+                .iter()
+                .find(|j| j.asset_id == asset.id && j.stream == stream)
+            {
+                let count = &job.transcription;
+                if count.running > 0 && !job.paused {
+                    return Ok(HandoffState::Started);
+                }
+                paused |= job.paused && (count.running > 0 || count.queued > 0);
+                queued |= !job.paused && count.queued > 0;
+                failed |= count.failed > 0 || count.cancelled > 0 || count.review > 0;
+                pending |= !has_text && count.done == 0;
+            } else {
+                pending |= !has_text;
+            }
+        }
+        Ok(if queued {
+            HandoffState::Queued
+        } else if paused {
+            HandoffState::Paused
+        } else if failed {
+            HandoffState::Failed
+        } else if pending {
+            HandoffState::Pending
+        } else if text {
+            HandoffState::Ready
+        } else {
+            HandoffState::Empty
+        })
     }
 
     pub fn speech_status(&self) -> Result<Vec<SpeechStatus>> {

@@ -42,7 +42,7 @@ Select an edit trace to see the deleted wording and the surrounding cut. To hear
 
 ## Edit with Codex
 
-Choose **连接 Codex** to install the editing skill. Open a project with a transcript, type `@` in Codex, select **podcast-edit**, and describe the cut you want.
+Choose **安装 Skill** (Install Skill) the first time, or **连接 Codex** (Connect Codex) to check and update an installed skill. Open a project with a transcript, type `@` in Codex, select **podcast-edit**, and describe the cut you want.
 
 > Make a 40-minute rough cut. The guest tells the same story twice. Keep the version where the host asks a follow-up question.
 

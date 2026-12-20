@@ -197,7 +197,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         </>}
         <ChevronUp className="speech-disclosure" size={13} aria-hidden="true" />
     </button>
-    <div id={panelId} ref={panel} popover="auto" className="speech-progress-panel" onToggle={event => {
+    <div id={panelId} ref={panel} popover="auto" className="speech-progress-panel content-popover" onToggle={event => {
       setVisible(event.newState === "open");
       if (event.newState === "closed") {
         issues?.stopListening?.();

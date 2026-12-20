@@ -46,16 +46,49 @@
   font-weight: 620;
 }
 .project-toolbar .project-new:hover:enabled { background: var(--text-muted); }
-.project-appearance { position: relative; }
-.project-appearance:not(:has(select)) { display: none; }
-.project-toolbar .appearance-control { appearance: none; padding-inline-end: 24px; cursor: pointer; }
-.project-appearance svg {
+.project-toolbar-tools { flex-wrap: nowrap; flex: none; gap: 3px; }
+.project-toolbar-tools > button:is(.update-trigger, .component-open) {
+  width: 30px;
+  flex: none;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+.project-codex-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+  margin-inline-start: 7px;
+}
+.project-codex-tools::before {
+  content: "";
   position: absolute;
-  inset-inline-end: 7px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
+  inset: 7px auto 7px -5px;
+  width: 1px;
+  background: var(--border-subtle);
   pointer-events: none;
-  color: var(--text-muted);
+}
+.project-toolbar .project-connect-codex {
+  padding-inline: 7px;
+  color: var(--accent-contrast);
+  background: var(--accent-fill);
+  font-weight: 650;
+}
+.project-toolbar .project-connect-codex:hover:enabled { background: var(--accent-fill-hover); }
+@media (max-width: 630px) {
+  .project-toolbar { width: calc(100% - 20px); gap: 4px; }
+  .project-toolbar-group { gap: 2px; }
+  .project-toolbar-group[aria-label="项目入口"] { flex-wrap: nowrap; }
+  .project-toolbar-group[aria-label="项目入口"] > button { gap: 3px; padding-inline: 4px; }
+  .project-toolbar-tools > button:is(.update-trigger, .component-open), .project-toolbar-tools .appearance-icon { width: 25px; }
+  .project-codex-tools { margin-inline-start: 6px; }
+}
+@media (max-width: 520px) {
+  .project-toolbar { width: calc(100% - 16px); gap: 2px; }
+  .project-toolbar .project-connect-codex { padding-inline: 5px; }
+  .project-toolbar .project-connect-codex, .project-toolbar-group[aria-label="项目入口"] > button { font-size: 11px; }
+  .project-toolbar-tools > button:is(.update-trigger, .component-open), .project-toolbar-tools .appearance-icon { width: 24px; }
 }
 .project-home-shell :is(button, select, input):focus-visible {
   outline: 2px solid var(--text-muted);
@@ -70,7 +103,8 @@
   position: fixed;
   inset: auto max(clamp(12px, 4vw, 44px), 50vw - 380px) auto auto;
   width: min(290px, calc(100vw - 24px));
-  max-height: min(180px, calc(100dvh - 16px));
+  max-height: min(340px, calc(100dvh - 16px));
+  overflow-y: auto;
   margin: 0;
   padding: 12px;
   border: 1px solid var(--border-subtle);
@@ -241,8 +275,6 @@
 }
 .project-empty h2 { color: var(--text-primary); font-size: 16px; font-weight: 620; }
 @media (max-width: 520px) {
-  .project-toolbar { column-gap: 4px; }
-  .project-toolbar button { gap: 4px; padding-inline: 7px; }
   .project-list { padding-inline: 5px; }
   .project-row { gap: 4px; }
   .project-name { gap: 7px; }
@@ -251,3 +283,23 @@
 
 dialog.storage-dialog > p { margin-top: 14px; }
 dialog.storage-dialog summary { overflow-wrap: anywhere; }
+
+.project-home .codex-ready-message {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--text-primary);
+  font-weight: 650;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .project-home .codex-ready-message {
+    background-image: linear-gradient(100deg, var(--accent-text), var(--spoken-ink) 52%, color-mix(in srgb, var(--ruby-11) 85%, var(--text-primary)));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .project-home .codex-ready-message { background: none; color: var(--text-primary); }
+}

@@ -1,0 +1,41 @@
+.codex-finish-preview-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 12px;
+  background: var(--surface-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.codex-finish-preview-options button {
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.codex-finish-preview-options button:is(:hover, [aria-pressed="true"]) { background: var(--control-selected); }
+.codex-finish-preview-options button[aria-pressed="true"] { font-weight: 650; }
+.codex-finish-preview-options button:focus-visible { outline: 2px solid var(--text-muted); }
+.codex-finish-preview[data-finish="color"] .codex-guide > button.codex-guide-trigger {
+  color: var(--gray-12);
+  background: linear-gradient(140deg,
+    color-mix(in srgb, var(--indigo-9) 42%, var(--gray-1)),
+    color-mix(in srgb, var(--indigo-8) 48%, var(--ruby-8)) 53%,
+    color-mix(in srgb, var(--ruby-8) 51%, var(--amber-7)));
+}
+:root.dark .codex-finish-preview[data-finish="color"] .codex-guide > button.codex-guide-trigger {
+  background: linear-gradient(140deg,
+    color-mix(in srgb, var(--indigo-9) 44%, var(--gray-1)),
+    color-mix(in srgb, var(--indigo-11) 56%, var(--ruby-9)) 53%,
+    color-mix(in srgb, color-mix(in srgb, var(--ruby-9) 45%, var(--amber-8)) 75%, var(--gray-1)));
+}
+.codex-finish-preview[data-finish="indigo"] .codex-guide > button.codex-guide-trigger {
+  color: var(--gray-1);
+  background: color-mix(in srgb, var(--indigo-9) 68%, var(--gray-12));
+}
+.codex-finish-preview:is([data-finish="color"], [data-finish="indigo"]) .codex-guide-trigger svg { stroke: currentColor; }
+.codex-finish-preview:is([data-finish="color"], [data-finish="indigo"]) .codex-guide > button.codex-guide-trigger:is(:hover:enabled, [aria-expanded="true"]) {
+  box-shadow: inset 0 0 0 32px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}

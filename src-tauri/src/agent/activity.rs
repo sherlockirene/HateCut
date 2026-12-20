@@ -2,6 +2,7 @@
 use super::{Paths, Result, fs, identity, io};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::Cell,
     fs::File,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -26,9 +27,88 @@ enum Source {
     Codex,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Feedback {
+    Edit,
+    Organize,
+    Quotes { count: u32 },
+    Queued,
+    Exported,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Effects {
+    active: bool,
+    changed: bool,
+    pending_quotes: u32,
+    quotes: u32,
+    queued: bool,
+}
+
+thread_local! { static EFFECTS: Cell<Effects> = Cell::new(Effects::default()); }
+
+pub(crate) fn begin_edit() {
+    EFFECTS.with(|slot| {
+        let mut e = slot.get();
+        if e.active {
+            e.pending_quotes = 0;
+            slot.set(e);
+        }
+    });
+}
+
+pub(crate) fn added_quote(kind: &str) {
+    if kind != "quote" {
+        return;
+    }
+    EFFECTS.with(|slot| {
+        let mut e = slot.get();
+        if e.active {
+            e.pending_quotes = e.pending_quotes.saturating_add(1);
+            slot.set(e);
+        }
+    });
+}
+
+pub(crate) fn committed_edit() {
+    EFFECTS.with(|slot| {
+        let mut e = slot.get();
+        if e.active {
+            e.changed = true;
+            e.quotes = e.quotes.saturating_add(e.pending_quotes);
+            e.pending_quotes = 0;
+            slot.set(e);
+        }
+    });
+}
+
+pub(crate) fn committed_speech_queue() {
+    EFFECTS.with(|slot| {
+        let mut e = slot.get();
+        if e.active {
+            e.queued = true;
+            slot.set(e);
+        }
+    });
+}
+
+pub(crate) fn capture_queue<T>(run: impl FnOnce() -> T) -> (T, bool) {
+    EFFECTS.with(|slot| {
+        let prior = slot.replace(Effects {
+            active: true,
+            ..Effects::default()
+        });
+        let result = run();
+        (result, slot.replace(prior).queued)
+    })
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    location: Option<ReadingLocation>,
     id: String,
     command: String,
     source: Source,
@@ -36,6 +116,16 @@ pub struct Activity {
     started_at: u64,
     finished_at: Option<u64>,
     error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    feedback: Option<Feedback>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReadingLocation {
+    paragraph: usize,
+    offset: u64,
+    length: usize,
+    digest: String,
 }
 
 pub struct Call {
@@ -64,12 +154,14 @@ fn tracked(group: &str, operation: &str) -> bool {
         (
             "document",
             "info" | "read" | "find" | "organize" | "correct" | "patch" | "delete-text" | "export"
-        ) | ("outline", "read" | "add" | "update" | "remove")
+        ) | ("agent", "read")
+            | ("outline", "read" | "add" | "update" | "remove")
             | ("paragraph", "split" | "join")
             | ("mark", "find" | "add" | "update" | "remove")
             | ("timeline", "document" | "edit" | "compose" | "export")
             | ("wave", "move" | "delete" | "mute" | "export")
             | ("edit", "apply" | "undo" | "redo")
+            | ("speech", "handoff" | "enqueue")
     )
 }
 
@@ -118,6 +210,8 @@ impl Call {
                 started_at: now_ms(),
                 finished_at: None,
                 error_code: None,
+                feedback: None,
+                location: None,
             },
         };
         call.publish()?;
@@ -134,7 +228,70 @@ impl Call {
         Ok(())
     }
 
+    pub fn capture(&self, qualifies: bool) {
+        EFFECTS.with(|slot| {
+            slot.set(Effects {
+                active: qualifies,
+                ..Effects::default()
+            })
+        });
+    }
+
+    pub fn locate(&mut self, doc: &serde_json::Value) {
+        use sha2::{Digest, Sha256};
+        if !matches!(self.activity.source, Source::Codex) {
+            return;
+        }
+        let part = &doc["paragraphs"][0];
+        let Some(paragraph) = part["ref"]
+            .as_str()
+            .and_then(|s| s.strip_prefix('P'))
+            .and_then(|s| s.parse().ok())
+        else {
+            return;
+        };
+        let Some(offset) = part["fromChar"].as_u64() else {
+            return;
+        };
+        let Some(text) = part["text"].as_str() else {
+            return;
+        };
+        let fragment: String = text.chars().take(64).collect();
+        self.activity.location = Some(ReadingLocation {
+            paragraph,
+            offset,
+            length: fragment.chars().count(),
+            digest: super::hex(&Sha256::digest(fragment.as_bytes())),
+        });
+    }
+
     pub fn finish(mut self, error_code: Option<&str>) {
+        let effects = EFFECTS.with(Cell::take);
+        if error_code.is_none() {
+            self.activity.feedback = if effects.queued {
+                Some(Feedback::Queued)
+            } else if effects.changed {
+                if effects.quotes > 0 {
+                    Some(Feedback::Quotes {
+                        count: effects.quotes,
+                    })
+                } else if matches!(
+                    self.activity.command.split_once(' '),
+                    Some(
+                        ("mark" | "outline" | "paragraph", _)
+                            | ("document", "organize" | "correct")
+                    )
+                ) {
+                    Some(Feedback::Organize)
+                } else {
+                    Some(Feedback::Edit)
+                }
+            } else if self.activity.command.ends_with(" export") {
+                Some(Feedback::Exported)
+            } else {
+                None
+            };
+        }
         self.activity.status = if error_code.is_some() {
             Status::Failed
         } else {
@@ -142,7 +299,28 @@ impl Call {
         };
         self.activity.error_code = error_code.map(str::to_owned);
         self.activity.finished_at = Some(now_ms());
-        let _ = self.publish();
+        if self.publish().is_ok()
+            && matches!(self.activity.source, Source::Codex)
+            && matches!(
+                self.activity.feedback,
+                Some(
+                    Feedback::Edit
+                        | Feedback::Organize
+                        | Feedback::Quotes { .. }
+                        | Feedback::Queued
+                )
+            )
+        {
+            match self.activity.feedback {
+                Some(Feedback::Quotes { count }) => {
+                    super::work::committed("quotes", Some(count.into()))
+                }
+                Some(Feedback::Organize) => super::work::committed("organized", None),
+                Some(Feedback::Edit) => super::work::committed("edited", None),
+                _ => {}
+            }
+            super::foreground::pulse();
+        }
     }
 }
 

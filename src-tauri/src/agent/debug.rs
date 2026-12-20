@@ -97,8 +97,18 @@ fn find_logs(
                 .filter(|name| name.starts_with("rollout-"))
                 .and_then(|name| name.strip_suffix(".jsonl"))
                 .and_then(|name| name.get(name.len().checked_sub(36)?..));
-            if let Some(id) = id.filter(|id| pending.remove(*id)) {
-                logs.insert(id.into(), entry.path());
+            if let Some(id) = id {
+                let key = if pending.contains(id) {
+                    id.into()
+                } else if pending.iter().any(|v| v.len() == 64) {
+                    use sha2::Digest;
+                    super::hex(&sha2::Sha256::digest(id.as_bytes()))
+                } else {
+                    continue;
+                };
+                if pending.remove(&key) {
+                    logs.insert(key, entry.path());
+                }
             }
         }
     }
@@ -233,6 +243,19 @@ fn resolve_file(
         ));
     }
     Ok(file)
+}
+
+pub(super) fn live_log(key: &str) -> Option<PathBuf> {
+    if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dir = codex_root().ok()?.join("sessions");
+    if !fs::symlink_metadata(&dir).ok()?.is_dir() {
+        return None;
+    }
+    let mut logs = HashMap::new();
+    find_logs(&dir, 5, &mut HashSet::from([key.to_owned()]), &mut logs);
+    logs.remove(key)
 }
 
 #[cfg(test)]

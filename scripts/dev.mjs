@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join, delimiter } from "node:path";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
-import { desktopPids, waitUntil } from "./dev-support.mjs";
+import { prepareDevSpeech } from "./native-speech/dev-worker.mjs";
+import { developmentPids, waitUntil } from "./dev-support.mjs";
 
 const { build } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
 const url = new URL(build.devUrl);
@@ -18,7 +19,7 @@ function portAvailable() {
   });
 }
 
-async function closeDesktop() {
+async function closeDesktop(target) {
   if (process.platform === "win32") {
     run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
       $ErrorActionPreference = 'Stop'
@@ -29,7 +30,7 @@ async function closeDesktop() {
         }`]);
     return;
   }
-  const find = () => desktopPids(run("ps", ["-U", String(process.getuid()), "-o", "pid=,comm="]));
+  const find = () => developmentPids(run("ps", ["-U", String(process.getuid()), "-o", "pid=,comm="]), target);
   const pids = find();
   if (!pids.length) return;
   console.log("正在关闭旧版应用…");
@@ -58,7 +59,14 @@ async function main() {
     execSync("pnpm install --frozen-lockfile", { stdio: "inherit" });
   }
   const { default: tauri } = await import("@tauri-apps/cli/main.js");
-  await closeDesktop();
+  let target;
+  if (process.platform === "darwin") {
+    const metadata = JSON.parse(run("cargo", ["metadata", "--manifest-path", "src-tauri/Cargo.toml", "--no-deps", "--format-version", "1"]));
+    target = metadata.target_directory;
+    const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+    Object.assign(process.env, prepareDevSpeech({ target, version }));
+  }
+  await closeDesktop(target);
   await waitUntil(portAvailable, `开发端口 ${url.port} 仍被占用，请确认之前的开发进程已结束。`);
   // Let Tauri compute Cargo's target, profile and features for both binaries.
   // An explicit runner in a caller's config or flags can still override this default.

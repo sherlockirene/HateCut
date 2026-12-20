@@ -1,3 +1,4 @@
+import AgentDebugMenu from "../activity/AgentDebugMenu";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import ProjectSnapshots from "../sessions/ProjectSnapshots";
@@ -95,6 +96,7 @@ const cutRows = mainTimelineRows({
   })),
 }, [asset], { [asset.id]: peaks });
 const workspace = projectMainSequence(sequence, [asset]);
+const plainWorkspace = projectMainSequence({ ...sequence, words: words.map(word => ({ ...word, heading: undefined })) }, [asset]);
 const outlineHeadings: NonNullable<MainSequenceDocument["words"][number]["heading"]>[] = [
   { level: 1, title: "机器人工坊" },
   { level: 2, title: "两条传送带和不同颜色的积木" },
@@ -160,8 +162,8 @@ const previewIssues: SpeechIssueAccess["load"] = async (filter, offset) => {
   return { items, total, nextOffset: offset + items.length < total ? offset + items.length : null };
 };
 
-function Workbench({ scene, processingState = "running", layoutStorage }: {
-  scene: Scene; processingState?: ProcessingState; layoutStorage?: EditorLayoutStorage;
+function Workbench({ scene, processingState = "running", layoutStorage, codexGuide = false }: {
+  scene: Scene; processingState?: ProcessingState; layoutStorage?: EditorLayoutStorage; codexGuide?: boolean;
 }) {
   const [cursor, setCursor] = useState(chapterStart + (scene === "playback" ? 11.5 : 0));
   const [playing, setPlaying] = useState(scene === "playback");
@@ -193,8 +195,11 @@ function Workbench({ scene, processingState = "running", layoutStorage }: {
   }, [playing]);
 
   return <App layoutStorage={layoutStorage} versionControl={<ProjectSnapshots path="preview" revision={1} onRestore={async () => {}} />} projectTitle="合成演示 · 机器人工坊"
-    demo={scene === "outline" ? outlineWorkspace : scene === "correction" ? projectMainSequence(previewDocument, [asset]) : workspace}
-    sourceMarks={scene === "controls" ? previewMarks : undefined}
+    demo={scene === "outline" ? outlineWorkspace : scene === "correction" ? projectMainSequence(previewDocument, [asset]) : codexGuide && scene === "reading" ? plainWorkspace : workspace}
+    sourceMarks={scene === "controls" || codexGuide && scene === "outline" ? previewMarks : undefined}
+    onCopyCodex={codexGuide ? async () => {} : undefined}
+    guideClips={codexGuide ? sequence.timeline.clips : undefined}
+    debugTools={codexGuide ? <AgentDebugMenu path="preview" /> : undefined}
     onCorrectText={scene === "correction" ? async (ids, _, text) => { setTextEdits((current) => ({ ...current, [ids[0]]: text })); } : undefined}
     onHome={() => { setPlaying(false); setCursor(chapterStart); }}
     sourceTrack={{
@@ -245,10 +250,16 @@ function showAsset(canvasElement: HTMLElement) {
 const meta = {
   title: "编辑器/主工作区",
   component: Workbench,
-  beforeEach() {
+  beforeEach({ parameters }: { parameters: { guideSessions?: number } }) {
     const snapshots = [{ id: 1, name: "转写完成", createdMs: Date.now(), durationFrames: sampleCount, addedBytes: 4096 }];
     let id = 1;
     mockIPC((command, args) => {
+      if (command === "agent_debug_files") return {
+        progress: false,
+        sessions: Array.from({ length: parameters.guideSessions ?? 0 }, (_, index) => ({
+          id: "synthetic-" + index, title: "合成会话 " + (index + 1), available: true,
+        })),
+      };
       if (command !== "project_snapshot") return;
       const action = (args as { action: { op: string; name: string; id: number } }).action;
       if (action.op === "list") return [...snapshots];

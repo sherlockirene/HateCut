@@ -75,7 +75,13 @@ pub fn run() {
             }
         })
         .manage(agent::Windows::default())
+        .manage(agent::foreground::FocusHistory::default())
         .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Focused(false)) {
+                window
+                    .state::<agent::foreground::FocusHistory>()
+                    .left_window();
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 project::background::close_window(window.label());
                 let _ = window.state::<agent::Windows>().set(window.label(), None);
@@ -92,14 +98,18 @@ pub fn run() {
             for arg in std::env::args_os().skip(1) {
                 project_commands::open_event(app.handle(), arg.into());
             }
+            agent::foreground::observe(app.handle().clone());
             mark(Step::Configured);
             Ok(())
         })
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let mut focus = args.len() <= 1;
             for arg in args.into_iter().skip(1) {
-                project_commands::open_event(app, arg.into());
+                let path = std::path::PathBuf::from(arg);
+                focus |= !agent::speech_handoff::is_request(&path);
+                project_commands::open_event(app, path);
             }
-            if let Some(window) = app.get_webview_window("main") {
+            if focus && let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -138,13 +148,22 @@ pub fn run() {
             desktop::snapshot_commands::project_snapshot,
             desktop::agent_commands::active_project,
             desktop::agent_commands::project_cli_activity,
+            desktop::agent_commands::codex_foreground,
+            desktop::agent_commands::codex_updates,
+            desktop::agent_commands::codex_follow,
             desktop::agent_commands::connect_codex,
+            desktop::agent_commands::codex_skill_status,
+            desktop::agent_commands::open_codex_skill,
+            desktop::agent_commands::restore_codex_skill,
             desktop::agent_commands::copy_codex_handoff,
             desktop::agent_commands::agent_debug_files,
             desktop::agent_commands::agent_debug_action,
             desktop::agent_commands::speech_performance,
             live_commands::live_action,
             project_commands::project_take_open,
+            project_commands::project_take_prepared,
+            project_commands::project_report_prepared,
+            project_commands::project_start_prepared,
             project_commands::project_audio,
             project_commands::project_probe,
             project_commands::project_files,

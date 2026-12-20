@@ -1,10 +1,10 @@
 # 调用约定
 
-使用用户指定的 CLI，否则优先当前用户目录下的 `.local/share/podcast-desktop/agent/podcastctl`（Windows 加 .exe），再尝试 PATH。找不到时提示首页「连接 Codex」。首次检查 `agent status` 的 compatible 和 skillMatches，旧版不支持时请重新连接，保护自定义文件。命令帮助是纯文本，业务读取 JSON 的 ok、result 或 error.code。
+使用用户指定的 CLI，否则优先当前用户目录下的 `.local/share/podcast-desktop/agent/podcastctl`（Windows 加 .exe），再尝试 PATH。找不到时提示首页「连接 Codex」。首次检查 `agent status` 的 compatible 和 skillMatches，旧版不支持时请重新连接，保护自定义文件。首页提示 Skill 可更新时，可同时更新随包 CLI；桌面的操作回执不改变命令输出。缺少预期命令时查对应子命令帮助，缺能力就说明需更新的入口，不猜参数或改用界面。命令帮助是纯文本，业务读取 JSON 的 ok、result 或 error.code。
 
-`project current` 返回 current、projects。后续命令统一带 `--project "$P" --project-id "$ID"`，值取 current.path、current.projectId 或用户选中的 projects 项。用户给路径时首次 document info 取 projectId。PROJECT_CHANGED 或工程丢失时停止写入。不要把工程路径交给 shell 当代码执行。零个活动工程提示打开工程，多个工程请用户选择。后续保持原工程绑定。下列命令省略二进制及工程参数。JSON 存在本机独立临时目录，不把整篇文稿复制到工作区。
+`project current` 返回 current、projects。后续命令统一带 `--project "$P" --project-id "$ID"`，值取 current.path、current.projectId 或用户选中的 projects 项。用户给路径时首次 document info 取 projectId。PROJECT_CHANGED 或工程丢失时停止写入。不要把工程路径交给 shell 当代码执行。没有活动工程时仍可按指定录音或工程路径继续；候选不唯一才让用户选择。后续保持原工程绑定。下列命令省略二进制及工程参数。JSON 存在本机独立临时目录，不把整篇文稿复制到工作区。
 
-- 确认工程后，先执行一次 `agent bind-session --project "$P" --project-id "$ID"`，包括通过 project current 找到的工程。CLI 从当前 Codex 环境自动取会话 ID，记录仅供本机调试。同一工程与会话可安全重复登记。环境没有会话 ID 或绑定失败时继续用户任务。
+- 制作任务确认工程后，先执行一次 `agent bind-session --project "$P" --project-id "$ID"`，包括通过 project current 找到的工程。CLI 从当前 Codex 环境自动取会话 ID，记录仅供本机调试。同一工程与会话可安全重复登记。环境没有会话 ID 或绑定失败时继续用户任务。
 - `document info` 读 durationMs、charCount、sectionCount、markCount、alignment、transcription。textCoverageMs 是字幕覆盖的声音区间，静音不在内。ASR 未完成时明确已读范围，不把空白当可删内容。
 - `document read --max-chars N` 自选页长，可加 --section、--mark、--emotion。续页传 --cursor 和相同筛选。用 `document find --text "原话"` 查上下文。不要从源轨或 SRT 代替剪后正文。
 - 修改前 `snapshot create --text "粗剪前 · 访谈主题"`，保存返回的快照编号。失败时先解决再批改。用同一份最新回复的 revision、change 填 baseRevision、baseChange。
@@ -24,14 +24,19 @@
 - `edit undo --base-revision N` 仅用于确认最后一批属于当前任务时。恢复指定版本先 snapshot list 核实，再 snapshot restore --id ID --base-revision N，告知用户会回退该版本后的编辑。
 
 
+## 工作阶段
+
+- 在确认对象后，首次读稿执行 `agent work --stage reading`，保存返回的 id 为 ROUND。若直接分析或剪辑则用实际起始阶段。随工作变化调用 `agent work --id "$ROUND" --stage analysis`。阶段可用 reading（阅读）、analysis（梳理）、selection（选材）、organize（写大纲）、editing（剪辑）、saving（保存进度）。仅报实际工作，不为演示空跑。每页读取已有反馈，不逐页重新开始。
+- 回答前带同一个 --id 报 done（本轮完成）、waiting（等用户取舍）或 failed（无法继续）。超过三分钟无上报会淡出，STALE_WORK 时不在同一轮反复抢焦点。不自动轮询。诊断可见性用 `agent work --stage status`。window 为最近一次本轮激活后采样，frontmost、focused、visible、onActiveSpace、unoccluded 应为真，minimized 应为假；缺值表示未知。不要用光晕组件状态推断用户看见了。
+
 ## 批量整理与恢复
 
 - 每页存 stage=reading、revision、change、页长、nextCursor、本页 text 数组的 SHA-256、摘要、候选 at 和取舍理由。页文件保留在任务私有临时目录。恢复时先读当前版本笔记。同版从游标继续；同一版本分支改稿后重新分页比较指纹，只复用匹配前缀的判断。明确开始新任务时重新验收选材。
 - 写入前将 stage=ready_to_organize、编号、成片映射和完整输入存入进度。输入含 baseRevision、baseChange、operations；每条可为 add_heading（at、level、title、summary）、add_mark（at、kind、note）、split_paragraph 等。父子标题用不同的原话起点，否则同一位置后写的标题会覆盖先写的标题。保存一次带批次号的快照，用 document organize --input FILE --operation-id ID 提交。
-- 待提交阶段中断，先查 timeline operation --id ID。已有回执就回读工程。没有回执且版本一致时重放原输入；版本变化时核实原话和现有结构，修改批次用新编号。核验大纲与标记后保存最新版本、回执、快照和映射。开放式剪辑进入 awaiting_direction，已执行剪辑进入 editing。
-- document correct 修正文字。document export --input FILE --output FILE 导出含 baseRevision、baseChange 和 at 的原话范围；timeline export --base-revision N --output FILE 导出整期。查验文件、采样数及范围，避免覆盖已有导出文件。
+- 待提交阶段中断，先查 timeline operation --id ID。已有回执就回读工程。没有回执且版本一致时重放原输入；版本变化时核实原话和现有结构，修改批次用新编号。核验大纲与标记后保存最新版本、回执、快照和映射。本轮正式粗剪尚未确认时进入 awaiting_direction；已确认并开始剪辑后进入 editing。
+- `document correct` 只修正文字。导出须有用户明确授权，且只导出确认的范围：整集用 `timeline export --base-revision N --output FILE`；按原话选段用 `document export --input FILE --output FILE`，JSON 包含同一版的 baseRevision、baseChange 和 at。两个命令都从当前成片主序列导出，不读取所选源轨。不要把时间范围、源轨或选段 JSON 传给整集导出，也不要用时间或源轨参数替代选段 JSON。指代不清先核实，不能用整集代替选段。查验 WAV、采样数及范围，不覆盖已有文件。
 
 ## 粗剪批次与恢复
 
-- 随进度保存目标和预算、轮次、逐节去向、下一章及当前 revision/change。每批预览后、应用前保存补丁输入、plan、预期正文和痕迹变化。记录预览前已有的相关痕迹。提交成功后保存回执、实际时长和下一步。局部补读用 `document read --mark M1`、`--section` 或 `document find`。
+- 随进度保存轮次、用户已确认的本轮粗剪时长或区间、原数字含义、方向、逐节去向、下一章及当前 revision/change。没有确认记录的任务仍停在 awaiting_direction，不能据猜测开始删移。每批预览后、应用前保存补丁输入、plan、预期正文和痕迹变化。记录预览前已有的相关痕迹。提交成功后保存回执、实际时长和下一步。局部补读用 `document read --mark M1`、`--section` 或 `document find`。
 - 中断后读取当前版本进度及 `document info`。若待提交批次的基线仍一致，复核计划后可用原补丁和 plan 应用。版本变了则先用 `document traces` 和局部原话核对痕迹、删除内容、移位及其顺序。确认已生效就补记结果并继续。无法确认时保留已生效的操作，只对尚需执行的范围重新定位和预览。Patch 的 plan 用于绑定预览，整理命令的 operation ID 用于查询回执。

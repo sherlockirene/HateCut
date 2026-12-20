@@ -97,7 +97,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const [plan, setPlan] = useState<Id>();
   const pendingResume = useRef(false);
   function resumePending(snapshot: State) {
-    if (!snapshot.override && mounted.current && pendingResume.current &&
+    if (!snapshot.override && snapshot.devReuse?.ready !== false && mounted.current && pendingResume.current &&
       speechReady(installedIds(snapshot.models), snapshot.asrModel)) {
       pendingResume.current = false;
       ready.current?.();
@@ -142,6 +142,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       if (id) {
         setState(old => old && ({ ...old, asrModel: next.current === "python" ? null :
           next.asrSelection === "apple-coreml" ? "sensevoice-coreml" : "sensevoice" }));
+        if (state?.devReuse) await refresh("");
         setError("");
         setNotice(next.asrReady === false ? "请安装所选转写模型后再开始任务。" : "已启用，后续转写使用新后端");
         if (readyOnly && state && !alreadyInstalled) {
@@ -182,7 +183,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       ref.current?.showModal();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
-      else void refresh(selectedDirectory);
+      else if (!local.devReuse) void refresh(selectedDirectory);
     } catch (e) {
       if (!automatic) { ref.current?.showModal(); report(e); }
     }
@@ -230,6 +231,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const needsRuntime = !installed.includes("runtime");
   const offline = state?.source?.startsWith("/");
   const noSource = state?.source === "";
+  const borrowed = state?.devReuse;
   const reference = state?.referenceConsent;
   const referenceLocked = reference?.configured === true && !reference.accepted;
   const referenceCatalogFailed = reference?.accepted === true && !referenceLocalOnly && (!!referenceRetryTarget || (!complete && !canInstall(missing)));
@@ -248,7 +250,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
 
   function requestInstall(target: Target, activate?: AsrId) {
-    if (disabled) return;
+    if (disabled || borrowed) return;
     if (referenceLocked && target !== "media") {
       setError("");
       setReferenceAgreement(true);
@@ -473,7 +475,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       state?.asrModel, profiles) : undefined;
     const asrId = isAsr(id) ? id : undefined;
     const readyToEnable = !state?.override && profiles?.override !== true &&
-      (id !== "sensevoice-coreml" || sharedReady);
+      ((!borrowed && id !== "sensevoice-coreml") || sharedReady);
     const installingToEnable = asrId && !present && readyToEnable && asr?.action === "安装并启用";
     const resumeIntent = paused?.target === id ? paused : undefined;
     const same = present && version === available?.version;
@@ -490,7 +492,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     return <div className="component-row" key={id}>
       <div className="component-name"><Icon size={18} aria-hidden />
         <div><strong>{name}</strong>{"backend" in row && <span className="component-backend">{row.backend}</span>}
-          <small>{working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : pendingRepair ? "需要校验修复" :
+          <small>{item.borrowed ? (asr?.state === "在用" ? "在用 · " : "") + "已复用 · 正式版" :
+            borrowed && id !== "media" ? "未能复用" : working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : pendingRepair ? "需要校验修复" :
             asr ? asr.state + (present && version ? " · " + version : "") : present ? "已安装 · " + (version ?? "") : description}</small>
           {present && item.removeBlocked && !state?.removalBusy && <small>{item.removeBlocked}</small>}
         </div>
@@ -499,9 +502,12 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         aria-label={name + (urls.length ? " 下载来源 " + provider(urls[0]) : " 模型详情")} title={urls.join("\n") || undefined}
         onClick={() => setExpanded(selected ? undefined : id)}>{urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
         : <small className="component-provider">—</small>}
-      <small className="component-size" title={present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
+      <small className="component-size" title={item.borrowed ? "正式版已有文件，开发版不重复占用空间" : present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
       <div className="component-actions">
-        {batching ? null : working ? <button type="button" onClick={() => {
+        {borrowed ? (item.borrowed && asr?.action === "启用" && asrId ?
+          <button type="button" disabled={disabled || !profiles || !readyToEnable}
+            onClick={() => void loadProfiles(asrProfiles[asrId], true)}>启用</button> :
+          item.borrowed ? <small>只读</small> : null) : batching ? null : working ? <button type="button" onClick={() => {
           pauseRequested.current = id; void request("pause", id).catch(report);
         }}>暂停</button>
           : confirm === id || plan === id ? <>
@@ -555,7 +561,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
 
   return <>
-    <button type="button" className="component-open" onClick={() => void show()}>
+    <button type="button" className="component-open" title={onReady ? "安装语音组件" : "模型与组件"} onClick={() => void show()}>
       <PackageOpen size={15} aria-hidden />{onReady ? "安装语音组件" : "模型与组件"}
     </button>
     <dialog ref={ref} className="component-manager" aria-label="模型与组件"
@@ -572,7 +578,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
             batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
             checking ? "正在核对下载来源…" :
             enablingReference ? "正在确认参考用途…" :
-            notice || (complete ? requiredRepair ? "有组件需要校验修复" : "当前语音组件已就绪" :
+            notice || (borrowed ? borrowed.ready ? "已复用正式版模型 · 只读" : "需要检查正式版模型" :
+              complete ? requiredRepair ? "有组件需要校验修复" : "当前语音组件已就绪" :
               referenceLocked || referenceLocalOnly ? "可安装推荐模型" :
               referenceCatalogFailed ? "未能核对模型下载来源" : noSource ? "未配置组件下载源" :
               canInstall(missing) ? (offline ? "待安装 " : "待下载 ") + formatCacheBytes(amount) : "检查组件来源后重试")}</span>
@@ -584,11 +591,13 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
             void request("pause", "setup").catch(e => { setPausing(false); report(e); });
           }}>暂停全部</button> : referenceCatalogFailed ? <button type="button" className="component-primary"
           disabled={disabled} onClick={() => void retryReferenceCheck()}>重试检查</button> :
-          (!complete || referenceLocked) && <button type="button" className="component-primary"
+          !borrowed && (!complete || referenceLocked) && <button type="button" className="component-primary"
             disabled={disabled || (!referenceLocked && !referenceLocalOnly && !canInstall(missing))}
             onClick={() => requestInstall("all")}>{paused?.target === "all" ? "继续" : retryReferenceInstall ? "重试安装" :
               reference?.configured ? "安装推荐模型" : "一键安装"}</button>}
       </div>
+      {borrowed && <p role={borrowed.issue ? "alert" : undefined}>{borrowed.issue ??
+        "开发版直接使用正式版的已校验模型，不复制或下载。安装、修复和移除请在正式版进行。"}</p>}
       {profileError && <p role="alert">{profileError}</p>}
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
       {error && !referenceAgreement && <p role="alert">{error}</p>}
@@ -603,11 +612,11 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         </section>
         {items.filter(item => !isAsr(item.id)).map(renderRow)}
       </div>
-      {!checking && noSource && !referenceLocked && <p>已安装的模型仍可使用。要安装或修复组件，请在「高级选项」选择已签名的离线目录或指定下载源。</p>}
+      {!borrowed && !checking && noSource && !referenceLocked && <p>已安装的模型仍可使用。要安装或修复组件，请在「高级选项」选择已签名的离线目录或指定下载源。</p>}
       {!checking && !noSource && <p>{needsRuntime ? "首次安装模型会自动安装共用运行库。" : ""}基础 FFmpeg 已内置。</p>}
       {!checking && [...new Set(items.filter(i => i.id !== "media").map(i => i.error?.message).filter(Boolean))].map(message =>
         <p key={message} role="alert">{message}</p>)}
-      <details className="component-settings">
+      {!borrowed && <details className="component-settings">
         <summary>高级选项 · 组件来源</summary>
         {advanced && profiles && <NativeProfileControl data={profiles} busy={disabled || !!plan || !!confirm}
           onChange={id => void loadProfiles(id)} advanced />}
@@ -619,9 +628,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
           <button type="button" disabled={disabled} onClick={() => { selectedDirectory = source.trim().startsWith("/") ? source.trim() : ""; void refresh(); }}>应用</button>
         </div>
         <p>清单来源 · {state?.source || "未配置"}</p>
-      </details>
+      </details>}
       <div className="component-bottom">
-        <button type="button" disabled={disabled} onClick={() => { void refresh(); void loadProfiles(); }}>重新检查</button>
+        <button type="button" disabled={disabled} onClick={() => { void refresh(borrowed ? "" : undefined); void loadProfiles(); }}>重新检查</button>
         {suggest && onSubtitle && !running && <button type="button" onClick={() => { ref.current?.close(); onSubtitle(); }}>选择已有字幕</button>}
         <button type="button" onClick={() => ref.current?.close()}>{running ? "后台继续" : "完成"}</button>
       </div>

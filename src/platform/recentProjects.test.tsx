@@ -7,12 +7,15 @@ import AppShell from "../app/AppShell";
 import type ProjectHome from "../features/projects/ProjectHome";
 import type ImportPage from "../features/projects/import/ImportPage";
 import type { ProjectEntry } from "./projects";
+import type { PreparedAgentProject } from "./nativeProjects";
 
 type HomeProps = ComponentProps<typeof ProjectHome>;
 type Demo = { home?: (path?: string) => string };
 const state = vi.hoisted(() => ({
   ipc: vi.fn(),
   listen: vi.fn(),
+  listenPrepared: vi.fn(),
+  listenWork: vi.fn(),
   choose: vi.fn(),
   listenDrop: vi.fn(),
   unlistenDrop: vi.fn(),
@@ -28,8 +31,9 @@ const state = vi.hoisted(() => ({
   desktop: true,
   home: undefined as HomeProps | undefined,
   receiveOpen: undefined as (() => void) | undefined,
+  receivePrepared: undefined as (() => void) | undefined,
   demo: undefined as Demo | undefined,
-  editor: undefined as { path: string; onHome(): void } | undefined,
+  editor: undefined as { path: string; autoSpeech?: boolean; onHome(): void } | undefined,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: state.ipc, isTauri: () => state.desktop }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: state.listen }));
@@ -37,6 +41,9 @@ vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({ onDragDr
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: state.choose, save: state.save }));
 vi.mock("./projects", async original => ({
   ...await original<typeof import("./projects")>(), listProjects: state.listProjects,
+}));
+vi.mock("./nativeProjects", async original => ({
+  ...await original<typeof import("./nativeProjects")>(), listenForPreparedAgentProjects: state.listenPrepared, listenForCodexWork: state.listenWork,
 }));
 vi.mock("./startup", () => ({
   recentLoaded: state.recentLoaded, sizesLoaded: state.sizesLoaded, homeCommitted: vi.fn(), copyStartup: vi.fn(),
@@ -69,6 +76,8 @@ vi.mock("../features/components/ComponentManager", () => ({ default: () => null 
 vi.mock("../shared/theme/AppearanceControl", () => ({ AppearanceControl: () => null }));
 vi.mock("../shared/confirmation/ConfirmationDialog", () => ({ default: () => null }));
 
+const demoSkill = { state: "modified", canOpen: true, ticket: "synthetic-ticket",
+  installedVersion: "1.2.0", bundledVersion: "1.3.0" };
 const recentKey = "podcast-source-projects";
 const fileA = "/fixture/a.podedit", fileB = "/fixture/b.podedit";
 const linked = (path: string, name: string, updated = 10): ProjectEntry => ({
@@ -102,12 +111,16 @@ function click(label: string) {
   host.dispatchEvent(event);
 }
 let eventLog: string[];
+let nativeForeground: boolean;
+let readyFromAgent: PreparedAgentProject[];
 let installing: boolean;
 
 beforeEach(() => {
   vi.resetAllMocks();
   state.desktop = true;
-  state.home = state.demo = state.editor = state.receiveOpen = state.importSheet = undefined;
+  state.home = state.demo = state.editor = state.receiveOpen = state.receivePrepared = state.importSheet = undefined;
+  readyFromAgent = [];
+  nativeForeground = true;
   storage = new Map();
   installing = false;
   eventLog = [];
@@ -122,14 +135,27 @@ beforeEach(() => {
     state.receiveOpen = receive;
     return state.unlisten;
   });
+  state.listenWork.mockResolvedValue(() => {});
+  state.listenPrepared.mockImplementation(async receive => { state.receivePrepared = receive; return () => {}; });
   state.ipc.mockImplementation(async (name: string, args?: { path: string }) => {
     if (name === "active_project") return;
     if (name === "multitrack_open" && args) return replies.openProject(args.path);
     if (name === "project_take_open") return replies.pendingOpen();
+    if (name === "project_take_prepared") return readyFromAgent.splice(0);
+    if (name === "project_start_prepared" || name === "project_report_prepared") return;
     if (name === "wave_clear_cache") return 1024;
     if (name === "project_relink") return replies.relink();
     if (name === "project_probe") return replies.probe();
     if (name === "connect_codex") return replies.connect();
+    if (name === "codex_skill_status") return demoSkill;
+    if (name === "codex_updates" || name === "codex_follow") return (args as {enabled?: boolean})?.enabled ?? false;
+    if (name === "codex_foreground") {
+      const enabled = (args as { enabled?: boolean } | undefined)?.enabled;
+      if (typeof enabled === "boolean") nativeForeground = enabled;
+      return nativeForeground;
+    }
+    if (name === "open_codex_skill") return;
+    if (name === "restore_codex_skill") return { status: { ...demoSkill, state: "current" }, backupPath: "synthetic-backup" };
     if (name === "project_create_in") return replies.create();
     if (["project_rename", "project_delete", "project_reveal", "project_save_as", "project_package"].includes(name)) return replies.manage(name);
     if (name === "project_files" && args) {
@@ -138,7 +164,7 @@ beforeEach(() => {
     }
     throw new Error("Unexpected Tauri request: " + name);
   });
-  const targetWindow = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, scrollTo: vi.fn() });
+  const targetWindow = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, scrollTo: vi.fn(), setTimeout: (f: () => void, t: number) => setTimeout(f,t), clearTimeout: (id: number) => clearTimeout(id) });
   // Run the real AppShell effects and callbacks. Platform children are fakes,
   // and the real Home renders its markup separately (no OS/browser IO).
   const ownerDocument = Object.assign(new EventTarget(), {
@@ -169,6 +195,7 @@ async function unmount() {
 }
 afterEach(async () => {
   await unmount();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -578,6 +605,192 @@ it("首页交接仅由用户点击触发，准备失败不声称成功", async (
   expect(calls("connect_codex")).toHaveLength(0);
   await expect(currentHome().onConnectCodex?.()).rejects.toThrow("集成文件未就绪");
   replies.connect = () => ({ connected: true });
-  expect(await currentHome().onConnectCodex?.()).toContain("已连接 Codex");
+  expect(await currentHome().onConnectCodex?.()).toBe("已就绪！打开 Codex，使用 $podcast-edit 技能，就可以整理大纲、标记金句或做粗剪。快去试试吧！");
   expect(calls("connect_codex")).toEqual([undefined, undefined]);
+});
+
+
+it("首页只检查 Skill 版本，显式操作才打开、安装或携带确认快照恢复", async () => {
+  await openHome();
+  const skill = currentHome().skillVersion!;
+  expect(await skill.check()).toEqual(demoSkill);
+  expect(calls("codex_skill_status")).toEqual([undefined]);
+  for (const action of ["connect_codex", "open_codex_skill", "restore_codex_skill"]) {
+    expect(calls(action)).toHaveLength(0);
+  }
+  await skill.open();
+  expect(calls("open_codex_skill")).toEqual([undefined]);
+  expect(await skill.restore(demoSkill.ticket)).toMatchObject({ backupPath: "synthetic-backup" });
+  expect(calls("restore_codex_skill")).toEqual([{ ticket: demoSkill.ticket }]);
+  replies.connect = () => ({ connected: true });
+  expect(await currentHome().onConnectCodex?.("install-ticket")).toMatch(/^已就绪！/u);
+  expect(calls("connect_codex")).toEqual([{ ticket: "install-ticket" }]);
+});
+
+async function receiveAudio(stateName: PreparedAgentProject["state"] = "queued", ticket?: string) {
+  readyFromAgent.push({
+    path: fileB, projectId: "prepared-project", ticket, title: "合成新录音", codex: true,
+    startSpeech: stateName === "queued", state: stateName,
+  });
+  await act(async () => { state.receivePrepared?.(); });
+}
+
+it("新素材先点亮首页并加入最近列表，再打开并交给编辑器准备转写，不说已开始", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  await receiveAudio();
+  expect(currentHome().projects[0].id).toBe("source-project:" + fileB);
+  expect(String(host.find(node => node.attributes.get("class") === "agent-preview-halo")?.attributes.get("data-active"))).toBe("true");
+  expect(host.allText).toContain("已添加新项目");
+  expect(state.editor).toBeUndefined();
+  await act(async () => { await vi.advanceTimersByTimeAsync(360); });
+  expect(state.editor).toMatchObject({ path: fileB, autoSpeech: true });
+  expect(host.allText).toContain("已打开新项目，转写已排队");
+  expect(calls("project_start_prepared")).toEqual([]);
+});
+
+it("已有编辑时不打开另一个项目，保留最近记录并交给背景队列", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  await act(async () => currentHome().onOpen("source-project:" + fileA));
+  await receiveAudio("queued", "busy");
+  await act(async () => { await vi.advanceTimersByTimeAsync(360); });
+  expect(calls("project_report_prepared")).toEqual([{ ticket: "busy", opened: false, haloActive: true }]);
+  expect(state.editor?.path).toBe(fileA);
+  expect(calls("multitrack_open")).toEqual([{ path: fileA, create: false }]);
+  expect(calls("project_start_prepared")).toEqual([{ path: fileB, projectId: "prepared-project" }]);
+  expect(JSON.parse(storage.get(recentKey) ?? "[]")[0].id).toBe("source-project:" + fileB);
+  expect(host.allText).toContain("已加入最近项目，转写已排队");
+});
+
+it.each([
+  ["notRequested", "本次未安排转写"],
+  ["missingModels", "请先安装转写组件"],
+] as const)("可打开新项目，%s 不登记编辑器自动转写", async (result, text) => {
+  vi.useFakeTimers();
+  await openHome();
+  await receiveAudio(result);
+  await act(async () => { await vi.advanceTimersByTimeAsync(360); });
+  expect(state.editor).toMatchObject({ path: fileB, autoSpeech: false });
+  expect(host.allText).toContain(text);
+  expect(calls("project_start_prepared")).toEqual([]);
+});
+
+it("首页 Codex 前台开关经原生读写，关闭后重载仍不恢复默认", async () => {
+  await openHome();
+  expect(currentHome().foreground?.enabled).toBe(true);
+  expect(await html()).toContain("Codex 操作时将 HateCut 带到前台");
+  await act(async () => currentHome().foreground?.change(false));
+  expect(calls("codex_foreground")).toEqual([undefined, { enabled: false }]);
+  expect(currentHome().foreground?.enabled).toBe(false);
+  await unmount();
+  root = createRoot(host as unknown as HTMLElement);
+  await openHome();
+  expect(currentHome().foreground?.enabled).toBe(false);
+});
+
+it("交接回执在首页实际进入编辑器后才确认打开", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  readyFromAgent.push({ path: fileB, projectId: "B", ticket: "testB", title: "乙",
+    codex: true, startSpeech: false, state: "notRequested" });
+  await act(async () => { state.receivePrepared?.(); });
+  expect(calls("project_report_prepared")).toEqual([]);
+  await act(async () => { await vi.advanceTimersByTimeAsync(360); });
+  expect(calls("project_report_prepared")).toEqual([{ ticket: "testB", opened: true, haloActive: true }]);
+});
+
+it("删除通知只清理对应最近记录，不打开已删除的项目", async () => {
+  setRecent(linked(fileA, "甲"), linked(fileB, "乙"));
+  await openHome();
+  readyFromAgent.push({ path: fileB, projectId: "B", deleted: true, title: "乙",
+    codex: true, startSpeech: false, state: "notRequested" });
+  await act(async () => { state.receivePrepared?.(); });
+  expect(currentHome().projects.map(p => p.id)).toEqual(["source-project:" + fileA]);
+  expect(state.editor).toBeUndefined();
+});
+
+it("建项和读稿在首页立即点亮，连续分析不熄灭，完成后自动收起", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  const receive = state.listenWork.mock.calls.slice(-1)[0]?.[0];
+  expect(receive).toBeTypeOf("function");
+  const send = async (stage: string) => act(async () => { receive({ id: "round", stage, at: Date.now(), count: 123 }); });
+  await send("preparing");
+  expect(host.allText).toContain("正在准备录音");
+  await send("reading");
+  expect(host.allText).toContain("正在阅读文稿");
+  await send("page");
+  expect(host.allText).toContain("123 字");
+  await send("analysis");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(host.allText).toContain("正在梳理内容");
+  expect(host.find(node => node.attributes.get("class") === "agent-preview-halo")?.attributes.get("data-active")).toBe(true);
+  await send("done");
+  expect(host.allText).toContain("已完成本轮工作");
+  await act(async () => { await vi.advanceTimersByTimeAsync(4300); });
+  expect(host.allText).not.toContain("已完成本轮工作");
+});
+
+it("不会重放过期读稿提示，未结束的工作也会超时收起", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  const receive = state.listenWork.mock.calls.slice(-1)[0]?.[0];
+  await act(async () => { receive({ id: "old", stage: "reading", at: Date.now() - 181000 }); });
+  expect(host.allText).not.toContain("正在阅读文稿");
+  await act(async () => { receive({ id: "new", stage: "reading", at: Date.now() }); });
+  expect(host.allText).toContain("正在阅读文稿");
+  await act(async () => { await vi.advanceTimersByTimeAsync(180001); });
+  expect(host.allText).not.toContain("正在阅读文稿");
+});
+
+it("公开消息默认关闭，开启后保留主文案，完成从展示起两秒关闭", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  expect(await html()).toContain("显示 Codex 公开进度消息");
+  await act(async () => currentHome().updates?.change(true));
+  const receive = state.listenWork.mock.calls.slice(-1)[0][0];
+  const send = async (stage: string, more = {}) => act(async () => {
+    receive({id:"job", stage, at:Date.now()-400,...more});
+  });
+  await send("reading",{commentary:"开场有两条线索",live:true});
+  await send("page",{count:42});
+  expect(host.allText).toContain("开场有两条线索");
+  expect(host.allText).toContain("42 字");
+  await send("done");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+  expect(host.allText).toContain("已完成本轮工作");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(host.allText).not.toContain("已完成本轮工作");
+});
+
+it("新任务替换完成通知，旧轮的结束、分页和定时器都不影响新任务", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  const receive = state.listenWork.mock.calls.slice(-1)[0][0];
+  for (const [id,stage] of [["old","done"],["new","analysis"],["old","page"],["old","done"]]) {
+    await act(async () => {receive({id,stage,at:Date.now()});});
+  }
+  await act(async () => {await vi.advanceTimersByTimeAsync(2100);});
+  expect(host.allText).toContain("正在梳理内容");
+});
+
+it("分页按真实游标计数，重复的页面不累加，梳理进度优先于读稿", async () => {
+  vi.useFakeTimers();
+  await openHome();
+  const receive = state.listenWork.mock.calls.slice(-1)[0][0];
+  for (const stage of ["analysis","reading","page","page"]) {
+    await act(async () => {receive({id:"a",stage,at:Date.now(),position:6000,total:9000,count:3000});});
+  }
+  expect(host.allText).toContain("正在梳理内容");
+  expect(host.allText).toContain("6,000 / 9,000 字");
+});
+
+it("跟随阅读位置默认关闭，可以独立开启", async () => {
+  await openHome();
+  expect(await html()).toContain("跟随 Codex 阅读位置");
+  expect(currentHome().follow?.enabled).toBe(false);
+  await act(async () => currentHome().follow?.change(true));
+  expect(currentHome().follow?.enabled).toBe(true);
+  expect(currentHome().updates?.enabled).toBe(false);
 });

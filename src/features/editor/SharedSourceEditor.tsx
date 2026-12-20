@@ -48,14 +48,14 @@ const testTiming = import.meta.env.DEV && import.meta.env.VITE_PODCAST_TEST_TIMI
 
 type PairedSource = { stream: number; media: ImportedMedia; edit: () => SavedEdit | undefined; save(edit: SavedEdit): void; error: string; saveStatus: string };
 
-export default function SharedSourceEditor({ path, onHome, paired, projectTitle, liveDemo }: { liveDemo?: LiveDemo; path: string; onHome: () => void; paired?: PairedSource; projectTitle?: string }) {
+export default function SharedSourceEditor({ path, onHome, paired, projectTitle, liveDemo, autoSpeech = true }: { autoSpeech?: boolean; liveDemo?: LiveDemo; path: string; onHome: () => void; paired?: PairedSource; projectTitle?: string }) {
   const audio = useProjectAudio(path);
   const speech = useSpeechJobs(path, audio.key, async ({ revision, change }) => {
     if (paired) return;
     await refreshMainDocument(revision, change).catch((failure) => {
       if (isCurrentProject()) setSyncError(projectError(failure));
     });
-  });
+  }, autoSpeech);
   const exit = useProjectExit(path, audio, speech.prepared, onHome);
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [retainPlayback, setRetainPlayback] = useState(false);
@@ -551,7 +551,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       onHome={() => exit.requestHome(stop)} /></>;
   }
 
-  return <>{exit.dialog}<ProjectCliActivity path={path} read={liveDemo?.read}><App key={`${path}:${mainMode ? "main" : `${assetId ?? ""}:${stream ?? ""}`}`}
+  return <>{exit.dialog}<ProjectCliActivity main={mainMode} path={path} read={liveDemo?.read}><App key={`${path}:${mainMode ? "main" : `${assetId ?? ""}:${stream ?? ""}`}`}
     layoutStorage={localEditorLayout}
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
@@ -563,6 +563,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
         await refreshMainDocument(revision, change);
       }} />}
     onCopyCodex={mainMode ? () => copyEditorHandoff(path) : undefined}
+    guideClips={mainMode ? mainDocument?.timeline.clips : undefined}
     demo={mainMode ? mainWorkspace : editingPaired ? paired.media.workspace : projection.workspace}
     media={editingPaired ? paired.media : undefined}
     savedEdit={editingPaired ? paired.edit() : undefined} onSave={editingPaired ? paired.save : undefined}

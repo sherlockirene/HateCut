@@ -353,6 +353,16 @@ fn assemble(source: &Path, runtime: &Path, spec: &Spec) -> Result<PathBuf> {
     verify_capsule(&destination, spec)
 }
 
+pub(super) fn borrowed_program(runtime: &Path) -> Result<PathBuf> {
+    // The dev wrapper linked only against this exact verified generation.
+    // Do not build a capsule (which would otherwise write beside the runtime).
+    if !super::dev_borrow::ENABLED || runtime != Path::new(env!("HATECUT_CLIENT_DEV_RUNTIME")) {
+        return Err(unavailable());
+    }
+    let spec = spec()?;
+    program_file(&std::env::current_exe().map_err(io)?, &spec)
+}
+
 pub(super) fn program(runtime: &Path) -> Result<PathBuf> {
     if !ENABLED {
         return Ok(runtime.join(WORKER));

@@ -541,6 +541,9 @@ pub(crate) fn benchmark() -> Result<Route> {
 }
 
 pub(crate) fn effective() -> Result<Option<Profiles>> {
+    if dev_borrow::ENABLED {
+        return dev_borrow::effective().map(Some);
+    }
     let Ok(dir) = root() else { return Ok(None) };
     engine(
         &dir,

@@ -146,6 +146,12 @@ impl Profiles {
             return Ok(profiles);
         }
         let explicit = std::env::var_os("PODCAST_SPEECH_CONFIG").map(PathBuf::from);
+        if crate::components::dev_borrow::ENABLED && explicit.is_some() {
+            return Err(Error::new(
+                "DEV_MODELS_CONFIG",
+                "开发模型复用与显式语音配置冲突。请使用所需配置重新启动开发版。",
+            ));
+        }
         let path = if let Some(path) = explicit {
             path
         } else {
@@ -228,7 +234,15 @@ impl Worker {
         } else {
             None
         };
-        let mut child = Command::new(&profile.program)
+        let mut command = Command::new(&profile.program);
+        if crate::components::dev_borrow::ENABLED {
+            for (name, _) in
+                std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("DYLD_"))
+            {
+                command.env_remove(name);
+            }
+        }
+        let mut child = command
             .args(&profile.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

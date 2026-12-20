@@ -1,0 +1,6 @@
+/* Content popovers keep their own positioning, padding, and scroll limit.
+   Explicit auto height avoids WebKit stretching fixed-position grids to max-height. */
+.content-popover:popover-open {
+  height: auto;
+  align-content: start;
+}

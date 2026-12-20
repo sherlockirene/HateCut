@@ -183,6 +183,7 @@ impl Store {
                         "UPDATE track_documents SET data = ?1 WHERE asset_id = ?2 AND stream = ?3",
                         params![serde_json::to_string(&document)?, asset_id, stream as i64],
                     )?;
+                    crate::agent::activity::added_quote(&kind);
                 }
                 return Ok(true);
             }

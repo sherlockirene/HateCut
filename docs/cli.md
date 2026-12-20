@@ -128,14 +128,19 @@ bash scripts/native-speech/compare-asr.sh --profile-ort --input "/path/录音.mk
 | 命令 | 用途 |
 | --- | --- |
 | `agent status` | 返回 `connected`、`cliPath` 与 `skillPath`。无需工程参数。 |
-| `agent install` | 安装或更新随本版本提供的 CLI、技能和配套的 PodcastMedia 工具。保护自行修改的文件，冲突返回 `AGENT_INSTALL_CONFLICT`。 |
+| `agent work --stage STAGE [--id ROUND]` | 上报工作阶段或用 status 查询，详见下文。 |
+| `agent read --project PATH [--after ID / --cursor TOKEN] [--max-chars N]` | 固定主序列当前正文，用本地阅读批次稳定翻页。另有 `--stage status` 和 `--stage save --id ID --input notes.json`。 |
+| `agent install [--id TICKET]` | 安装或更新本版配套 CLI、技能及 PodcastMedia 工具。给出 Skill 状态的 ticket 时重新核验。已是当前 Skill 时也可同步本版 CLI，以便切换开发版与正式版。自行修改返回 `AGENT_INSTALL_CONFLICT`。 |
+| `agent skill-status` | 只读检查 Skill 独立版本、状态、可打开性与操作 ticket，不需项目参数。旧版未记录版本号且受管文件与安装记录一致时，`canMigrate` 为 true，可用该 ticket 执行 `agent install --id TICKET`。 |
+| `agent skill-open` | 用系统打开固定的 Skill 安装根目录（`~/.agents/skills`），不枚举其他 Skill 或创建目录。 |
+| `agent skill-restore --id TICKET --apply` | 确认替换已有本机修改；先备份到安装技能目录之外，返回备份路径。ticket 来自当前 `agent skill-status`；状态过期或本机版本较新时拒绝（`AGENT_SKILL_CHANGED`）。 |
 | `agent handoff --project PATH` | 返回 `prompt`，包含本机 CLI 和工程路径。桌面通过同一接口生成提示并复制。 |
 
 macOS 应用包内的 CLI 位于 `Contents/MacOS/podcastctl`。安装后可直接调用用户级固定路径。项目路径可从桌面复制，命令执行仍受 Agent 的本地访问权限约束。
 
 ## 从一句话开始
 
-首页点「连接 Codex」，打开工程后直接描述目标。用户无需手输路径。安装使用当前用户目录，更新应用后再次连接可同步版本。`agent status` 的 buildId、installedBuildId 是调用端配套 CLI 和用户级 CLI 的 SHA-256。skillDigest 是内嵌技能的摘要，skillMatches 表示全部受管文件一致。compatible 还检查安装记录。比较新包与旧安装时要使用新包里的命令。自定义修改会被保留。
+首次在首页点「安装 Skill」，之后可用「连接 Codex」查看版本；打开工程后直接描述目标。用户无需手输路径。安装使用当前用户目录。首页版本卡检查、打开、安装、更新和显式恢复共用上述服务，不会自动覆盖已装文件。`agent status` 的 buildId、installedBuildId 是调用端配套 CLI 和用户级 CLI 的 SHA-256。skillDigest 是内嵌技能的摘要，skillMatches 表示全部受管文件一致。compatible 还检查安装记录。比较新包与旧安装时要使用新包里的命令。自定义修改会被保留。
 
 ```sh
 CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
@@ -145,6 +150,14 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 ```
 
 `project current` 无需工程路径。仅当唯一工程打开时 current 非空。无窗口时 projects 为空，多个时请用户从 projects 选择。窗口关闭和进程退出后锁失效。显式指定工程时用首次 document info 返回的 projectId。旧命令仍支持仅传 --project。传入 --project-id 后，路径或文件身份变化返回 PROJECT_CHANGED，文件丢失返回 PROJECT_NOT_FOUND。
+
+### 正在转写时的阅读与反馈
+
+- Codex 会话中用 `agent work --stage reading` 开始一轮，返回 id。阶段可以是 reading、analysis、selection、organize、editing 或 saving。后续携带 `--id ROUND` 更新，结束用 done、waiting 或 failed。开始时可请求一次前台，关闭开关不影响提示。显式阶段三分钟未更新失效，旧 id 返回 STALE_WORK。工作阶段按 CODEX_THREAD_ID 区分，无会话时只允许 status。普通文稿查询仍可使用原命令。
+- `agent work --stage status` 不唤起桌面。window 是匹配本轮的激活后采样，from-audio 的 desktop.window 是交接时采样。macOS 检查 frontmost、focused、visible、minimized、onActiveSpace、unoccluded（至少部分可见）。缺失项表示未确认，不能据此断言用户看见了光晕。
+- 第一次 `agent read` 冻结这一刻的成片正文，默认每页 6000 字符，返回 id、revision、change、paragraphs、charCount、totalChars 和 nextCursor。只用同一工程的 `--cursor TOKEN` 继续，直到 null。totalChars 是本轮待阅读量。游标按顺序消费；若页已变更、批次被替换或尚未读完就保存，返回 STALE_READING。每个工程保留一个活动批次，重开将替换它。
+- 读完后用 `agent read --stage save --id ID --input notes.json` 把摘要对象和段落指纹保存为本机阅读记录。用 `agent read --stage status` 查 savedId、notes、activeId、nextCursor。下一轮指定 `--after SAVED_ID`，只返回变化和新增的文字；第一页的 removedOrChanged 列出旧稿失效段号，moved 为旧段号与新段号对。编号从 1 开始，重复段按出现顺序配对。末段仅追加时校验旧前缀，fromChar 指向新增起点；空增量也可能有删除或调序。新摘要应合并仍有效的旧内容。
+- 阅读记录存放在用户 agent 目录下的 reading 子目录，分页期间含临时正文，完成保存后只留摘要和指纹。它独立于工程进度、快照和普通 document read 游标。正式修改仍需要最新版本。
 
 `agent progress --project PATH [--project-id ID]` 读取 notes 和 stale。加 `--input notes.json` 写入含 revision、change 及自选工作摘要的对象，旧版本写入返回 STALE_TEXT_RANGE。进度保存在工程数据库中，随快照保存和恢复。开发菜单可以打开或复制本机 progress 子目录下的 JSON 副本。旧版 JSON 仅在工程版本完全一致且工程尚未接管进度时读取。跨会话续剪先核实用户要求和已完成的剪口。
 
@@ -156,12 +169,13 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
-除帮助、版本、agent status/install、project current、project create 的目录模式、media probe 和 mark types 外，以下命令都需要 `--project PATH`。示例省略此前缀。
+除帮助、版本、Agent 的本机集成与 Skill 管理命令、project current、project create 的目录模式、project from-audio、media probe 和 mark types 外，以下命令都需要 `--project PATH`。示例省略此前缀。
 
 | 命令 | 输入与结果 |
 | --- | --- |
 | `media probe --input MEDIA` | 探测本地媒体的所有音轨与时间信息，可独立于项目执行。 |
-| `project create` | 显式传 `--project PATH` 创建空共享项目，重复执行保留已有内容。或传 `--output DIRECTORY --name TITLE`，在已有父目录下创建同名文件夹，返回实际项目 `path`。目标名称已存在时返回 `PROJECT_FOLDER_EXISTS`，不覆盖。 |
+| `project from-audio --input AUDIO [--output DIR] [--name TITLE] [--no-speech]` | 从一个录音准备工程：引用原文件，主序列只用默认主音轨。保存位置默认录音旁边；只重用同位置、同名、引用同一录音的单素材工程，不追加别的文件。返回 path、projectId、state、detail、reused、desktopNotified 和 desktop。desktopNotified 仅表示通知已发送或收到。desktop.delivery 取 unavailable（无接收方）、timeout（未及时确认）、rejected（拒绝，附 code）、sent（系统已发送）或 received（应用已接收）。界面及时反馈时附 projectRegistered、projectOpened 与 windowFocused，分别表示已登记、已切到编辑器与回执时的焦点。haloActive 记录回执时光晕组件是否亮起，不能证明人眼可见。字段缺失或 null 表示未知，不能推断转写已开始。默认安排转写，明确不转写传 --no-speech（返回 notRequested）。 |
+| `project create` | 显式传 `--project PATH` 创建空共享项目，重复执行保留已有内容。或传 `--output DIRECTORY --name TITLE`，在已有父目录下创建同名文件夹，目录模式返回实际的 `path` 与 `projectId`。目标名称已存在时返回 `PROJECT_FOLDER_EXISTS`，不覆盖。 |
 | `project import --input PROJECT` | 从另一个多轨 SQLite 项目导入素材引用和各轨文稿，返回源素材 ID 到目标素材 ID 的映射。 |
 | `asset add --input MEDIA [--primary-stream INDEX]` | 登记媒体引用和所有音轨，返回素材 ID、音轨信息及对齐状态。可指定 FFmpeg 容器流编号。 |
 | `asset set-primary --asset ID --primary-stream INDEX [--base-revision N]` | 更换素材主轨，提交可撤销的新版本。自动化应传入读到的版本。重复设置同一主轨不创建版本。 |
@@ -269,7 +283,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 | `timeline locate --asset ID --stream INDEX --word ID` | 把原轨文稿的文字 ID 映射到主序列，返回各出现位置和 Clip ID。 |
 | `timeline preview --base-revision N --start-us N --end-us N --output WAV` | 从主序列生成最多 20 秒的试听文件。 |
 | `timeline play --base-revision N --start-us N [--end-us N]` | 通过默认设备连续播放主序列。 |
-| `timeline export --base-revision N --output WAV` | 按各片段路由导出主序列。 |
+| `timeline export --base-revision N --output WAV` | 按各片段路由导出当前主序列整集，不接受时间、选段文件或源轨选项。 |
 
 主序列的 `operation.json` 支持以下写入。`clipId` 和 `wordId` 来自 `timeline document`。范围帧按提交前的同一版工程坐标解释。
 
@@ -369,7 +383,7 @@ podcastctl --project session.sqlite document patch --input patch.json --apply-pl
 - 新移动痕迹提供 `moveId`、可定位的原位 `fromFrame` 和 `canRestore`。可用 `timeline edit --base-revision N --input operation.json` 提交 `{"op":"restore_move","moveId":"move-12-0"}`，恢复会进入撤销历史。原位或移动内容不再匹配时返回 `MOVE_RESTORE_CONFLICT`，未知移动编号返回 `MOVE_NOT_FOUND`。
 
 
-按文字导出 WAV 使用 `document export --input selection.json --output excerpt.wav`。选择 JSON 形如 `{"baseRevision":4,"baseChange":10,"at":{"quote":"指定原话","precededBy":"紧邻的前文"}}`。导出完整成片使用 `timeline export --base-revision N --output episode.wav`。
+按当前成片的原话选段导出 WAV，使用 `document export --input selection.json --output excerpt.wav`。选段 JSON 形如 `{"baseRevision":4,"baseChange":10,"at":{"quote":"指定原话","precededBy":"紧邻的前文"}}`。导出同一主序列的完整成片，用 `timeline export --base-revision N --output episode.wav`。这两个导出命令只接受各自的输入、输出和工程参数；时间范围（`--start-us`、`--end-us`）、`--stream`、`--source` 或错用另一命令的选段／版本参数均返回 `INVALID_ARGUMENT`，不生成文件。按时间试听的 `timeline preview` 和原有源轨工具不变。
 
 ## 从素材库插入到成片
 
@@ -409,6 +423,7 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 | 命令 | 用途 |
 | --- | --- |
+| `speech handoff --project P --project-id ID` | 将主序列缺文稿的工程快速交给 macOS HateCut，使用现有桌面执行者和持久队列，不切换编辑窗口。不猜工程，不下载模型，不等待正文完成。返回 path、projectId、state、detail；只有 started 表示已被领取，queued 可能仍需在桌面打开该工程。其余结果为 ready、empty、pending、paused、failed 或 missingModels。重复请求不重排既有任务。 |
 | `speech prepare` | 为已有字幕的音轨补排对齐任务，并为主序列缺少任务的纯音频轨补排转写。已安装标点时为转写轨补排缺失的标点块，不改变已有任务状态。桌面打开共享工程会执行同一操作。 |
 | `speech run` | 在当前进程执行队列，空闲时自动复核可验证的接缝冲突。同一候选在相同模型和修复策略下只自动复核一次。跨接缝复转写能验证单字与后文连续时，只补上缺失文字并排队对齐和补标点。另一进程正在执行时返回当前状态。 |
 | `speech run --keep-warm` | 预热已有素材工程的中文字级对齐模型。没有待处理任务时仍保留约 15 秒，便于验证后续请求复用；打开的桌面工程会续租。 |
@@ -441,8 +456,8 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 - `project save-as --output NEW.podedit` 生成工程一致性副本。输出文件须尚不存在。
 - `project package --output NEW_FOLDER` 复制工程及素材到一个新目录。源素材保持原位。
 - `project relink --input FOLDER` 按文件名、时长和音轨布局重新链接缺失素材。
-- `project ingest --input items.json` 接收 `[{"input":"/path/audio.mkv","subtitle":"/path/audio.srt","stream":0}]`，后两项可省略。默认引用源素材，追加 `--apply` 将新素材放在主序列末尾。TXT 保存为参考稿，定时文字由语音任务生成。
-- `project delete` 预览待回收的 `target` 完整路径、范围 `directory` 和确认 `token`。核实路径后执行 `project delete --apply --id TOKEN`，成功返回 `trashed: true`。macOS 专属目录内的原始录音、导出及其他内容都会一起进入废纸篓；外部引用不受影响。无法确认目录归属时只回收工程文件并清理可重建的缓存。路径变化（PROJECT_CHANGED）须重新预览；正在处理（PROJECT_BUSY）须等待任务结束；系统拒绝回收（PROJECT_TRASH）不会改为永久删除。
+- `project ingest --input items.json` 接收 `[{"input":"/path/audio.mkv","subtitle":"/path/audio.srt","stream":0}]`，后两项可省略。默认引用源素材，追加 `--apply` 将新素材放在主序列末尾。原用法仍登记语音任务；明确只导入时加 `--no-speech`，不登记任务。TXT 保存为参考稿，定时文字由语音任务生成。
+- `project delete` 预览待回收的 `target` 完整路径、范围 `directory` 和确认 `token`。核实路径后执行 `project delete --apply --id TOKEN`，成功返回 `trashed: true`。两种删除命令成功后均通知正在运行的同渠道桌面清理该路径的最近记录，删除回执不保证列表已刷新。macOS 专属目录内的原始录音、导出及其他内容都会一起进入废纸篓；外部引用不受影响。无法确认目录归属时只回收工程文件并清理可重建的缓存。路径变化（PROJECT_CHANGED）须重新预览；正在处理（PROJECT_BUSY）须等待任务结束；系统拒绝回收（PROJECT_TRASH）不会改为永久删除。
 - `project delete-file --apply` 保留旧语义，永久删除所选工程文件和可清理缓存，不删除上级目录或外部素材。
 - `project rename --text NAME` 将显示名称保存到工程文件。
 
@@ -561,3 +576,13 @@ podcastctl components remove --id media
 Apple 芯片、macOS 15 或更新版本、且没有主动选择过后端、也没有已安装的 ONNX 转写时，`podcastctl components setup` 只安装 Core ML 转写模型及共用组件，不下载 ONNX 转写。已使用 ONNX 的安装继续运行原模型，直到安装已签名的 Core ML 模型后手动切换；两个文件集均不会自动删除。
 
 `podcastctl components install --id sensevoice-coreml` 或 `podcastctl components install --id sensevoice` 可以单独安装对应的签名模型，不改变正在使用的转写后端。安装后，`podcastctl components activate --id apple-coreml` 或 `podcastctl components activate --id onnx-cpu` 会校验并启用已装模型，供后续转写使用。无可用模型、校验失败或有语音、媒体任务占用时拒绝切换；不自动下载或静默回退。桌面「安装并启用」按此顺序执行。旧 `select --id onnx-cpu` 仍支持先显式预选、再运行 `components setup`。`select --id auto` 恢复自动选择。Intel、macOS 14 及更早版本仍使用 ONNX。VAD、字级对齐、标点和共用运行库不受影响；所选转写模型不可用时明确失败，不混用另一后端。
+
+Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，桌面显示当前工作。显式轮次仅请求一次前台，未上报轮次时按短时操作合并。预览、元数据检查和后台任务进度不触发前台。导出成功只显示回执。首页「更多」可关闭「Codex 操作时将 HateCut 带到前台」。
+
+### Codex 公开进度消息
+
+`podcastctl agent updates --stage status` 返回本机偏好 `enabled`，默认 false。用户明确选择后用 `--stage on` 或 `--stage off`。开启时，运行中的桌面端按发起工作事件的线程摘要查找本机 Codex sessions 记录，提取对应轮次的公开进度和完成、中断事件。消息不写入工程或 CLI 输出。记录缺失、格式不兼容时仍使用 CLI 反馈。开关与自动前置独立。
+
+在打开的主序列中，Codex 的分页阅读会为本机短期活动记录附上页首段号、字符偏移、长度以及最多 64 字的 SHA-256 摘要。编辑区只在相应段落匹配时提示阅读位置。写入后的局部亮起表示相关区域有操作回执，不是可用于编辑的选区。
+
+`podcastctl agent follow --stage status` 返回本机跟随开关 `enabled`。用户选择 `--stage on` 或 `--stage off` 设置，默认关闭。仅让已核对的阅读段落进入视野，不启动播放、不更改工程，独立于会话消息权限。

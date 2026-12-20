@@ -1,4 +1,5 @@
 use crate::{
+    agent::speech_handoff::{self, PreparedProject},
     live::{Error, Result, Store},
     media::{self, MediaInfo},
     project::files::{ImportMedia, io, is_project_file},
@@ -7,9 +8,49 @@ use std::{path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 
 #[derive(Default)]
-pub struct PendingProject(Mutex<Option<PathBuf>>);
+pub struct PendingProject(Mutex<Option<PathBuf>>, Mutex<Vec<PreparedProject>>);
+
+pub(crate) fn enqueue<R: tauri::Runtime>(app: &tauri::AppHandle<R>, project: PreparedProject) {
+    {
+        let pending = app.state::<PendingProject>();
+        let mut waiting = pending.1.lock().unwrap();
+        waiting.retain(|item| item.project_id != project.project_id);
+        // Opened can precede the webview. Keep a bounded list for
+        // first render; ordinary document-open has its own slot.
+        if waiting.len() == 16 {
+            waiting.remove(0);
+        }
+        waiting.push(project);
+    }
+    let _ = app.emit("prepared-agent-project", ());
+}
+
+#[tauri::command]
+pub(crate) async fn project_report_prepared(
+    window: tauri::WebviewWindow,
+    ticket: String,
+    opened: bool,
+    halo_active: bool,
+) {
+    let handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let observed = crate::agent::foreground::visibility(&handle);
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::agent::desktop_delivery::reply(&ticket, opened, halo_active, observed)
+        });
+    });
+}
 
 pub fn open_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, path: PathBuf) {
+    if speech_handoff::is_request(&path) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Ok(Some(project)) = speech_handoff::accept(&path) {
+                enqueue(&app, project);
+            }
+        });
+        return;
+    }
     if is_project_file(&path) && path.is_file() {
         #[cfg(target_os = "macos")]
         crate::startup::project_requested();
@@ -21,6 +62,30 @@ pub fn open_event<R: tauri::Runtime>(app: &tauri::AppHandle<R>, path: PathBuf) {
 #[tauri::command]
 pub fn project_take_open(pending: tauri::State<'_, PendingProject>) -> Option<PathBuf> {
     pending.0.lock().unwrap().take()
+}
+
+#[tauri::command]
+pub(crate) fn project_take_prepared(
+    pending: tauri::State<'_, PendingProject>,
+) -> Vec<PreparedProject> {
+    let waiting = std::mem::take(&mut *pending.1.lock().unwrap());
+    waiting
+        .into_iter()
+        .filter(|entry| {
+            if entry.deleted {
+                entry.path.try_exists().is_ok_and(|exists| !exists)
+            } else {
+                crate::agent::identity(&entry.path).is_ok_and(|id| id == entry.project_id)
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub(crate) fn project_start_prepared(path: PathBuf, project_id: String) {
+    tauri::async_runtime::spawn_blocking(move || {
+        speech_handoff::start_background(&path, &project_id)
+    });
 }
 
 async fn task<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {

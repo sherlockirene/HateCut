@@ -20,7 +20,7 @@ export function SpeechModelStatus({ models }: { models: SpeechModels | null }) {
       title="查看当前语音模型" aria-label={`查看语音模型，转写使用 ${label}`}>
       <Cpu size={13} aria-hidden="true" /><span>{label}</span>
     </button>
-    <section id={id} popover="auto" className="speech-model-panel" aria-label="当前语音模型">
+    <section id={id} popover="auto" className="speech-model-panel content-popover" aria-label="当前语音模型">
       <strong>当前语音模型</strong>
       <dl>
         <dt>转写</dt><dd>{label}</dd>

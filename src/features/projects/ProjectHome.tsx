@@ -4,8 +4,10 @@ import UpdateDialog from "../updates/UpdateDialog";
 import ComponentManager from "../components/ComponentManager";
 import ConfirmationDialog from "../../shared/confirmation/ConfirmationDialog";
 import { AppearanceControl } from "../../shared/theme/AppearanceControl";
+import { CodexGuide } from "../agent-guide/CodexGuide";
+import { SkillVersionPopover, type SkillVersionActions } from "./SkillVersionPopover";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { AudioLines, ChevronDown, FolderOpen, HardDrive, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
+import { AudioLines, FolderOpen, HardDrive, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { performanceAvailable } from "../../platform/projectPerformance";
 import type { DeletePreview } from "../../platform/nativeProjects";
 import type { ProjectEntry } from "../../platform/projects";
@@ -27,7 +29,11 @@ type Props = {
   onImport: () => void;
   onPick?: () => Promise<void>;
   onTryExample?: () => Promise<void>;
-  onConnectCodex?: () => Promise<string>;
+  onConnectCodex?: (ticket?: string) => Promise<string>;
+  skillVersion?: SkillVersionActions;
+  follow?: { enabled?: boolean; busy: boolean; change(enabled: boolean): void };
+  updates?: { enabled?: boolean; busy: boolean; change(enabled: boolean): void };
+  foreground?: { enabled?: boolean; busy: boolean; change(enabled: boolean): void };
   onOpen: (id: string) => Promise<void>;
   onPreviewDelete?: (id: string) => Promise<DeletePreview>;
   onManage: (id: string, action: ProjectAction, value?: string) => Promise<string | void>;
@@ -51,7 +57,7 @@ export function deletePrompt(name: string, preview?: DeletePreview) {
   };
 }
 
-export default function ProjectHome({ projects, creating = false, capture, loading, error, onReload, onImport, onPick, onTryExample, onOpen, onManage, onPreviewDelete, onConnectCodex }: Props) {
+export default function ProjectHome({ projects, creating = false, capture, loading, error, onReload, onImport, onPick, onTryExample, onOpen, onManage, onPreviewDelete, onConnectCodex, skillVersion, foreground, updates, follow }: Props) {
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<string>();
   const [confirmation, setConfirmation] = useState<{ project: ProjectEntry; action: "clear" | "delete"; preview?: DeletePreview }>();
@@ -71,7 +77,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
   }, [startupStatus]);
   const [rename, setRename] = useState<ProjectEntry>();
   const [nameValue, setNameValue] = useState("");
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>();
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string; codexReady?: boolean }>();
 
   useEffect(() => {
     const trigger = projectMenuButton.current;
@@ -107,7 +113,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
     wasCreating.current = creating;
   }, [creating]);
 
-  async function act(task: () => Promise<string | void>) {
+  async function act(task: () => Promise<string | void>, codexReady = false) {
     setBusy(true);
     setMenu(undefined);
     setFeedback(undefined);
@@ -115,9 +121,11 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
       const text = await task();
       setConfirmation(undefined);
       setRename(undefined);
-      if (text) setFeedback({ error: false, text });
+      if (text) setFeedback({ error: false, text, codexReady });
+      return true;
     } catch (failure) {
       setFeedback({ error: true, text: projectError(failure) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -164,13 +172,18 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
             <AudioLines size={15} aria-hidden />体验示例
           </button>}
         </div>
-        <div className="project-toolbar-group">
+        <div className="project-toolbar-group project-toolbar-tools">
           {onConnectCodex && <UpdateDialog disabled={creating || busy || Boolean(menu || confirmation || rename)} />}
           {onConnectCodex && <ComponentManager welcomeReference={!creating} />}
           {onConnectCodex && <StorageDialog disabled={busy || creating || Boolean(loading)} projects={projects} onRefresh={onReload} />}
-          {onConnectCodex && <button type="button" disabled={busy} title="安装本地 CLI 和播客剪辑技能"
-            onClick={() => void act(onConnectCodex)}><Plug size={14} aria-hidden />连接 Codex</button>}
-          <div className="project-appearance"><AppearanceControl /><ChevronDown size={12} aria-hidden /></div>
+          <AppearanceControl compact />
+          {onConnectCodex && <div className="project-codex-tools">
+            {skillVersion ? <SkillVersionPopover actions={skillVersion} disabled={busy || creating}
+              install={ticket => act(() => onConnectCodex(ticket), true)} />
+              : <button type="button" className="project-connect-codex" disabled={busy || creating} title="安装本地 CLI 和播客剪辑技能"
+                onClick={() => void act(onConnectCodex, true)}><Plug size={14} aria-hidden />连接 Codex</button>}
+            <CodexGuide recommendation="recording" disabled={creating} />
+          </div>}
         </div>
       </div>
     </header>
@@ -181,15 +194,36 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
         <h1>最近项目</h1>
         {onConnectCodex && <>
           <button ref={more} type="button" className="project-more" disabled={busy || creating}
-            popoverTarget={diagnosticsId} title="诊断与性能采集">
+            popoverTarget={diagnosticsId} title="设置与诊断">
             <MoreHorizontal size={15} aria-hidden />更多
           </button>
-          <div ref={diagnostics} id={diagnosticsId} role="group" aria-label="诊断"
-            popover="auto" className="project-diagnostics" onBeforeToggle={event => {
+          <div ref={diagnostics} id={diagnosticsId} role="group" aria-label="设置与诊断"
+            popover="auto" className="project-diagnostics content-popover" onBeforeToggle={event => {
               if (event.newState !== "open" || !more.current) return;
               const bounds = more.current.getBoundingClientRect();
-              event.currentTarget.style.top = Math.max(8, Math.min(bounds.bottom + 5, window.innerHeight - 188)) + "px";
+              event.currentTarget.style.top = Math.max(8, Math.min(bounds.bottom + 5, window.innerHeight - (foreground ? 330 : 188))) + "px";
             }}>
+            {foreground && <>
+              <strong>Codex</strong>
+              <label className="project-capture">
+                <span>Codex 操作时将 HateCut 带到前台</span>
+                <input type="checkbox" role="switch" checked={foreground.enabled ?? true}
+                  disabled={busy || creating || foreground.busy || foreground.enabled === undefined}
+                  onChange={event => foreground.change(event.currentTarget.checked)} />
+              </label>
+            </>}
+            {updates && <label className="project-capture" title="仅读取调用 HateCut 的本地 Codex 会话在当前任务中公开的进度消息和结束状态">
+              <span>显示 Codex 公开进度消息</span>
+              <input type="checkbox" role="switch" checked={updates.enabled ?? false}
+                disabled={busy || creating || updates.busy || updates.enabled === undefined}
+                onChange={event => updates.change(event.currentTarget.checked)} />
+            </label>}
+            {follow && <label className="project-capture" title="自动滚动到已核对的文稿位置。试听或手动浏览时暂停。">
+              <span>跟随 Codex 阅读位置</span>
+              <input type="checkbox" role="switch" checked={follow.enabled ?? false}
+                disabled={busy || creating || follow.busy || follow.enabled === undefined}
+                onChange={event => follow.change(event.currentTarget.checked)} />
+            </label>}
             <strong>诊断</strong>
             <button type="button" className="project-startup" disabled={creating || busy}
               title="仅复制本次启动至首页的耗时，不含项目内容或文件路径" aria-live="polite"
@@ -208,7 +242,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
         </>}
       </div>
       {error && <div className="project-feedback"><p role="alert">{error}</p><button className="material-secondary" onClick={onReload}>重试</button></div>}
-      {feedback && !confirmation && <p className="project-feedback" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
+      {feedback && !confirmation && <p className={feedback.codexReady ? "project-feedback codex-ready-message" : "project-feedback"} role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
       {busy && !feedback && !confirmation && <p className="project-feedback" role="status">正在处理项目…</p>}
       {!loading && !error && !projects.length && <div className="project-empty"><AudioLines size={28} strokeWidth={1.6} aria-hidden />
         <h2>还没有项目</h2><p>{onPick ? "把录音或项目文件拖到这里即可开始。" : "新建项目后添加录音即可开始剪辑。"}</p>

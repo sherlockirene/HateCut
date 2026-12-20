@@ -170,9 +170,32 @@ fn main() {
     println!("cargo:rustc-env=HATECUT_CLIENT_ALIGN_TAG={align_tag}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_KEY={component_key}");
     println!("cargo:rustc-env=HATECUT_CLIENT_COMPONENT_PREFIX={component_prefix}");
-    let speech = setting("HATECUT_APP_SPEECH_METADATA");
+    let mut speech = setting("HATECUT_APP_SPEECH_METADATA");
+    let dev_requested = setting("HATECUT_DEV_REUSE") == "1";
+    let dev_worker = setting("HATECUT_DEV_WORKER_METADATA");
+    let dev_runtime = setting("HATECUT_DEV_RUNTIME");
+    let borrowing = dev_requested
+        && env::var("PROFILE").as_deref() == Ok("debug")
+        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && updates.is_empty()
+        && speech.is_empty();
+    println!(
+        "cargo:rustc-env=HATECUT_CLIENT_DEV_REUSE={}",
+        if borrowing { "1" } else { "" }
+    );
+    println!(
+        "cargo:rustc-env=HATECUT_CLIENT_DEV_RUNTIME={}",
+        if borrowing { &dev_runtime } else { "" }
+    );
+    if borrowing {
+        assert!(dev_worker.len() <= 4096 && !dev_worker.contains(['\r', '\n']));
+        assert!(dev_runtime.len() <= 4096 && !dev_runtime.contains(['\r', '\n']));
+        speech = dev_worker;
+    }
     if !speech.is_empty() {
-        assert!(!updates.is_empty() && setting("HATECUT_RELEASE_CHANNEL") != "internal");
+        assert!(
+            borrowing || (!updates.is_empty() && setting("HATECUT_RELEASE_CHANNEL") != "internal")
+        );
         assert!(speech.len() <= 4096 && !speech.contains(['\r', '\n']));
     }
     println!("cargo:rustc-env=HATECUT_CLIENT_SPEECH_METADATA={speech}");

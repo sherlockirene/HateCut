@@ -33,7 +33,10 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   project delete-file --apply             旧命令，永久删除单个项目文件，不删除所在文件夹
   project relink --input FOLDER
   project rename --text NAME
-  project ingest --input items.json [--apply]  register referenced media (apply also appends)
+  project from-audio --input AUDIO [--output DIRECTORY] [--name TITLE] [--no-speech]
+      准备一段本地录音。默认只取主音轨，交给桌面打开并转写。
+      desktop.delivery 表示交接状态，projectOpened 为 true 才确认桌面已打开。
+  project ingest --input items.json [--apply] [--no-speech]  register referenced media (apply also appends)
   project import --input PROJECT         import registered media and track documents
   asset add --input MEDIA [--primary-stream INDEX]
   asset set-primary --asset ID --primary-stream INDEX [--base-revision N]
@@ -55,6 +58,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   speech repair-review --asset ID --stream INDEX [--stage STAGE]
   speech repair-start --asset ID --stream INDEX
   speech apply-start-repairs --asset ID --stream INDEX --input PROJECT
+  speech handoff --project FILE --project-id ID   交给桌面转写，不等待完成
   speech run [--keep-warm]
   track add-mark --asset ID --stream INDEX --base-revision N --input mark.json
   track set-structure --asset ID --stream INDEX --base-revision N --input entry.json
@@ -119,6 +123,7 @@ const ROOT: &str = " · podcastctl
 
   project current                发现桌面工程，无需路径
   --project PATH --project-id ID  固定后续操作的工程
+  agent read / work              转写中分批阅读、报告 Codex 工作阶段
   document info / read / find    看字数、读稿、找原话
   outline read / mark find       读大纲、查标记
   document organize              整理标题、段落和标记
@@ -150,13 +155,29 @@ const ADVANCED: &str = "进阶命令 · podcastctl GROUP --help 查看参数
 ";
 
 const AGENT: &str = "  agent status                        检查本机 CLI 和 Skill
-  agent install                        安装或更新用户级 CLI 和 Skill
+  agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill
+  agent skill-status                  只读核对已安装和内置 Skill 版本
+  agent skill-open                    用系统打开 Skill 安装根目录
+  agent skill-restore --apply --id TICKET  确认备份并恢复有本机修改的 Skill
+  agent follow --stage status|on|off   查询或设置跟随 Codex 阅读位置
+  agent updates --stage status|on|off  查询或设置本机公开进度消息
+  agent work --stage STAGE [--id ROUND]   上报 Codex 工作阶段或查询 status
+  agent read --project PATH [--after ID | --cursor TOKEN] [--max-chars N]   固定本轮正文，分页或增量阅读
+  agent read --project PATH --stage status | save --id ID --input NOTES.json
   agent progress --project PATH [--input notes.json]   读写本机工作进度
   agent handoff --project PATH         生成当前工程的 Codex 提示
   agent bind-session --project PATH [--thread LINK]   关联本地 Codex 调试会话
 ";
 
 const DETAILS: &[(&str, &str)] = &[
+    (
+        "agent work",
+        "首次 reading、analysis、selection、organize、editing、saving 返回轮次 id；续报传 --id，结束用 done、waiting 或 failed。status 仅读取本会话的状态与窗口观测。\n",
+    ),
+    (
+        "agent read",
+        "首次冻结当前成片正文；按 nextCursor 读到 null。用 --stage save --id ID --input notes.json 保存摘要对象，--stage status 取 savedId，下一轮 --after savedId 仅读变化。不能用于提交编辑。\n",
+    ),
     (
         "project current",
         "仅 current 非空时自动选择。后续命令传 --project PATH --project-id ID。多工程请从 projects 选择。\n",
@@ -207,11 +228,11 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document export",
-        "按指定原话或 from / through 首尾引文范围导出，WAV 路径由 --output 指定。\n{\"baseRevision\":4,\"baseChange\":10,\"at\":{\"quote\":\"指定原话\"}}\n",
+        "按当前成片的指定原话或 from / through 首尾引文导出选段，用 --input 指定选段 JSON、--output 指定 WAV。不接受时间或源轨选项。整集请用 timeline export。\n{\"baseRevision\":4,\"baseChange\":10,\"at\":{\"quote\":\"指定原话\"}}\n",
     ),
     (
         "timeline export",
-        "导出当前主序列。--base-revision 使用最新版本。\n示例：podcastctl --project episode.podedit timeline export --base-revision 4 --output episode.wav\n",
+        "导出当前主序列的完整成片。--base-revision 使用最新版本。不接受时间范围、选段 JSON 或源轨选项；按原话选段请用 document export。\n示例：podcastctl --project episode.podedit timeline export --base-revision 4 --output episode.wav\n",
     ),
 ];
 
