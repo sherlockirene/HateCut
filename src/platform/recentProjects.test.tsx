@@ -148,7 +148,7 @@ beforeEach(() => {
     if (name === "project_probe") return replies.probe();
     if (name === "connect_codex") return replies.connect();
     if (name === "codex_skill_status") return demoSkill;
-    if (name === "codex_updates" || name === "codex_follow") return (args as {enabled?: boolean})?.enabled ?? false;
+    if (name === "codex_updates" || name === "codex_follow") return (args as {enabled?: boolean})?.enabled ?? (name === "codex_updates");
     if (name === "codex_foreground") {
       const enabled = (args as { enabled?: boolean } | undefined)?.enabled;
       if (typeof enabled === "boolean") nativeForeground = enabled;
@@ -744,11 +744,11 @@ it("不会重放过期读稿提示，未结束的工作也会超时收起", asyn
   expect(host.allText).not.toContain("正在阅读文稿");
 });
 
-it("公开消息默认关闭，开启后保留主文案，完成从展示起两秒关闭", async () => {
+it("公开消息默认开启，分页保留主文案，完成从展示起两秒关闭", async () => {
   vi.useFakeTimers();
   await openHome();
   expect(await html()).toContain("显示 Codex 公开进度消息");
-  await act(async () => currentHome().updates?.change(true));
+  expect(currentHome().updates?.enabled).toBe(true);
   const receive = state.listenWork.mock.calls.slice(-1)[0][0];
   const send = async (stage: string, more = {}) => act(async () => {
     receive({id:"job", stage, at:Date.now()-400,...more});
@@ -792,5 +792,8 @@ it("跟随阅读位置默认关闭，可以独立开启", async () => {
   expect(currentHome().follow?.enabled).toBe(false);
   await act(async () => currentHome().follow?.change(true));
   expect(currentHome().follow?.enabled).toBe(true);
+  expect(currentHome().updates?.enabled).toBe(true);
+  await act(async () => currentHome().updates?.change(false));
   expect(currentHome().updates?.enabled).toBe(false);
+  expect(currentHome().follow?.enabled).toBe(true);
 });

@@ -12,8 +12,12 @@ pub(super) fn enabled(root: &Path) -> bool {
     preference(root, PREF)
 }
 fn preference(root: &Path, name: &str) -> bool {
-    fs::symlink_metadata(root.join(name)).is_ok_and(|m| m.is_file() && m.len() == 1)
-        && fs::read(root.join(name)).is_ok_and(|v| v == b"1")
+    let path = root.join(name);
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => name == PREF,
+        Ok(meta) if meta.is_file() && meta.len() == 1 => fs::read(path).is_ok_and(|v| v == b"1"),
+        _ => false,
+    }
 }
 pub fn setting(value: Option<bool>) -> Result<bool> {
     configure(PREF, value)

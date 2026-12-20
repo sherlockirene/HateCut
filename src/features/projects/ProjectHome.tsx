@@ -214,7 +214,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
             </>}
             {updates && <label className="project-capture" title="仅读取调用 HateCut 的本地 Codex 会话在当前任务中公开的进度消息和结束状态">
               <span>显示 Codex 公开进度消息</span>
-              <input type="checkbox" role="switch" checked={updates.enabled ?? false}
+              <input type="checkbox" role="switch" checked={updates.enabled ?? true}
                 disabled={busy || creating || updates.busy || updates.enabled === undefined}
                 onChange={event => updates.change(event.currentTarget.checked)} />
             </label>}

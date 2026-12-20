@@ -159,8 +159,8 @@ const AGENT: &str = "  agent status                        检查本机 CLI 和 
   agent skill-status                  只读核对已安装和内置 Skill 版本
   agent skill-open                    用系统打开 Skill 安装根目录
   agent skill-restore --apply --id TICKET  确认备份并恢复有本机修改的 Skill
-  agent follow --stage status|on|off   查询或设置跟随 Codex 阅读位置
-  agent updates --stage status|on|off  查询或设置本机公开进度消息
+  agent follow --stage status|on|off   查询或设置跟随 Codex 阅读位置（默认关闭）
+  agent updates --stage status|on|off  查询或设置本机公开进度消息（默认开启）
   agent work --stage STAGE [--id ROUND]   上报 Codex 工作阶段或查询 status
   agent read --project PATH [--after ID | --cursor TOKEN] [--max-chars N]   固定本轮正文，分页或增量阅读
   agent read --project PATH --stage status | save --id ID --input NOTES.json

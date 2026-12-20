@@ -355,9 +355,11 @@ fn direct_codex_document_read_is_visible_but_ordinary_cli_is_quiet() {
 }
 
 #[test]
-fn public_updates_are_opt_in() {
+fn public_updates_default_on_and_remember_explicit_off() {
     let home = tempfile::tempdir().unwrap();
     for (stage, expected) in [
+        ("status", true),
+        ("off", false),
         ("status", false),
         ("on", true),
         ("status", true),
@@ -376,7 +378,7 @@ fn follow_is_separate_from_updates() {
     for (kind, stage, expected) in [
         ("follow", "status", false),
         ("follow", "on", true),
-        ("updates", "status", false),
+        ("updates", "status", true),
         ("follow", "off", false),
     ] {
         assert_eq!(
