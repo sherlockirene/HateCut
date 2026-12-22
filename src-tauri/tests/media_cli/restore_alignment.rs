@@ -47,17 +47,38 @@ fn restore_uses_saved_boundaries_after_transcript_replacement() {
     };
     edit(serde_json::json!({"op":"delete_ranges","ranges":[{"start":1920,"end":4800}]}));
     let cut = run(&["timeline", "document"])["editTraces"][0]["deleteId"].clone();
-    std::fs::write(&input, r#"{"words":[{"id":"other","text":"修改后的文稿","startUs":40000,"endUs":100000}]}"#).unwrap();
-    run(&["track","put-document","--asset","asset-1","--stream","0","--input",input.to_str().unwrap()]);
+    std::fs::write(
+        &input,
+        r#"{"words":[{"id":"other","text":"修改后的文稿","startUs":40000,"endUs":100000}]}"#,
+    )
+    .unwrap();
+    run(&[
+        "track",
+        "put-document",
+        "--asset",
+        "asset-1",
+        "--stream",
+        "0",
+        "--input",
+        input.to_str().unwrap(),
+    ]);
     edit(serde_json::json!({"op":"restore_delete","deleteId":cut,"selection":{"start":1,"end":2}}));
-    let result=run(&["timeline","document"]);
-    let restored=&result["timeline"]["clips"][1];
-    assert_eq!(restored["sourceStartFrame"],2880);
-    assert_eq!(restored["sourceEndFrame"],3840);
-    let left=&result["editTraces"][0];
-    assert_eq!(left["text"],"甲");
-    edit(serde_json::json!({"op":"restore_delete","deleteId":left["deleteId"],"selection":{"start":0,"end":1}}));
-    assert_eq!(run(&["timeline","document"])["editTraces"].as_array().unwrap().len(),1);
+    let result = run(&["timeline", "document"]);
+    let restored = &result["timeline"]["clips"][1];
+    assert_eq!(restored["sourceStartFrame"], 2880);
+    assert_eq!(restored["sourceEndFrame"], 3840);
+    let left = &result["editTraces"][0];
+    assert_eq!(left["text"], "甲");
+    edit(
+        serde_json::json!({"op":"restore_delete","deleteId":left["deleteId"],"selection":{"start":0,"end":1}}),
+    );
+    assert_eq!(
+        run(&["timeline", "document"])["editTraces"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 #[test]
 fn restore_refines_only_when_the_selected_text_needs_it() {
@@ -121,20 +142,42 @@ for line in sys.stdin:
     ]);
     let file = selection.to_str().unwrap();
     let edit = |operation: Value| {
-        std::fs::write(&selection,operation.to_string()).unwrap();
-        ok(&["timeline","edit","--base-revision",&ok(&["timeline","document"])["revision"].to_string(),"--input",file])
+        std::fs::write(&selection, operation.to_string()).unwrap();
+        ok(&[
+            "timeline",
+            "edit",
+            "--base-revision",
+            &ok(&["timeline", "document"])["revision"].to_string(),
+            "--input",
+            file,
+        ])
     };
     edit(serde_json::json!({"op":"delete_ranges","ranges":[{"start":960,"end":11520}]}));
-    let cut = ok(&["timeline","document"])["editTraces"][0]["deleteId"].clone();
+    let cut = ok(&["timeline", "document"])["editTraces"][0]["deleteId"].clone();
     assert!(!calls.exists());
     edit(serde_json::json!({"op":"restore_delete","deleteId":cut,"selection":{"start":2,"end":4}}));
     assert!(calls.exists());
-    let result=ok(&["timeline","document"]);
-    assert_eq!(result["editTraces"][0]["text"],"我也");
-    assert_eq!(result["editTraces"][1]["text"],"会。");
-    std::fs::write(&selection,r#"{"words":[{"id":"replacement","text":"另一个版本","startUs":20000,"endUs":240000}]}"#).unwrap();
-    ok(&["track","put-document","--asset","asset-1","--stream","0","--input",file]);
-    let remaining=&result["editTraces"][0];
-    edit(serde_json::json!({"op":"restore_delete","deleteId":remaining["deleteId"],"selection":{"start":0,"end":1}}));
-    assert_eq!(ok(&["timeline","document"])["editTraces"][0]["text"],"也");
+    let result = ok(&["timeline", "document"]);
+    assert_eq!(result["editTraces"][0]["text"], "我也");
+    assert_eq!(result["editTraces"][1]["text"], "会。");
+    std::fs::write(
+        &selection,
+        r#"{"words":[{"id":"replacement","text":"另一个版本","startUs":20000,"endUs":240000}]}"#,
+    )
+    .unwrap();
+    ok(&[
+        "track",
+        "put-document",
+        "--asset",
+        "asset-1",
+        "--stream",
+        "0",
+        "--input",
+        file,
+    ]);
+    let remaining = &result["editTraces"][0];
+    edit(
+        serde_json::json!({"op":"restore_delete","deleteId":remaining["deleteId"],"selection":{"start":0,"end":1}}),
+    );
+    assert_eq!(ok(&["timeline", "document"])["editTraces"][0]["text"], "也");
 }

@@ -6,6 +6,7 @@ include!("media_cli/track_edits.rs");
 include!("media_cli/playback_cache.rs");
 include!("media_cli/timeline_edits.rs");
 include!("media_cli/cut_audio.rs");
+include!("media_cli/cut_audio_source.rs");
 include!("media_cli/manuscript_edits.rs");
 include!("media_cli/exports.rs");
 include!("media_cli/speech_queue.rs");

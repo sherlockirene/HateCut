@@ -748,19 +748,22 @@ fn restores_one_deleted_interval_without_bringing_back_a_later_cut() {
     // deletion without first restoring the new neighbor.
     let older = &final_doc["editTraces"][0]["deleteId"];
     edit(serde_json::json!({"op":"delete_ranges","ranges":[{"start":4000,"end":5000}]}));
-    let traces = run(&["document","traces"]);
-    let entries=traces["traces"].as_array().unwrap();
-    assert_eq!(entries.len(),2);
-    assert!(entries.iter().all(|item|item["canRestore"]==true));
-    let newer=&entries.iter().find(|item| item["deleteId"]!=*older).unwrap()["deleteId"];
+    let traces = run(&["document", "traces"]);
+    let entries = traces["traces"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|item| item["canRestore"] == true));
+    let newer = &entries
+        .iter()
+        .find(|item| item["deleteId"] != *older)
+        .unwrap()["deleteId"];
     edit(serde_json::json!({"op":"restore_delete","deleteId":older}));
-    let one=run(&["timeline","document"]);
-    assert_eq!(one["timeline"]["sampleCount"],initial-1000);
-    assert_eq!(one["editTraces"][0]["deleteId"],*newer);
-    assert_eq!(one["editTraces"][0]["frame"],4000);
+    let one = run(&["timeline", "document"]);
+    assert_eq!(one["timeline"]["sampleCount"], initial - 1000);
+    assert_eq!(one["editTraces"][0]["deleteId"], *newer);
+    assert_eq!(one["editTraces"][0]["frame"], 4000);
     edit(serde_json::json!({"op":"restore_delete","deleteId":newer}));
-    let all=run(&["timeline","document"]);
-    assert_eq!(all["timeline"]["sampleCount"],initial);
+    let all = run(&["timeline", "document"]);
+    assert_eq!(all["timeline"]["sampleCount"], initial);
     assert!(all["editTraces"].as_array().unwrap().is_empty());
 }
 
