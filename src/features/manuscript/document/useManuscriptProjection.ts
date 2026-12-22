@@ -5,7 +5,7 @@ import type { TranscriptBlock } from "./transcriptProjection";
 import type { Mark } from "../annotations/marks";
 import { sourceId } from "./article";
 import { runs, type Place } from "./manuscriptUnits";
-import { editTraceId } from "../traces/traceEntries";
+import { editTraceId, deletionRegions, retainedBefore } from "../traces/traceEntries";
 import { groupEmotions } from "../annotations/emotions";
 import { useMarkFilters } from "../annotations/MarkSidebar";
 
@@ -43,8 +43,9 @@ function pageEmotions(pages: SpeechPage[]) {
 }
 
 function tracePieces(traces: NonNullable<Workspace["editTraces"]>["trailing"], anchor: string): NonNullable<TranscriptBlock["pieces"]> {
-  const labels = { delete: "已删除", move: "移入", move_origin: "移出", delete_partial: "音频剪口", insert: "插入素材" };
-  return traces.map((trace, index) => {
+  const labels = { delete: "已删除", move: "移入", move_origin: "移出", delete_partial: "\u2060", insert: "插入素材" };
+  return deletionRegions(traces).map((trace, index, regions) => {
+    const cutEdges = trace.cutJoin && { left: trace.cutJoin.left, right: trace.cutJoin.right };
     const moveEnd = trace.kind === "move_origin" ? "origin" : "destination";
     const peer = moveEnd === "origin" ? trace.peerFrame : trace.fromFrame;
     const move = trace.moveId && peer !== undefined ? { id: trace.moveId, end: moveEnd, canRestore: trace.canRestore ?? false } as const : undefined;
@@ -57,6 +58,8 @@ function tracePieces(traces: NonNullable<Workspace["editTraces"]>["trailing"], a
       moved: false,
       cut: trace.kind === "delete" ? labels.delete : trace.text,
       move,
+      kept: retainedBefore(regions[index - 1], trace),
+      cutEdges,
       deletion: trace.deleteId ? { id: trace.deleteId, canRestore: trace.canRestore ?? false } : undefined,
     };
   });

@@ -77,7 +77,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   document find --text QUOTE [--section REF] [--limit N]
   document organize --input changes.json [--operation-id ID]
   document correct --input correction.json
-  document delete-text --input quotes.json [--apply [--operation-id ID]]
+  document delete-text --input quotes.json [--apply [--operation-id ID]]  相邻文字合并内部全部音频，分条引文按成片顺序处理，截短单元整选只删保留部分
   document align --input quote.json
   document traces [--id ID]
   document patch --input changes.json [--brief] [--check | --output NEW_DIRECTORY | --apply-plan PLAN]
@@ -101,11 +101,17 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   wave play-series --asset ID --input seeks.json [--follow-latest]
   wave export --asset ID --base-revision N --output WAV [--stream INDEX]
   timeline read [--asset ID]
-  timeline document                        read the main sequence transcript projection
+  timeline document                        read main sequence words with retained audio (partial and characterTimed are independent)
   timeline changes --after N
   timeline operation --id ID
   timeline cache-read --base-revision N
-  timeline edit --base-revision N --input operation.json  insert_asset, move_range, restore_move, restore_delete, delete_ranges
+  timeline gap-review --base-revision N --input trace.json  检查同次删除之间未转写的成片间隔，不修改工程
+  timeline deleted-audio --base-revision N --input window.json  查看删痕原音窗口及选中文字对应帧
+  timeline deleted-audition --base-revision N --input range.json --output WAV  试听完整文字选区 selection，按 range 分页；contextRange 标明带上下文的完整帧选区
+  timeline cut-audio --base-revision N --input target.json [--detail]  读取单端剪口；可选局部波形与词句，微调跨完整词句同步正文
+  timeline cut-audition --base-revision N --input join.json --output WAV 试听该端连续保留的原音
+  timeline edit --base-revision N --input operation.json  insert_asset, move_range, restore_move, restore_delete, restore_delete_audio, restore_delete_group, restore_delete_selection, repair_delete_gaps, delete_ranges, edit_cut_audio
+    restore_delete_audio  按 deleteId 恢复删痕内的相对帧范围 range [start,end)，上限 audioFrames
   timeline compose --base-revision N --input clips.json
   timeline locate --asset ID --stream INDEX --word ID
   timeline preview --base-revision N --start-us N --end-us N --output WAV
@@ -113,6 +119,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   timeline play-series --input seeks.json [--follow-latest]
   timeline export --base-revision N --output WAV
   edit redo --base-revision N [--operation-id ID]
+    重做桌面记录时保留后续独立编辑，冲突时返回 UNDO_CONFLICT。
 Command responses use the versioned JSON envelope.
 ";
 
@@ -224,7 +231,7 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document traces",
-        "列表按当前成片位置排序，--id 查询一处。frame 和 fromFrame 以 sampleRate 为单位。restore_delete / restore_move 用原痕迹的 deleteId / moveId 和最新 revision。旧痕迹可能无 reason。\n",
+        "列表按当前成片位置排序，--id 查询一处。frame 和 fromFrame 以 sampleRate 为单位。restore_delete / restore_move 用原痕迹的 deleteId / moveId 和最新 revision。带原音区间的删除按当前剪口独立恢复，无需先恢复相邻删除。旧痕迹可能无 reason。\n",
     ),
     (
         "document export",

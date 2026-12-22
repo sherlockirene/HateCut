@@ -329,7 +329,7 @@ RUSTUP
 
   test("所有 pnpm 项目入口通过与用途匹配的工具链", () => {
     const scopes = {
-      node: ["product:name", "product:icon", "dev:web", "build", "preview", "test", "storybook",
+      node: ["product:name", "product:icon", "dev:web", "build", "preview", "test", "test:editor-input", "storybook",
         "build-storybook", "lint:styles", "release:preview", "release:upload"],
       desktop: ["dev", "live:demo", "tauri", "release:mac", "bundle:mac", "release:publish"],
       rust: ["clean:rust"],

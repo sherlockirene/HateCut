@@ -1,3 +1,4 @@
+import type { CutAudioAccess } from "./cutAudio";
 import type { SourceEmotion } from "./workspace";
 import type { ManuscriptClip, ManuscriptGroup, Workspace } from "./workspace";
 import type { Mark } from "../features/manuscript/annotations/marks";
@@ -136,7 +137,7 @@ export type SourceTrack = {
   retryPlayback?(): void;
   auditionVersion?: { playing: number; current: number };
   error: string;
-  play(position?: number): void;
+  play(position?: number, end?: number): void;
   seek(position: number): void;
   seekSource?(position: number): void;
   playSource?(position: number): void;
@@ -279,8 +280,10 @@ export type WaveActions = {
   removedWords?: ReadonlySet<string>;
   deleteWords?(ids: string[]): void;
   deleteText?(selection: TextDeleteSlice[]): void;
+  historySelection?: TextDeleteSlice[];
   pendingDeletes?: readonly PendingTextDelete[];
   deleteError?: string;
+  cutAudio?: CutAudioAccess;
   cancelDelete?(key: string): void;
   restoreMove?(id: string): Promise<void>;
   restoreDelete?(id: string, selection?: { start: number; end: number }): Promise<void>;

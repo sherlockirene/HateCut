@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { sourceIntervalInSequence, mainTimelineRows, projectMainSequence, timelineInsertion, transcriptPlaybackAt, type MainSequenceDocument } from "./mainSequence";
+import { firstAudioChange, sourceIntervalInSequence, mainTimelineRows, projectMainSequence, timelineInsertion, transcriptPlaybackAt, type MainSequenceDocument } from "./mainSequence";
 import { buildOutline, type MediaAsset } from "./multitrack";
 
 test("keeps H2 entries before the first H1 nested under an unassigned group", () => {
@@ -160,4 +160,38 @@ test("locates a speech issue in the earliest retained occurrence after cuts and 
   expect(sourceIntervalInSequence(timeline, asset, 1, 400_000, 550_000)).toBe(0);
   expect(sourceIntervalInSequence(timeline, asset, 1, 250_000, 400_000)).toBe(0.6);
   expect(sourceIntervalInSequence(timeline, asset, 1, 200_000, 300_000)).toBeUndefined();
+});
+
+test("plays retained laughter at a join without shifting the spoken cue", () => {
+  const cues = [{ id: "a", start: 0, end: 1 }, { id: "b", start: 4, end: 5, cut: { position: 2 }, characterTimed: true }];
+  expect(transcriptPlaybackAt(cues, 2.2, true)).toEqual({ id: "b", kind: "located" });
+  expect(transcriptPlaybackAt(cues, 4, true)).toEqual({ id: "b", kind: "character" });
+});
+
+test("恢复和删除后光标定位第一处原音差异，忽略重新分片", () => {
+  const clips = (ranges: number[][]) => ranges.map(([start, end, at], i) => ({
+    id: String(i), sourceId: "voice", sourceStartFrame: start, sourceEndFrame: end,
+    timelineStartFrame: at, timelineEndFrame: at + end - start,
+  }));
+  const a = clips([[0, 100, 0], [150, 200, 100]]);
+  const b = clips([[0, 40, 0], [40, 110, 40], [150, 200, 110]]);
+  expect(firstAudioChange(a,b)).toBe(100);
+  expect(firstAudioChange(b,a)).toBe(100);
+  expect(firstAudioChange(a,a)).toBeUndefined();
+});
+
+test("微调截短音频不会将已对齐字降为句级或反复提示重新对齐", () => {
+  const doc: MainSequenceDocument = {
+    sequenceId: "main", revision: 1, canUndo: false, canRedo: false,
+    timeline: { sampleRate: 48000, sampleCount: 300, clips: [] },
+    words: [
+      { id: "w", clipId: "c", text: "这", startFrame: 0, endFrame: 100, partial: true, characterTimed: true },
+      { id: "s", clipId: "c", text: "接下来", startFrame: 100, endFrame: 300, partial: true },
+    ],
+  };
+  const { clipMap } = projectMainSequence(doc, []);
+  expect(clipMap.get("w")?.characterTimed).toBe(true);
+  expect(clipMap.get("w")?.risk).toBeUndefined();
+  expect(clipMap.get("s")?.characterTimed).toBeFalsy();
+  expect(clipMap.get("s")?.risk).toBeUndefined();
 });

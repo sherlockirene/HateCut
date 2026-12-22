@@ -268,3 +268,15 @@ fn existing_marker_only_writes_in_explicit_timing_build() {
         assert_eq!(text, "existing\n");
     }
 }
+
+#[test]
+fn cli_redo_of_desktop_change_preserves_new_cli_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::create_empty(&dir.path().join("redo.sqlite")).unwrap();
+    put_heading(&store, "desktop", "a", "桌面章节");
+    store.undo(1).unwrap();
+    put_heading(&store, "cli", "b", "CLI 章节");
+    let redone = store.redo(3).unwrap();
+    let structure = &redone.draft.main_sequence.unwrap().structure;
+    assert!(structure.contains_key("a") && structure.contains_key("b"));
+}

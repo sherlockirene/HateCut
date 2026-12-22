@@ -22,13 +22,14 @@ export function ManuscriptSelectionTools({ selection, documentRef, dragging, sou
   time(seconds: number): string;
 }) {
   const { chosen, available, partialSlices, coarseSelection, risk, active, dismissSelection } = selection;
+  const join = active?.cut?.position;
   return (
     <SelectionTools root={documentRef} anchorOffset={partialSlices[0]?.from} ids={dragging ? [] : chosen} onDismiss={dismissSelection}>
       <div className="selection-toolbar" role="group" aria-label="选区工具">
         {editButtons}
         {annotations.buttons}
         {sourceTrack && (waveActions?.deleteText || waveActions?.deleteWords) && <button className="delete" onClick={remove}
-          disabled={coarseSelection && !waveActions.deleteText || waveActions.busy || !available.length}>删除所选文字和音频</button>}
+          disabled={coarseSelection && !waveActions.deleteText || waveActions.busy || !available.length} title="删除所选文字和音频">删除</button>}
         {onRetryAlignment && chosen.some((id) => {
           const cue = cueAlignment?.get(id);
           return cue && cue.state !== "aligning";
@@ -44,11 +45,11 @@ export function ManuscriptSelectionTools({ selection, documentRef, dragging, sou
         {audition}
       </div>
       <div className="selection-status" role="status">
-        <span>{active ? `选区源位置 ${time(active.start)}` : "请选择要编辑的文字"}</span>
-        {coarseSelection && <span className="risk-note">{waveActions?.deleteText ? "删除时会先定位所选字的剪口。" : "选区只有句级时间，可选中整条字幕删除。"}</span>}
+        {!sourceTrack?.sequenceOnly && active && <span>选区源位置 {time(active.start)}</span>}
+        {coarseSelection && <span className="risk-note">{waveActions?.deleteText ? "选区只有句级时间时，仍可剪掉完整的一句。" : "选区只有句级时间，可选中整条字幕删除。"}</span>}
         {risk && <span className="risk-note">◆ {risk}</span>}
-        {active?.cut && sourceTrack && <button onClick={() => sourceTrack.play(Math.max(0, active.cut!.position - .35))}>
-          听接点 · {active.cut.label}
+        {join !== undefined && sourceTrack && <button onClick={() => sourceTrack.play(Math.max(0, join - .35), Math.min(sourceTrack.duration, join + .35))}>
+          听接点前后
         </button>}
         {notice && <span>{notice}</span>}
       </div>

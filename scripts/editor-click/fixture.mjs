@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
-export function fixture(root, cli, initial, samples, checkSelection = false) {
+export function fixture(root, cli, initial, samples, checkSelection = false, withCut = false) {
   const media = join(root, "silence.wav");
   const input = join(root, "words.json");
   const project = join(root, "synthetic.podedit");
@@ -58,6 +58,13 @@ export function fixture(root, cli, initial, samples, checkSelection = false) {
       }]));
       run("timeline", "compose", "--base-revision", String(run("project", "status").revision), "--input", input);
     }
+    if (withCut) {
+      assert.ok(!previous);
+      writeFileSync(input, JSON.stringify({ op: "delete_ranges", ranges: [{
+        start: words[21].startUs * 48 / 1000, end: words[28].endUs * 48 / 1000,
+      }] }));
+      run("timeline", "edit", "--base-revision", String(run("project", "status").revision), "--input", input);
+    }
     const started = performance.now();
     const feed = previous ? run("timeline", "changes", "--after", String(previous.change)) : undefined;
     const snapshot = performance.now();
@@ -92,7 +99,7 @@ export function fixture(root, cli, initial, samples, checkSelection = false) {
     assert.equal(response.subarray(0, prefix.length).toString(), prefix);
     const data = response.subarray(prefix.length, -2);
     const doc = JSON.parse(data);
-    assert.equal(doc.words.length, count);
+    assert.equal(doc.words.length, withCut ? count - 8 : count);
     assert.ok(doc.words.at(-1).characterTimed);
     assert.equal(doc.words.at(-1).text, words[count - 1].text);
     if (previous) {

@@ -14,17 +14,38 @@ pub(super) fn render_request(
     if window.is_some_and(|(start, end)| end.saturating_sub(start) > 20_000_000) {
         return Err(Error::new("INVALID_WAVE_RANGE", "单次剪后试听最多 20 秒。"));
     }
+    Ok(play_request(revision, window, stream))
+}
+
+// The page itself is limited to 20 seconds by deleted_audition. Only its
+// two optional outer handles may add up to four seconds of retained sound.
+pub(super) fn deletion_preview_request(
+    revision: u64,
+    start: u64,
+    end: u64,
+) -> Result<crate::playback::PlayRequest> {
+    if start >= end || end - start > 24_000_000 {
+        return Err(Error::new("INVALID_WAVE_RANGE", "删除选区试听范围无效。"));
+    }
+    Ok(play_request(revision, Some((start, end)), None))
+}
+
+fn play_request(
+    revision: u64,
+    window: Option<(u64, u64)>,
+    stream: Option<usize>,
+) -> crate::playback::PlayRequest {
     let (start_us, end_us) = window.map_or((0, None), |(start, end)| (start, Some(end)));
-    Ok(crate::playback::PlayRequest {
+    crate::playback::PlayRequest {
         revision,
         audio_revision: None,
         stream,
         start_us,
         end_us,
         original: false,
-    })
+    }
 }
-pub(super) fn frame_to_us(frame: u64) -> u64 {
+pub(crate) fn frame_to_us(frame: u64) -> u64 {
     ((u128::from(frame) * 1_000_000) / u128::from(wave::RATE)) as u64
 }
 

@@ -68,6 +68,40 @@ impl Store {
         command: timeline::EditCommand,
         actor: &str,
     ) -> Result<timeline::TimelineView> {
+        let revision = match &command {
+            timeline::EditCommand::RestoreDeleteSelection {
+                delete_ids,
+                selection,
+            } => {
+                let snapshot = self.snapshot()?;
+                check_revision(&snapshot, revision)?;
+                let seq = snapshot.draft.project_sequence(&snapshot.assets)?;
+                if seq.nested_region(delete_ids) {
+                    seq.validate_delete_group(delete_ids)?;
+                    revision
+                } else {
+                    let plan =
+                        super::restore_alignment::group_selection(&seq, delete_ids, *selection)?;
+                    let mut current = revision;
+                    for (id, range) in plan {
+                        if let Some(range) = range {
+                            current = self.prepare_restore_selection(
+                                current,
+                                id,
+                                range,
+                                actor == "desktop",
+                            )?;
+                        }
+                    }
+                    current
+                }
+            }
+            timeline::EditCommand::RestoreDelete {
+                delete_id,
+                selection: Some(range),
+            } => self.prepare_restore_selection(revision, delete_id, *range, actor == "desktop")?,
+            _ => revision,
+        };
         let snapshot = self.write_as(actor, |state, transaction| {
             let can_rebase = matches!(
                 &command,
@@ -410,6 +444,55 @@ impl Store {
                 let asset = timeline::find_asset(&state.current.assets, &asset_id)?;
                 sequence.insert_asset(asset, at_frame, revision, stream)?;
             }
+            timeline::EditCommand::RestoreDeleteSelection {
+                delete_ids,
+                selection,
+            } => {
+                Self::restore_group_selection(
+                    transaction,
+                    &state.current,
+                    sequence,
+                    &delete_ids,
+                    selection,
+                    revision,
+                )?;
+            }
+            timeline::EditCommand::RepairDeleteGaps { delete_id, ranges } => {
+                Self::repair_delete_gaps(
+                    transaction,
+                    &state.current,
+                    sequence,
+                    &delete_id,
+                    ranges,
+                )?;
+            }
+            timeline::EditCommand::RestoreDeleteAudio { delete_id, range } => {
+                let conflict = || {
+                    Error::new(
+                        "DELETE_RESTORE_CONFLICT",
+                        "请选择单段删除痕迹内的有效原音范围。",
+                    )
+                };
+                let piece = sequence
+                    .deletion_audio_source(&delete_id)
+                    .ok_or_else(conflict)?;
+                let source = super::deleted_audio::audio_span(piece, range)?;
+                let portion = if source.start == piece.source_start_frame
+                    && source.end == piece.source_end_frame
+                {
+                    None
+                } else {
+                    Some(Self::resolve_audio_portion(
+                        transaction,
+                        &state.current,
+                        sequence,
+                        &delete_id,
+                        piece,
+                        source,
+                    )?)
+                };
+                sequence.restore_delete(&delete_id, revision, portion)?;
+            }
             timeline::EditCommand::RestoreDelete {
                 delete_id,
                 selection,
@@ -475,6 +558,13 @@ impl Store {
                     .transpose()?;
                 sequence.restore_delete(&delete_id, revision, portion)?;
             }
+            timeline::EditCommand::EditCutAudio {
+                plan,
+                range,
+                action,
+            } => {
+                Self::apply_cut_audio(transaction, &state.current, sequence, plan, range, action)?;
+            }
             other => {
                 let mut documents = BTreeMap::new();
                 sequence.edit(other, revision, |sequence, range| {
@@ -491,23 +581,14 @@ impl Store {
         Ok(false)
     }
 
-    fn resolve_restore_portion(
+    fn resolve_audio_portion(
         db: &Connection,
         snapshot: &Snapshot,
         sequence: &timeline::Sequence,
         id: &str,
-        selection: wave::Range,
+        clip: &timeline::Clip,
+        range: wave::Range,
     ) -> Result<timeline::RestorePortion> {
-        let conflict = || {
-            Error::new(
-                "DELETE_RESTORE_ALIGNMENT_REQUIRED",
-                "请选择这条删除痕迹中具有完整字级边界的文字，或恢复整处。",
-            )
-        };
-        let (clip, text) = sequence.deletion_text_source(id).ok_or_else(conflict)?;
-        if selection.start >= selection.end || selection.end > text.chars().count() as u64 {
-            return Err(conflict());
-        }
         let asset = timeline::find_asset(&snapshot.assets, &clip.source_id)?;
         let stream = clip.stream.unwrap_or_else(|| {
             snapshot
@@ -517,56 +598,22 @@ impl Store {
                 .copied()
                 .unwrap_or(asset.media.primary_stream_index)
         });
-        let document = Self::read_track_document(db, &asset.id, stream)?;
-        let origin = asset.media.start_us.unwrap_or(0);
-        let frame = |us: i64| wave::to_frame(us.saturating_sub(origin).max(0) as u64);
-        let first = document
-            .words
-            .partition_point(|word| frame(word.end_us) <= clip.source_start_frame);
-        let mut offset = 0;
-        let mut joined = String::new();
-        let mut start = None;
-        let mut end = None;
-        for word in &document.words[first..] {
-            let from = frame(word.start_us);
-            let to = frame(word.end_us);
-            if from >= clip.source_end_frame {
-                break;
-            }
-            if from < clip.source_start_frame || to > clip.source_end_frame {
-                return Err(conflict());
-            }
-            let next = offset + word.text.chars().count() as u64;
-            if offset < selection.end && next > selection.start && !word.character_timed {
-                return Err(conflict());
-            }
-            if offset == selection.start {
-                start = Some(if offset == 0 {
-                    clip.source_start_frame
-                } else {
-                    from
-                });
-            }
-            if next == selection.end {
-                end = Some(if next == text.chars().count() as u64 {
-                    clip.source_end_frame
-                } else {
-                    to
-                });
-            }
-            offset = next;
-            joined.push_str(&word.text);
-        }
-        let (Some(start), Some(end)) = (start, end) else {
-            return Err(conflict());
-        };
-        if joined != text || start >= end {
-            return Err(conflict());
-        }
+        let units = Self::deleted_units(db, sequence, id, clip, asset, stream)?;
+        let left = units
+            .iter()
+            .filter(|u| u.1 <= range.start)
+            .map(|u| u.2.as_str())
+            .collect();
+        let right = units
+            .iter()
+            .filter(|u| u.0 >= range.end)
+            .map(|u| u.2.as_str())
+            .collect();
         Ok(timeline::RestorePortion {
-            source: wave::Range { start, end },
-            left: text.chars().take(selection.start as usize).collect(),
-            right: text.chars().skip(selection.end as usize).collect(),
+            units,
+            source: range,
+            left,
+            right,
         })
     }
 
@@ -576,6 +623,24 @@ impl Store {
         documents: &mut BTreeMap<(String, usize), TrackDocument>,
         sequence: &timeline::Sequence,
         range: wave::Range,
+    ) -> Result<timeline::TraceText> {
+        Self::describe_selected_range(
+            connection,
+            snapshot,
+            documents,
+            sequence,
+            range,
+            &BTreeMap::new(),
+        )
+    }
+
+    pub(super) fn describe_selected_range(
+        connection: &Connection,
+        snapshot: &Snapshot,
+        documents: &mut BTreeMap<(String, usize), TrackDocument>,
+        sequence: &timeline::Sequence,
+        range: wave::Range,
+        fragments: &BTreeMap<(&str, &str), wave::Range>,
     ) -> Result<timeline::TraceText> {
         let mut trace = timeline::TraceText::default();
         for (clip, placed) in sequence.placed() {
@@ -616,10 +681,14 @@ impl Store {
                     break;
                 }
                 let word_end = frame(word.end_us);
+                let (word_start, word_end) = fragments
+                    .get(&(clip.id.as_str(), word.id.as_str()))
+                    .map_or((word_start, word_end), |r| (r.start, r.end));
                 if word_start < start || word_end > end {
                     trace.partial = true;
                 } else if word_end > word_start {
                     trace.text.push_str(&word.text);
+                    trace.units.push((word_start, word_end, word.text.clone()));
                 }
             }
         }

@@ -147,6 +147,7 @@ impl StreamingPcm<'_> {
             self.stream,
             self.indexed.unwrap(),
             pending.iter().map(|b| (b.part, b.output.path())),
+            true,
         );
         let head = pending.remove(0);
         let mut decoder = match Self::launch_decoder(head.lock, head.output, args) {

@@ -105,6 +105,9 @@ pub(super) fn record(
         || before.draft.track_structure != after.draft.track_structure
         || old.structure != new.structure
         || old.mutes != new.mutes
+        // Audio-only boundary moves change physical coverage, not lexical
+        // coverage. The normal source-range delta cannot replay that change.
+        || old.manuscript_cut_ranges() != new.manuscript_cut_ranges()
     {
         return Ok(());
     }

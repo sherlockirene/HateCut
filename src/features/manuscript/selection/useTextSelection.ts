@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ManuscriptClip } from "../../../shared/workspace";
 import type { TextDeleteSlice } from "../../../shared/multitrack";
 import { interval, sourceId } from "../document/article";
@@ -32,6 +32,15 @@ export function useTextSelection({ initialSelection, order, clipOf, deleted, rem
     const ids = new Set(selection);
     return order.filter(id => ids.has(id));
   }, [order, selection]);
+  useEffect(() => {
+    if (!textSelection.current.length) return;
+    const selected = new Set(chosen);
+    if (textSelection.current.some(({ id, text }) => !selected.has(id) || clipOf(id).text !== text)) {
+      textSelection.current = [];
+      setSelection([]);
+      setPartialSlices([]);
+    }
+  }, [chosen, clipOf]);
   const kept = chosen.filter((id) => !deleted.includes(id));
   const available = view === "source" ? chosen.filter((id) => !removedWords?.has(id)) : kept;
   const first = chosen[0];
@@ -69,7 +78,9 @@ export function useTextSelection({ initialSelection, order, clipOf, deleted, rem
 
   function availableSlices() {
     const allowed = new Set(available);
-    return textSelection.current.filter(({ id }) => allowed.has(id));
+    const slices = textSelection.current;
+    const visible = slices.filter(({ id }) => allowed.has(id));
+    return visible.some(({ id, text }) => clipOf(id).text !== text) ? [] : visible;
   }
 
   function fullTextSelection() {

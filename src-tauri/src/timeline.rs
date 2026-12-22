@@ -61,10 +61,14 @@ pub(crate) struct EditTrace {
     deletion: Option<move_trace::Movement>,
 }
 
+// Absolute source frames, independent of later timeline edits.
+pub(crate) type DeletedUnit = (u64, u64, String);
+
 #[derive(Default)]
 pub(crate) struct TraceText {
     pub(crate) text: String,
     pub(crate) partial: bool,
+    pub(crate) units: Vec<DeletedUnit>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,10 +127,30 @@ pub enum EditCommand {
     RestoreMove {
         move_id: String,
     },
+    RepairDeleteGaps {
+        delete_id: String,
+        ranges: Vec<Range>,
+    },
+    RestoreDeleteSelection {
+        delete_ids: Vec<String>,
+        selection: Range,
+    },
+    RestoreDeleteGroup {
+        delete_ids: Vec<String>,
+    },
+    RestoreDeleteAudio {
+        delete_id: String,
+        range: Range,
+    },
     RestoreDelete {
         delete_id: String,
         #[serde(default)]
         selection: Option<Range>,
+    },
+    EditCutAudio {
+        plan: crate::project::cut_audio::CutAudioPlan,
+        range: Range,
+        action: crate::project::cut_audio::CutAudioAction,
     },
     AddMark {
         targets: Vec<TextTarget>,
@@ -417,9 +441,7 @@ impl Sequence {
             None => self.clips.push(added),
         }
         for trace in &mut self.edit_traces {
-            if trace.frame >= at {
-                trace.frame += frames;
-            }
+            trace.map_frames(|frame| if frame >= at { frame + frames } else { frame });
         }
         self.edit_traces.push(EditTrace {
             reason: None,
@@ -531,8 +553,15 @@ impl Sequence {
                     .map_or(0, |last| last + 1);
                 for (index, &cut) in cuts.iter().enumerate() {
                     let frame = cut.start - removed;
-                    let TraceText { text, partial } = describe(self, cut)?;
-                    let deletion = self.capture_deletion(cut, revision, next_delete + index);
+                    let TraceText {
+                        text,
+                        partial,
+                        units,
+                    } = describe(self, cut)?;
+                    let mut deletion = self.capture_deletion(cut, revision, next_delete + index);
+                    if deletion.material.len() == 1 {
+                        deletion.units = units;
+                    }
                     if partial || text.is_empty() {
                         traces.push(EditTrace {
                             reason: None,
@@ -596,10 +625,13 @@ impl Sequence {
                     keep(from, placed.end);
                 }
                 for trace in &mut self.edit_traces {
-                    trace.frame -= cuts
-                        .iter()
-                        .map(|cut| trace.frame.min(cut.end).saturating_sub(cut.start))
-                        .sum::<u64>();
+                    trace.map_frames(|frame| {
+                        frame
+                            - cuts
+                                .iter()
+                                .map(|cut| frame.min(cut.end).saturating_sub(cut.start))
+                                .sum::<u64>()
+                    });
                 }
                 self.clips = clips;
                 self.remember_origins(origins);
@@ -615,6 +647,9 @@ impl Sequence {
                 let movement = self.capture_move(start, end, revision);
                 self.move_range(start, end, before, revision, Some(movement), describe)?
             }
+            EditCommand::RestoreDeleteGroup { delete_ids } => {
+                self.restore_delete_group(&delete_ids, revision)?;
+            }
             EditCommand::RestoreMove { move_id } => self.restore_move(&move_id, revision)?,
             EditCommand::RestoreDelete {
                 delete_id,
@@ -623,6 +658,10 @@ impl Sequence {
             EditCommand::RestoreDelete {
                 selection: Some(_), ..
             }
+            | EditCommand::RestoreDeleteSelection { .. }
+            | EditCommand::RepairDeleteGaps { .. }
+            | EditCommand::RestoreDeleteAudio { .. }
+            | EditCommand::EditCutAudio { .. }
             | EditCommand::InsertAsset { .. }
             | EditCommand::AddMark { .. }
             | EditCommand::SetStructure { .. }
@@ -662,7 +701,7 @@ impl Sequence {
         if (start..=end).contains(&before) {
             return Ok(());
         }
-        let TraceText { text, partial } = describe(self, Range { start, end })?;
+        let TraceText { text, partial, .. } = describe(self, Range { start, end })?;
         let bounds = if before < start {
             [(0, before), (start, end), (before, start), (end, total)]
         } else {
@@ -696,14 +735,16 @@ impl Sequence {
             }
         }
         for trace in &mut self.edit_traces {
-            let mut offset = 0;
-            for (from, to) in bounds {
-                if (from..to).contains(&trace.frame) {
-                    trace.frame = offset + trace.frame - from;
-                    break;
+            trace.map_frames(|frame| {
+                let mut offset = 0;
+                for (from, to) in bounds {
+                    if (from..to).contains(&frame) {
+                        return offset + frame - from;
+                    }
+                    offset += to - from;
                 }
-                offset += to - from;
-            }
+                frame
+            });
         }
         self.clips = clips.into_iter().flatten().collect();
         self.remember_origins(origins);

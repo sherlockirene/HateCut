@@ -5,7 +5,7 @@ mod flight;
 use cache_files::reclaim_blocks;
 use cache_files::{cache_file, cached_prefix, io_error, lock_file, maintain_block_budget};
 pub(crate) use cache_files::{clear, generated_cache_file, size};
-pub(crate) use coverage::{ready_for, ready_ranges};
+pub(crate) use coverage::{ready_for, ready_ranges, window_peaks};
 #[cfg(test)]
 mod lanes;
 pub(crate) use flight::Jump;
@@ -286,6 +286,7 @@ fn seek_decode_args<'a>(
     stream: usize,
     clock: SeekClock,
     blocks: impl IntoIterator<Item = (Range, &'a Path)>,
+    pad: bool,
 ) -> Vec<std::ffi::OsString> {
     let mut args = ["-nostdin", "-v", "error", "-y", "-copyts", "-start_at_zero"]
         .map(std::ffi::OsString::from)
@@ -312,13 +313,33 @@ fn seek_decode_args<'a>(
             "file,pipe".into(),
             "-ss".into(),
             seconds.into(),
-            "-noaccurate_seek".into(),
-            "-i".into(),
-            asset.path.as_os_str().to_owned(),
         ]);
-        let filter = format!(
-            "{timestamp_filter}aresample={RATE}:async=1:first_pts={anchor},aformat=sample_fmts=flt:channel_layouts=stereo,apad=whole_len={end},atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS"
-        );
+        if pad {
+            args.push("-noaccurate_seek".into());
+        } else {
+            // With an imprecise seek, input -t can start at the preceding
+            // Matroska cluster, several seconds before our requested pre-roll.
+            // Discard to the anchor before applying the bounded input clock.
+            args.extend([
+                "-accurate_seek".into(),
+                "-t".into(),
+                (end.div_ceil(RATE) + 1).to_string().into(),
+            ]);
+        }
+        args.extend(["-i".into(), asset.path.as_os_str().to_owned()]);
+        let stereo = "aformat=sample_fmts=flt:channel_layouts=stereo";
+        let filter = if pad {
+            format!(
+                "{timestamp_filter}aresample={RATE}:async=1:first_pts={anchor},{stereo},apad=whole_len={end},atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS"
+            )
+        } else {
+            // Trim on the resampled source clock. Starting the sample count
+            // at the seek anchor drifts for 44.1k / non-exact packet seeks.
+            format!(
+                "{timestamp_filter}aresample={RATE}:async=1,{stereo},asettb=1/{RATE},atrim=start_pts={}:end_pts={},asetpts=PTS-STARTPTS",
+                range.start, range.end
+            )
+        };
         outputs.extend([
             "-map".into(),
             format!("{index}:{stream}").into(),
@@ -396,6 +417,35 @@ fn seek_clock_mode(asset: &Asset, stream: usize, may_probe: bool) -> Option<Seek
         .flac_block_size
         .or_else(|| reprobe()?.flac_block_size)?;
     (u64::from(block) % (RATE / 1000) == 0).then_some(SeekClock::Exact)
+}
+
+/// Exact-sized local waveform decode. No playback file, whole-track envelope,
+/// sequential cache prefix or fallback to synthetic silence is authored.
+pub(crate) fn decode_window_peaks(asset: &Asset, stream: usize, span: Range) -> Result<Vec<f32>> {
+    asset.track(stream)?;
+    if span.start >= span.end || span.end > source_frames(asset)? || span.len() > 10 * RATE {
+        return Err(Error::new("INVALID_WAVE_RANGE", "局部波形超出原轨范围。"));
+    }
+    let key = media_key(asset, stream)?;
+    let output = tempfile::NamedTempFile::new().map_err(io_error)?;
+    let clock = seek_clock(asset, stream).unwrap_or(SeekClock::Exact);
+    let args = seek_decode_args(asset, stream, clock, [(span, output.path())], false);
+    let args = args.iter().map(|arg| arg.as_os_str()).collect::<Vec<_>>();
+    crate::media::ffmpeg::run("ffmpeg", &args)?;
+    if media_key(asset, stream)? != key {
+        return Err(Error::new(
+            "PCM_SOURCE_CHANGED",
+            "读取波形时原始素材发生变化。",
+        ));
+    }
+    if output.as_file().metadata().map_err(io_error)?.len() != span.len() * FRAME_BYTES {
+        return Err(Error::new(
+            "PCM_WINDOW_INCOMPLETE",
+            "无法完整读取这一端的原始波形。",
+        ));
+    }
+    let pcm = std::fs::read(output.path()).map_err(io_error)?;
+    Ok(coverage::stereo_peaks(&pcm))
 }
 
 struct Decoder {
@@ -788,6 +838,7 @@ impl<'a> StreamingPcm<'a> {
                 self.stream,
                 self.indexed.unwrap(),
                 [(part, output.path())],
+                true,
             ),
             None => decode_args(self.asset, self.stream, self.source_end, output.path()),
         };

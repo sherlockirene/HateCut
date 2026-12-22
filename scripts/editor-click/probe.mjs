@@ -9,12 +9,14 @@ export function probes() {
         source = source.replace(anchor, () => replacement);
       }
       const wrap = (label, expr) => edit(expr, 'window.measure.span("' + label + '", () => ' + expr + ')');
-      if (id.endsWith("/SharedSourceEditor.tsx")) {
+      if (id.endsWith("/nativeManuscript.ts")) {
         edit("return JSON.parse(new TextDecoder().decode(bytes))",
           'const text = window.measure.decode(bytes); return window.measure.parse(text)');
+      } else if (id.endsWith("/SharedSourceEditor.tsx")) {
         wrap("project", "projectMainSequence(mainDocument, assets)");
         wrap("cue", "projectCueAlignment(mainDocument, assets, speech.issues, active, pausedSpeechTracks, pendingWords)");
         wrap("map", "new Map(mainDocument?.words.map((word) => [word.id, word]))");
+      } else if (id.endsWith("/useMainDocument.ts")) {
         wrap("splice", "applyManuscriptChanges(base, feed.changes)");
       } else if (id.endsWith("/useManuscriptProjection.ts")) {
         const enter = "const { groups, order: sourceOrder, clipMap, paragraphs, editTraces } = workspace;";
@@ -24,13 +26,14 @@ export function probes() {
       } else if (id.endsWith("/EditorWorkspace.tsx")) {
         edit("function toggleLibrary() {", 'function toggleLibrary() { window.measure.handler("sidebar");');
       } else if (id.endsWith("/TranscriptSurface.tsx")) {
-        edit("const records = new Map", 'const beginProjection = performance.now(); const records = new Map');
-        edit("index.update(transaction.doc);", 'window.measure.duration("blocks", beginProjection); const beforeWalk = performance.now(); index.update(transaction.doc);');
-        edit("const resolveAnchor = (point:", 'window.measure.duration("walk", beforeWalk); const resolveAnchor = (point:');
-        edit("editor.view.dispatch(transaction);", 'window.measure.span("pm", () => editor.view.dispatch(transaction));window.measure.applied(editor.view.dom);');
-        edit("const selected = new Set(props.selected);", 'const beforeDecorations = performance.now(); const selected = new Set(props.selected);');
-        const dispatch = "editor.view.dispatch(editor.state.tr.setMeta(highlights, DecorationSet.create(editor.state.doc, decorations)));";
+        wrap("blocks", "projectTranscript(props.blocks, editor.schema, blockNodes.current)");
+        const update = "if (transaction) editor.view.dispatch(transaction);";
+        edit(update, 'if (transaction) { window.measure.span("pm", () => editor.view.dispatch(transaction)); window.measure.applied(editor.view.dom); }');
+        edit("const decorations = buildTranscriptHighlights", "const beforeDecorations = performance.now(); const decorations = buildTranscriptHighlights");
+        const dispatch = "editor.view.dispatch(editor.state.tr.setMeta(highlights, decorations));";
         edit(dispatch, dispatch + 'window.measure.duration("decorations", beforeDecorations);');
+      } else if (id.endsWith("/transcriptProjection.ts")) {
+        wrap("walk", "index.update(transaction.doc)");
       } else return null;
       return { code: source, map: null };
     },

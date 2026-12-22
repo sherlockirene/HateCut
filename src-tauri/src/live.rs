@@ -1,6 +1,7 @@
 //! Compatibility entry point for the project editing API.
 
 pub use crate::project::{
+    cut_audio::CutAudioPlan,
     error::{Error, Result},
     legacy::{apply_operations, document, find_marks, spans},
     model::{

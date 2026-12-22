@@ -125,6 +125,8 @@ export default function App({
 
   const documentRef = useRef<HTMLDivElement>(null);
   const [traceRequest, setTraceRequest] = useState<{ id: string }>();
+  const [backward, setBackward] = useState(false);
+  const [drawing, setDrawing] = useState(false);
   const [activeTrace, setActiveTrace] = useState<string>();
   const traceList = useMemo(() => editTraces
     ? reviewTraces([...editTraces.before.values()].flat().concat(editTraces.trailing))
@@ -143,6 +145,7 @@ export default function App({
   const selection = useTextSelection({
     initialSelection, order, clipOf, deleted: edit.deleted, removedWords, view, busy: live.busy,
     onChange(id, keepPlayback) {
+      setBackward(false);
       annotations.reset();
       seekSelection(id, keepPlayback);
     },
@@ -168,8 +171,13 @@ export default function App({
     initialEdit: savedEdit?.history[savedEdit.revision] ?? firstEdit, edit, order, clipOf, view,
     revision: snapshot?.revision, selection, setNotice,
   });
-  const { playing, currentPosition, total, ready, playSequence, preview, trackStatus,
+  const { playing, currentPosition, total, ready, preview, trackStatus,
     playbackCue, followPlayback, timelineSeek, pauseFollowing, seekSelection } = playback;
+  const historySelection = waveActions?.historySelection;
+  useEffect(() => {
+    if (!historySelection?.length) return;
+    changeSelection(historySelection.map(s => s.id), historySelection[0].id, true, historySelection);
+  }, [historySelection]);
   const pendingDeletes = waveActions?.pendingDeletes;
   const scopedSpeech = sourceLibrary?.selected
     ? sourceLibrary.speechJobs?.filter((job) => job.assetId === sourceLibrary.selected && job.stream === sourceTrack?.track)
@@ -245,13 +253,31 @@ export default function App({
     setNotice(index < revision ? "已撤销" : "已重做");
   }
 
+  function locateCutOnTimeline(frame: number) {
+    if (!sourceTrack) return;
+    if (!showWave) toggleWave();
+    pauseFollowing();
+    sourceTrack.seek(frame / (sequenceTimeline?.sampleRate ?? 48000));
+    setNotice("已定位剪口。在底部波形试听，再手动选择范围。");
+  }
+
+  const selectedEnd = !playing && chosen.length ? chosen[backward ? 0 : chosen.length - 1] : undefined;
+  const caretId = selectedEnd ?? playbackCue?.id;
+  const caretKind = selectedEnd ? backward ? "located" : "gap"
+    : !playing && caretId && currentPosition >= clipOf(caretId)?.end ? "gap" : playbackCue?.kind;
   const commands = useDraftCommands({ selection, view, edit, place, sourceTrack, waveActions, apply, setNotice });
   const move = useManuscriptMove({
     selection, order, groups, place, clipOf, sourceTrack, waveActions, editing: view === "edit",
     documentRef, setNotice, moveDraft: commands.moveDraft,
   });
   const handleKeys = useEditorShortcuts({
-    play: isActive && ready ? playSequence : undefined,
+    play: isActive && ready ? () => {
+      if (activeTrace) {
+        reviewHost?.querySelector<HTMLButtonElement>("[data-region-audition]")?.click();
+        return;
+      }
+      playback.playSelection();
+    } : undefined,
     mark: isActive && waveActions && !waveActions.busy && total > 0 ? setWavePoint : undefined,
   }, { commands, move: move.shortcuts, selection, waveActions, sourceTrack, documentRef, travel, revision });
 
@@ -334,6 +360,12 @@ export default function App({
               </div>
             </div>
             {move.cutStatus}
+            {waveActions?.cutAudio?.timelineFrame !== undefined && <div className="cut-audio-timeline">
+              <span>{waveActions.deleteError}</span>
+              <button type="button" onClick={() => locateCutOnTimeline(waveActions.cutAudio!.timelineFrame!)}>
+                在时间线定位
+              </button>
+            </div>}
             {pendingDeletes?.filter(({ anchor }) => !visible.includes(anchor)).map((pending) => <div key={pending.key} className="pending-delete-status">
               <span role="status">{pending.committing ? "正在保存删除" : "正在定位剪口"} · {pending.text}</span>
               {!pending.committing && <button type="button" onClick={() => waveActions?.cancelDelete?.(pending.key)}>取消删除</button>}
@@ -343,13 +375,13 @@ export default function App({
               describe={(id) => clipOf(id).text} busy={live.busy} error={live.error}
               onApprove={(id) => { void live.write({ op: "approve", id }); }} onReveal={reveal} />}
 
-            <ManuscriptSelectionTools selection={selection} documentRef={documentRef} dragging={move.dragging}
+            <ManuscriptSelectionTools selection={selection} documentRef={documentRef} dragging={move.dragging || drawing || Boolean(activeTrace || reviewPopover)}
               sourceTrack={sourceTrack} waveActions={waveActions} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment}
               notice={notice} setNotice={setNotice} remove={commands.remove} annotations={annotations} time={time}
               editButtons={commands.buttons}
               audition={<>
                 {!sourceTrack?.sequenceOnly && <button className={playback.previewKind === "original" ? "audition playing" : "audition"} disabled={!first || !ready} onClick={() => preview("original")}>试听原版</button>}
-                {(!sourceTrack || waveActions?.deleteWords) && <button className={playback.previewKind === "edited" ? "audition playing" : "audition"} disabled={!first || !ready || (!sourceTrack && !playback.hasEditedAudio)} onClick={() => preview("edited")}>试听剪后</button>}
+                {(!sourceTrack || sourceTrack.sequenceOnly || waveActions?.deleteWords) && <button className={playback.previewKind === "edited" ? "audition playing" : "audition"} disabled={!first || !ready || (!sourceTrack && !playback.hasEditedAudio)} onClick={() => preview("edited")}>{sourceTrack?.sequenceOnly ? playing ? "暂停" : "试听所选" : "试听剪后"}</button>}
               </>} />
             {!(showMarks && traceList.length) && (waitingForFirstWords || !blocks.length && !hasTimedText) ? (
               sourceLibrary?.assets.length ? transcriptionGaps.map((gap) => <button key={gap.id} className="transcription-gap" data-transcription-review={gap.id} onClick={() => openInlineReview(gap.id)}>{gap.label}</button>) : <section className="untimed-document" aria-label="待对齐文稿">
@@ -360,16 +392,33 @@ export default function App({
             ) : <div ref={documentRef} {...move.clipboard}>
               <TranscriptSurface prioritizeViewport={Boolean(demo.speech && blocks.length >= 80)} transcriptionGaps={transcriptionGaps} onTranscriptionGap={openInlineReview} blocks={blocks} emotionNotes={emotionNotes} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment} selected={chosen} partialSlices={partialSlices} {...move.surface}
                 traceReview={{ entries: showMarks ? traceList : [], host: reviewHost, request: traceRequest, onActive: setActiveTrace }}
-                onVisibleText={onVisibleText} onRestoreMove={waveActions?.restoreMove} onRestoreDelete={waveActions?.restoreDelete} pendingDeletes={pendingDeletes} onCancelDelete={waveActions?.cancelDelete}
-                playbackId={playbackCue?.id} playbackKind={playbackCue?.kind}
+                onVisibleText={onVisibleText} onRestoreMove={waveActions?.restoreMove} onRestoreDelete={waveActions?.restoreDelete} cutAudio={waveActions?.cutAudio} cutRevision={waveActions?.revision} onLocateCut={sourceTrack ? locateCutOnTimeline : undefined} pendingDeletes={pendingDeletes} onCancelDelete={waveActions?.cancelDelete}
+                onPlayAtCaret={playback.playSequence}
+                onMarkAtCaret={onSourceMark ? id => { changeSelection([id]); annotations.startMark(); } : undefined}
+                onSelecting={setDrawing}
+                onTraceOpen={() => { dismissSelection(); closeInlineReview(); }}
+                onCaret={sourceTrack?.sequenceOnly ? (id, after) => {
+                  const target = after ? order[order.indexOf(id) + 1] : id;
+                  dismissSelection();
+                  closeInlineReview();
+                  if (target) seekSelection(target, false);
+                  else sourceTrack.seek(clipOf(id).end);
+                } : undefined}
+                playbackId={caretId} playbackKind={caretKind}
                 playing={playing} followPlayback={followPlayback && !annotations.editing} timelineSeek={timelineSeek}
                 onSuspendFollowing={pauseFollowing}
-                onRange={(left, right, extend, ranged, slices) => selection.selectRange(left, right, extend, playing && (ranged || extend), slices)}
+                onRange={(left, right, extend, ranged, slices, reversed) => {
+                  selection.selectRange(left, right, extend, playing && (ranged || extend), slices);
+                  setBackward(Boolean(reversed));
+                }}
                 onChapter={(id) => onSourceStructure ? openHeading(id) : changeSelection(unitAt(order, id, "chapter", place))}
-                onHeadingAtCaret={onSourceStructure ? (id, after) => {
+                onParagraphAtCaret={onSourceStructure ? (id, after) => {
                   const target = after ? order[order.indexOf(id) + 1] : id;
-                  if (target) openHeading(target);
-                  else setNotice("标题需要有后续正文。请把光标放到该段正文之前。");
+                  if (target) {
+                    dismissSelection();
+                    seekSelection(target, false);
+                    void onSourceStructure(target, { kind: "paragraph" }).catch(() => setNotice("分段失败，请重试。"));
+                  } else setNotice("请将光标放到下一段的开头。");
                 } : undefined}
                 headingAnchor={annotations.headingAnchor} headingEditor={annotations.headingEditor}
               />

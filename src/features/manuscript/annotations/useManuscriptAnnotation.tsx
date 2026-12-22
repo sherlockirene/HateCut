@@ -183,6 +183,7 @@ export function useManuscriptAnnotation({ chosen, clipOf, order, groups, place, 
 
   return {
     buttons, forms, headingEditor, headingAnchor: structure?.anchor, openHeading, closeForms,
+    startMark() { setMarkType("quote"); setMarkError(""); setCorrection(undefined); },
     editing: Boolean(structure || markType || correction),
     reset() { setStructure(undefined); closeForms(); },
   };

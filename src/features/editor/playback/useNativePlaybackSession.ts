@@ -6,7 +6,7 @@ import { auditionStartPosition, rebaseAuditionPosition, type MediaAsset, type Wa
 import { projectError } from "../../projects/projectError";
 
 let nextPlaybackRequest = Date.now() * 100;
-type ActivePlayback = { id: number; original: boolean; wave?: WaveEdit; timer?: number;
+type ActivePlayback = { endUs?: number; id: number; original: boolean; wave?: WaveEdit; timer?: number;
   main?: MainSequenceDocument; positionUs: number };
 
 export function mapAuditionPosition(positionUs: number, previous?: WaveEdit, current?: WaveEdit) {
@@ -51,7 +51,7 @@ export function useNativePlaybackSession(latestMainDocument: RefObject<MainSeque
   const [auditionAudioRevision, setAuditionAudioRevision] = useState<number>();
   const [cacheOriginal, setCacheOriginal] = useState(false);
   const [caching, setCaching] = useState<NativePlaybackActivity[]>([]);
-  const retry = useRef<{ position: number; stream: number; original: boolean } | undefined>(undefined);
+  const retry = useRef<{ position: number; stream: number; original: boolean; endUs?: number } | undefined>(undefined);
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const playback = useRef<ActivePlayback | undefined>(undefined);
   const positionGeneration = useRef(0);
@@ -82,7 +82,7 @@ export function useNativePlaybackSession(latestMainDocument: RefObject<MainSeque
     playback.current = undefined;
   }
 
-  async function play(context: PlaybackContext, position?: number, requested = context.stream, original = false, switchingMain = false) {
+  async function play(context: PlaybackContext, position?: number, requested = context.stream, original = false, switchingMain = false, endUs?: number) {
     const { path, stream, asset, duration, sourceDuration, projectRevision, audioRevision, mainMode, paired,
       wave, refreshMainDocument, onWaveRefresh, focusSpeechAt, focusSource, protectPlayback, testTiming,
       traceTiming, onCacheActivity, clearAudition } = context;
@@ -95,13 +95,13 @@ export function useNativePlaybackSession(latestMainDocument: RefObject<MainSeque
     const selectedStream = requested;
     ++positionGeneration.current;
     window.clearTimeout(playback.current?.timer);
-    const active: ActivePlayback = { id: ++nextPlaybackRequest, original, wave,
+    const active: ActivePlayback = { endUs, id: ++nextPlaybackRequest, original, wave,
       main: mainMode ? latestMainDocument.current : undefined, positionUs: from };
     playback.current = active;
     setPlaybackFailed(false);
     setCacheOriginal(original);
     setOriginalPosition(original ? from / 1_000_000 : undefined);
-    retry.current = { position: from, stream: selectedStream, original };
+    retry.current = { position: from, stream: selectedStream, original, endUs };
     setError("");
     setPreparing(true);
     let recordedBuffer = false;
@@ -161,6 +161,11 @@ export function useNativePlaybackSession(latestMainDocument: RefObject<MainSeque
             await refreshMainDocument();
             const refreshed = latestMainDocument.current;
             if (!refreshed || playback.current !== active) return;
+            if (endUs !== undefined && previous && previous.audioRevision !== refreshed.audioRevision) {
+              stop();
+              setError("剪辑已改变，请重新选择试听范围。");
+              return;
+            }
             if (previous) requestedPosition = rebaseMainPosition(from, previous.timeline, refreshed.timeline);
             active.main = refreshed;
             revision = refreshed.revision;
@@ -183,14 +188,14 @@ export function useNativePlaybackSession(latestMainDocument: RefObject<MainSeque
         if (!original && !switchingMain) setCursor(mapAuditionPosition(startUs, geometry, latestWave.current));
         active.wave = geometry;
         active.positionUs = startUs;
-        retry.current = { position: startUs, stream: selectedStream, original };
+        retry.current = { position: startUs, stream: selectedStream, original, endUs };
         if (attempts) active.id = ++nextPlaybackRequest;
         const id = active.id;
         if (!active.main) setAuditionAudioRevision(mediaRevision ?? revision);
         await startNativePlayback({
           path, assetId: mainMode ? null : selectedAsset.id, id,
           request: {
-            revision, audioRevision: mediaRevision ?? revision, startUs, original: !mainMode && (original || !geometry),
+            revision, audioRevision: mediaRevision ?? revision, startUs, endUs, original: !mainMode && (original || !geometry),
             stream: !mainMode && (original || !geometry || selectedStream !== selectedAsset.media.primaryStreamIndex) ? selectedStream : null,
           },
         }, (activity) => {

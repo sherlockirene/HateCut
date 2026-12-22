@@ -24,7 +24,7 @@ export function useEditorShortcuts(transport: Transport, { commands, move, selec
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
           event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const target = event.target;
-      if (target instanceof Element && target.closest('select, textarea, input:not([type=range]), audio, video, [contenteditable]:not(.tiptap), [role="alertdialog"]')) return;
+      if (target instanceof Element && target.closest('select, textarea, input:not([type=range]), audio, video, [contenteditable]:not(.tiptap), [role="alertdialog"], .cut-audio')) return;
       const { play, mark } = transportKeys.current;
       const key = event.key.toLowerCase();
       if (mark && (key === "i" || key === "o")) {

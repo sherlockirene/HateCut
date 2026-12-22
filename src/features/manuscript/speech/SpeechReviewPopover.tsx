@@ -61,12 +61,11 @@ export function SpeechReviewPopover({ host, anchor, close, children, fromSidebar
     const observer = new ResizeObserver(update);
     observer.observe(element);
     observer.observe(host);
-    const frame = requestAnimationFrame(update);
+    update();
     document.addEventListener("scroll", update, true);
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("keydown", escape, true);
     return () => {
-      cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener("scroll", update, true);
       document.removeEventListener("pointerdown", outside, true);

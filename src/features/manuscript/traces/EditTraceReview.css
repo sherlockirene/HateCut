@@ -17,5 +17,5 @@
 .trace-detail .trace-context { color: var(--text-muted); font-size: 12px; }
 .trace-detail details { margin-block: 8px; color: var(--text-muted); }
 .trace-detail details[open] p { max-height: 7rem; overflow: auto; }
-.trace-detail footer { justify-content: flex-end; padding-top: 6px; border-block-start: 1px solid var(--border-subtle); }
+.trace-detail footer { flex-wrap: wrap; justify-content: flex-end; padding-top: 6px; border-block-start: 1px solid var(--border-subtle); }
 .trace-detail .trace-restore { background: var(--review-card-selected); }

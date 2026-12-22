@@ -259,7 +259,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 | `wave play --asset ID --base-revision N --start-us N [--end-us N] [--stream INDEX] [--source]` | 通过默认设备连续试听至指定终点，省略终点则播到素材或剪后序列末尾。默认剪后坐标，加 `--source` 使用原版素材坐标。 |
 | `wave play-series --asset ID --input seeks.json [--follow-latest]` | 在同一个设备会话中连续定位，采集每次首个媒体缓冲的延迟。输入 JSON 数组，例如 `[{"revision":2,"startUs":1000000,"endUs":1500000},{"revision":2,"startUs":3000000,"endUs":3500000}]`。使用 `--follow-latest` 时每次定位刷新工程版本，保留输入的工程时间坐标，适合压力测试。 |
 | `wave export --asset ID --base-revision N --output WAV [--stream INDEX]` | 同一渲染器导出该素材的剪后 WAV。输出路径已存在时返回错误。 |
-| `edit redo --base-revision N` | 重做上一次撤销。 |
+| `edit redo --base-revision N` | 重做上一次撤销。重做桌面记录时保留后续独立编辑，无法安全合并时返回 `UNDO_CONFLICT`，不写入工程。 |
 
 更新对齐文稿会更新版本，使旧文字 ID 的变更请求过期。已授权的 `track delete-words` 从源文稿位置投影，其结果可用 `wave read` 核对。独立轨使用区间静音。
 
@@ -293,7 +293,9 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 用正文读稿和组织文稿
 
-用 `document delete-text --input quote.json` 提交单处文字删除意向。JSON 包含 `quote`，重复内容可补 `precededBy` 或 `followedBy`。默认只定位并返回所选文字，追加 `--apply` 才会在一次事务中删除并写入撤销历史。支持句内中文选区。剪口无法可靠定位时返回 `ALIGNMENT_REQUIRED`，目标在准备期间变化时返回 `STALE_TEXT_RANGE`。 批量输入使用 {"deletions":[{"quote":"原话","followedBy":"紧邻的后文"}, ...]}。同一字幕有多处目标时共用对齐结果，整批成功后一次提交和撤销。已有后台任务按优先级复用。预览可生成并保存对齐时间戳，音频版本和撤销历史不变。
+同一连续原音内，按成片顺序合并相邻选中文字，包含全部内部音频。批量 `deletions` 不依赖引文分组或提交顺序。未选文字、调序造成的原音断点和不同素材实例仍是边界。
+
+用 `document delete-text --input quote.json` 提交单处文字删除意向。整选已截短的字幕单元只删除当前保留的采样，旧版本的截短选区必须重新定位。JSON 包含 `quote`，重复内容可补 `precededBy` 或 `followedBy`。默认只定位并返回所选文字，追加 `--apply` 才会在一次事务中删除并写入撤销历史。支持句内中文选区。剪口无法可靠定位时返回 `ALIGNMENT_REQUIRED`，目标在准备期间变化时返回 `STALE_TEXT_RANGE`。 批量输入使用 {"deletions":[{"quote":"原话","followedBy":"紧邻的后文"}, ...]}。同一字幕有多处目标时共用对齐结果，整批成功后一次提交和撤销。已有后台任务按优先级复用。预览可生成并保存对齐时间戳，音频版本和撤销历史不变。
 
 `document delete-text --input quote.json --apply --operation-id ID` 可在响应丢失时安全重试。同一编号、同一 JSON 输入返回原回执 `{revision,audioRevision,change}`。同一编号搭配不同输入返回 `OPERATION_ID_CONFLICT`。省略编号时保持原有时间线输出。回执随工程持久保存。批量整理可用 `document organize --input changes.json --operation-id ID`，整批修改和回执在同一事务提交。用 `timeline operation --id ID` 查询回执。编号与输入相同则重试直接返回原回执，改变批次须用新编号。`edit undo` 和 `edit redo` 也支持 `--operation-id ID`，相同编号、基础版本和方向返回同一回执。
 
@@ -379,6 +381,7 @@ podcastctl --project session.sqlite document patch --input patch.json --apply-pl
 - 第一个命令返回 `plan`、`changes` 和实际准备删掉的文字，可省略 `--output`。指定一个尚未创建的输出目录时，每条操作分别生成原声和剪后约 6 秒的接点试听。后续项的「原声」是同批前面的操作已经模拟后的声音。
 - 确认意向后，把返回的 `plan` 原样传给第二个命令。项目、JSON 意向、版本都必须对应同一次预览。任意一项无法执行时整批保持原样。应用后一次 `edit undo` 撤销这一批，一次 `edit redo` 恢复。
 - 定位接受 `quote`、`precededBy` 和 `followedBy`，上下文需紧邻原话。`move.before` 为 `null` 时追加到末尾。`replace` 只允许按原顺序保留已有的完整对齐单元。字幕单元内部的剪点返回 `ALIGNMENT_REQUIRED`。增字、换序式替换或无法按单元组成的目标返回 `UNREACHABLE_TEXT_TARGET`。
+- `timeline document` 的 words 仅包含与成片实际保留音频有正长度交集的文字。partial 表示音频被截短，characterTimed 表示原转写有字级时间，两者可以同时为真。
 - `timeline document` 的 `editTraces` 是正文使用的剪辑痕迹，包含成片坐标 `frame`、`kind` 和说明 `text`。桌面和 CLI 共用这些记录，撤销及重做会同步更新。类型包括 `delete`（完整删去的原话）、`delete_partial`（局部字幕或无对齐文字的音频剪口）、`move`（移动的内容）和 `insert`（插入的素材）。保留的正文由 `document read` 返回。
 - 新移动痕迹提供 `moveId`、可定位的原位 `fromFrame` 和 `canRestore`。可用 `timeline edit --base-revision N --input operation.json` 提交 `{"op":"restore_move","moveId":"move-12-0"}`，恢复会进入撤销历史。原位或移动内容不再匹配时返回 `MOVE_RESTORE_CONFLICT`，未知移动编号返回 `MOVE_NOT_FOUND`。
 
@@ -467,7 +470,32 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 `snapshot create --text NAME` 固定已提交的文稿、时间线、标记和语音进度。快照共用原素材和未变化的压缩文稿块。结果的 `addedBytes` 是本次新增的压缩数据量。用 `snapshot list` 查看快照，`parentId` 记录来源，`active` 标记当前来源，`lineageKnown` 区分历史未知节点。`snapshot rename --id ID --text NAME` 更名，不改文稿。`snapshot restore --id ID --base-revision N` 切换来源并恢复当前进度，有未保存的改动时先保存恢复点。发生切换时生成新修订，未完成的语音工作先保持暂停。用 `snapshot delete --id ID --apply` 删除快照，`releasedBytes` 是可由数据库复用的空间。
 
-`timeline document` 的删除痕迹可提供 `deleteId` 和 `canRestore`。通过 `timeline edit` 应用 `{"op":"restore_delete","deleteId":"delete-3-0"}`，其余剪辑留在当前版本。已准确对齐的单段删除可附加 `"selection":{"start":1,"end":3}`（该痕迹内的 Unicode 字符范围，右端不包含）。剪口冲突返回 `DELETE_RESTORE_CONFLICT`，缺少安全字界返回 `DELETE_RESTORE_ALIGNMENT_REQUIRED`。
+`timeline document` 的删除痕迹可提供 `deleteId` 和 `canRestore`。通过 `timeline edit` 应用 `{"op":"restore_delete","deleteId":"delete-3-0"}`，其余剪辑留在当前版本。带原音区间的删除可以独立恢复，无需先恢复相邻删除。原边界已被剪掉、插入或移开时，按痕迹随主序列更新后的位置放回。跨越其他删除的片段可以分别放回已恢复内容的两侧。旧版缺少原音记录时仍需从历史核对，重复素材冲突时拒绝恢复。已准确对齐的单段删除可附加 `"selection":{"start":1,"end":3}`（该痕迹内的 Unicode 字符范围，右端不包含）。剪口冲突返回 `DELETE_RESTORE_CONFLICT`，选区先匹配当前字幕及删除时保存的源帧。切入未细分字幕时可自动补齐边界，字幕写回会更新版本，仍缺少安全字界返回 `DELETE_RESTORE_ALIGNMENT_REQUIRED`，失败后重新读取版本再操作。同一成片接点用其中一条痕迹上的可选 `cutJoin` 标明左右端的 `deleteId`，原有痕迹和恢复编号仍独立。
+
+`timeline deleted-audition` 连续区试听时传区域内的 `deleteId`、完整 `deleteIds`（单条为只含该 ID 的数组）和相对帧区间 `range`，可选文字 `selection`。范围相对恢复内容起点，每次至多 20 秒，末端自动截短，不带上下文。仅读取，使用与恢复相同的定位逻辑。
+
+跨删痕选区使用 `timeline edit` 的 `{"op":"restore_delete_selection","deleteIds":["…","…"],"selection":{"start":0,"end":2}}`。传完整 `cutJoin.order`，按顺序拼接每个 ID 的 delete 正文，Unicode 字符从零计，左闭右开。只恢复选区内的原音和中间停顿，单次撤销。分次删除和一次删除的相同连续区间，按相同文字选区恢复的源帧范围一致。越界或剪口不匹配返回 `DELETE_RESTORE_CONFLICT`，缺少对齐时返回 `DELETE_RESTORE_ALIGNMENT_REQUIRED`。
+
+整段恢复时，先读当前 `timeline document`，把同一剪口的完整 `cutJoin.order` 原样作为 `timeline edit` 的 `{"op":"restore_delete_group","deleteIds":["…","…"]}` 参数，携带当前版本。包含间隔原音，一次撤销。缺项、乱序或已拆开的剪口返回 `DELETE_RESTORE_CONFLICT`。单条仍用 `restore_delete`。
+
+按帧恢复原音时，先用 `timeline document` 读取最新版本及单片段删痕的 `audioFrames`（原音长度，单位为采样帧）。通过 `timeline edit` 提交 `{"op":"restore_delete_audio","deleteId":"delete-3-0","range":{"start":600,"end":1000}}`。范围从该删痕音频开头的第 0 帧起算，左闭右开，不能超过 `audioFrames`。无需文字时间戳。两侧剩余痕迹可独立恢复，跨界的字词不推测时间。范围无效或无法确认单段原音时返回 `DELETE_RESTORE_CONFLICT`。旧版遇到未知操作请升级，不要自动改成整处恢复。
+
+### 检查历史删除间隔
+
+从 `timeline document` 取得最新 revision 和其中一条文字删痕的 deleteId。运行 `timeline gap-review --base-revision N --input trace.json`，输入 `{"deleteId":"delete-286-1"}`。返回 revision、sampleRate 和按成片位置排列的 ranges，单位为成片采样帧，左闭右开。只列出连到该痕迹的同次连续编号、同源同实例、没有字幕且完整保留的间隔。没有字幕也可能有人声，检测无法判断原始选区意图。
+
+用 `timeline preview` 按 start、end 分别换算的微秒试听，超过 20 秒分段。确认要移除哪些间隔后，按检测顺序原样提交所选范围，例如 `timeline edit --base-revision N --input edit.json` 输入 `{"op":"repair_delete_gaps","deleteId":"delete-286-1","ranges":[{"start":2926464,"end":2945424}]}`。工程版本变化或范围校验失败时不写入，范围失效返回 `DELETE_GAPS_CHANGED`。整次修复可以一次撤销，原文字删痕仍独立可恢复。
+
+### 原音试听与微调
+
+原音预览使用最新版本，均不修改工程。以下范围均按删痕起点的相对采样帧计算，字符选区除外。无法定位、范围无效或超限返回 `DELETE_RESTORE_CONFLICT`。
+
+- `timeline deleted-audio --base-revision N --input window.json` 输入 `{"deleteId":"delete-3-0","selection":{"start":1,"end":3}}`，可选 selection 为 Unicode 字符选区。可指定 `window` 为至多 10 秒的帧范围，默认定位选区。返回窗口 window、真实波形 detail、与窗口相交的完整文字单元 words（起帧、终帧、文本三元组）及精确帧范围 selected。无法确认时 selected 为空，不能直接提交猜测范围。
+- `timeline deleted-audition --base-revision N --input range.json --output WAV` 输入 `{"deleteId":"delete-3-0","range":{"start":600,"end":1000},"context":true}`，每页最多 20 秒。context 默认 false，设为 true 时在临时序列中还原选区并附上前后各最多两秒成片，返回 sampleCount 和 sampleRate。带上下文的长选区可以另传完整的相对帧范围 `contextRange`，每页 `range` 须在其中，仅首页附加前文、末页附加后文。
+
+剪口计划只接受 `kind: endpoint`，仅可提交 `adjust`。开发期的 `delete` 与 `trace` 目标已移除。成片帧删除用 `delete_ranges`，整处或文字选区恢复用 `restore_delete`。要移动两端时，调整一端后重新读取最新版本及另一端计划，分两次提交。
+
+文字删除／恢复不依赖波形，没有 20 秒门槛。仅需要微调时，`timeline cut-audio --base-revision N --input target.json` 用 `{"kind":"endpoint","deleteId":"…","edge":"left"}`（或 `right`）读取一个剪口的原音显示窗、可调帧、源轨、成片接点和版本。加 `--detail` 可从同一原轨读取真实局部波形及有完整时间边界的相邻词句；缓存不全时只定位解码此窗口，不使用全轨概览。如果目标轨早于容器结束，可缩短到同一个原音剪口，返回真实采样对应的 `waveformSpan`；仍读不全时返回 `waveformError` 和 `waveformErrorCode`（例如 `CUT_WAVEFORM_INCOMPLETE`），不会把解码失败当成素材丢失。显示和可调范围均最多前后各 5 秒；可调范围还受原音轨、实例、邻接片段、其他编辑和另一端边界限制，完整跨过字词时同步成片文字和删痕，原始转写时间保持不变。用 `timeline cut-audition --base-revision N --input join.json --output WAV`（输入原样计划和拟定 `range`）导出所选端点连续保留一侧最多 5 秒的试听，不跨剪口或素材边界，不会写入项目。原样保留计划，用 `timeline edit --base-revision N --input edit.json` 提交 `{"op":"edit_cut_audio","plan":…,"range":{"start":…,"end":…},"action":"adjust"}`，未选中的端点必须保持 `original` 内的原值；变化超界、素材/版本变化或涉及其他剪辑时拒绝写入。
 
 ### 处理语音核对
 
@@ -586,3 +614,5 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 在打开的主序列中，Codex 的分页阅读会为本机短期活动记录附上页首段号、字符偏移、长度以及最多 64 字的 SHA-256 摘要。编辑区只在相应段落匹配时提示阅读位置。写入后的局部亮起表示相关区域有操作回执，不是可用于编辑的选区。
 
 `podcastctl agent follow --stage status` 返回本机跟随开关 `enabled`。用户选择 `--stage on` 或 `--stage off` 设置，默认关闭。仅让已核对的阅读段落进入视野，不启动播放、不更改工程，独立于会话消息权限。
+
+连续两次文字删除时，若第二次选区与已有文字删除边界属于同一原音实例，且中间没有其他发音单元，则合并内部无字幕间隔。批量请求与逐次删除使用同一文字边界规则。已保存工程只读加载，不自动移除已保留音频。桌面完整试听按 48 kHz 时钟分段调度，CLI 单次渲染窗口上限仍为 20 秒。

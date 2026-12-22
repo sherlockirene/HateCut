@@ -569,7 +569,7 @@ fn multitrack_subtitles_edit_preview_export_and_undo_round_trip() {
     );
     assert_eq!(
         edited["editTraces"],
-        serde_json::json!([{"kind":"delete", "frame":1920, "text":"删去这一句","deleteId":"delete-1-0","canRestore":true}])
+        serde_json::json!([{"kind":"delete", "frame":1920, "text":"删去这一句","deleteId":"delete-1-0","canRestore":true,"audioFrames":1920,"cutJoin":{"left":"delete-1-0","right":"delete-1-0"}}])
     );
     let after = export(&edited, "after.wav");
     assert_eq!(before.len() - after.len(), 1920);

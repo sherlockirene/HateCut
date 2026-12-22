@@ -5,12 +5,16 @@ import type { PendingTextDelete, TextDeleteSlice } from "../../../shared/multitr
 import type { TranscriptPlaybackKind } from "../../../shared/mainSequence";
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { TextSelection as Cursor } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { DragHandle } from "@tiptap/extension-drag-handle-react";
 import StarterKit from "@tiptap/starter-kit";
 import MoveTraceLink, { findMoveEnd, otherMoveEnd, type MoveEnd } from "../traces/MoveTraceLink";
 
 import { EditTraceDetail } from "../traces/EditTraceReview";
+import { CutEndpoint } from "../traces/CutAudioWave";
+import type { CutAudioAccess, CutEdge } from "../../../shared/cutAudio";
+import { hitsTextSelection } from "../selection/selectionHit";
 import { SpeechReviewPopover } from "../speech/SpeechReviewPopover";
 import { useNearbyParagraphs } from "./useNearbyParagraphs";
 import { TranscriptPositions } from "./transcriptPositions";
@@ -61,9 +65,14 @@ type Props = {
   onVisibleText?(id: string): void;
   playing?: boolean;
   timelineSeek?: number;
-  onRange: (start: string, end: string, extend: boolean, ranged: boolean, slices?: readonly TextDeleteSlice[]) => void;
+  onCaret?(id: string, after: boolean): void;
+  onTraceOpen?(): void;
+  onPlayAtCaret?(): void;
+  onMarkAtCaret?(id: string): void;
+  onSelecting?(value: boolean): void;
+  onRange: (start: string, end: string, extend: boolean, ranged: boolean, slices?: readonly TextDeleteSlice[], backward?: boolean) => void;
   onChapter: (id: string) => void;
-  onHeadingAtCaret?: (id: string, after: boolean) => void;
+  onParagraphAtCaret?: (id: string, after: boolean) => void;
   headingAnchor?: string;
   headingEditor?: ReactNode;
   transcriptionGaps?: readonly TranscriptionGap[];
@@ -72,6 +81,9 @@ type Props = {
   onCancelDelete?(key: string): void;
   traceReview?: { entries: readonly ReviewTrace[]; host: HTMLElement | null;
     request?: { id: string }; onActive(id?: string): void };
+  cutAudio?: CutAudioAccess;
+  cutRevision?: number;
+  onLocateCut?(frame: number): void;
   onRestoreMove?(id: string): Promise<void>;
   onRestoreDelete?(id: string, selection?: { start: number; end: number }): Promise<void>;
   onBlockDrag: (event: DragEvent, id: string, isChapter: boolean) => void;
@@ -127,9 +139,15 @@ export default function TranscriptSurface(props: Props) {
   const tipButton = useRef<HTMLButtonElement>(null);
   const currentCue = cueTip && props.cueAlignment?.get(cueTip.id);
   useEffect(() => () => window.clearTimeout(hoverTimeout.current), []);
+  const [caretMenu, setCaretMenu] = useState(false);
+  const [drawing, setDrawing] = useState(false);
   const [selectedTrace, setSelectedTrace] = useState<{
     id: string; end?: MoveEnd; line?: number; selection?: { start: number; end: number };
   }>();
+  const [cutEndpoint, setCutEndpoint] = useState<{ id: string; anchor: string; edge: CutEdge; revision?: number }>();
+  useEffect(() => {
+    setCutEndpoint(current => current?.revision === props.cutRevision ? current : undefined);
+  }, [props.cutRevision]);
   const traces = props.traceReview?.entries ?? [];
   const traceIndex = traces.findIndex(trace => trace.id === selectedTrace?.id);
   const activeTrace = traces[traceIndex];
@@ -150,8 +168,10 @@ export default function TranscriptSurface(props: Props) {
     const marker = markerFor(id, end);
     if (!marker) return;
     current.current.onSuspendFollowing();
+    current.current.onTraceOpen?.();
     marker.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
     marker.focus({ preventScroll: true });
+    setCutEndpoint(undefined);
     setSelectedTrace({ id, end: end ?? markerMoveEnd(marker) });
   }
 
@@ -159,28 +179,63 @@ export default function TranscriptSurface(props: Props) {
     props.traceReview?.onActive(activeTrace?.id);
   }, [activeTrace?.id, props.traceReview?.onActive]);
 
-  function activateTrace(target: EventTarget | null, y?: number) {
-    const marker = target instanceof Element ? target.closest<HTMLElement>("[data-trace-id]") : null;
+  function commitTraceSelection() {
+    const native = window.getSelection();
+    if (!editor || !native?.rangeCount || native.isCollapsed) return false;
+    const range = native.getRangeAt(0);
+    const elementAt = (node: Node) => node instanceof Element ? node : node.parentElement;
+    const boundary = (node: Node) => elementAt(node)?.closest<HTMLElement>('[data-edit-trace="delete"]');
+    const marker = boundary(range.startContainer) ?? boundary(range.endContainer);
     const id = marker?.dataset.traceId;
-    if (!marker || !id) return false;
-    const end = markerMoveEnd(marker);
-    let selection: { start: number; end: number } | undefined;
-    const selected = window.getSelection();
-    if (marker.dataset.editTrace === "delete" && selected?.rangeCount && !selected.isCollapsed) {
-      const range = selected.getRangeAt(0);
-      if (marker.contains(range.startContainer) && marker.contains(range.endContainer)) {
-        const prefix = document.createRange();
-        prefix.selectNodeContents(marker);
-        prefix.setEnd(range.startContainer, range.startOffset);
-        const start = [...prefix.toString()].length;
-        const stop = start + [...range.toString()].length;
-        if (start > 0 || stop < [...(marker.textContent ?? "")].length) selection = { start, end: stop };
-      }
-    }
+    if (!id || !editor.view.dom.contains(range.startContainer) || !editor.view.dom.contains(range.endContainer)) return false;
+    const at = positions.current.getTrace(id);
+    if (!at) return false;
+    const from = editor.view.posAtDOM(range.startContainer, range.startOffset);
+    const to = editor.view.posAtDOM(range.endContainer, range.endOffset);
+    if (from < at.from || to > at.to || from >= to) return false;
+    const text = editor.state.doc.textBetween(from, to);
+    if (!text) return false;
+    const start = [...editor.state.doc.textBetween(at.from, from)].length;
+    const end = start + [...text].length;
+    const remembered = selectedTrace?.selection;
+    if (selectedTrace?.id === id && remembered?.start === start && remembered.end === end) return true;
     props.onSuspendFollowing();
+    setCutEndpoint(undefined);
+    props.onTraceOpen?.();
+    setSelectedTrace({ id, selection: { start, end } });
+    return true;
+  }
+
+  function activateTrace(target: EventTarget | null, y?: number) {
+    const element = target instanceof Element ? target : null;
+    const kept = element?.closest<HTMLElement>("[data-kept-frame]");
+    if (kept) {
+      props.onLocateCut?.(Number(kept.dataset.keptFrame));
+      return true;
+    }
+    const marker = element?.closest<HTMLElement>("[data-trace-id]");
+    const id = marker?.dataset.traceId;
+    if (!id || !marker) return false;
+    if (commitTraceSelection()) return true;
+    if (window.getSelection()?.isCollapsed === false) return true;
+    props.onTraceOpen?.();
+    const control = element?.closest<HTMLElement>("[data-cut-edge]");
+    const edge = control?.dataset.cutEdge;
+    const endpoint = control?.dataset.cutTarget;
+    if ((edge === "left" || edge === "right") && endpoint && props.cutAudio) {
+      setSelectedTrace(undefined);
+      setCutEndpoint({ id: endpoint, anchor: id, edge, revision: props.cutRevision });
+      return true;
+    }
+    // Clicks inside the same deleted text, including a tiny miss beside the
+    // highlighted run, never convert a remembered selection to whole-trace.
+    if (selectedTrace?.id === id && selectedTrace.selection) return true;
+    props.onSuspendFollowing();
+    setCutEndpoint(undefined);
+    const end = markerMoveEnd(marker);
     const line = y === undefined ? undefined : Array.from(marker.getClientRects()).findIndex(rect => y >= rect.top && y <= rect.bottom);
     if (end) marker.focus({ preventScroll: true });
-    setSelectedTrace({ id, end, line, selection });
+    setSelectedTrace({ id, end, line });
     return true;
   }
   const current = useRef(props);
@@ -205,13 +260,17 @@ export default function TranscriptSurface(props: Props) {
       handleTextInput: () => true,
       handlePaste: () => true,
       handleKeyDown(view, event) {
-        if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || !current.current.onHeadingAtCaret) return false;
+        if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || !current.current.onParagraphAtCaret) return false;
+        if (current.current.onCaret && current.current.playbackId && !current.current.selected.length) {
+          current.current.onParagraphAtCaret(current.current.playbackId, current.current.playbackKind === "gap");
+          return true;
+        }
         const { $head } = view.state.selection;
         const before = $head.nodeBefore?.marks.find(({ type, attrs }) => type.name === "sourcePiece" && !attrs.trace)?.attrs.id;
         const after = $head.nodeAfter?.marks.find(({ type, attrs }) => type.name === "sourcePiece" && !attrs.trace)?.attrs.id;
-        if (before && before === after) current.current.onHeadingAtCaret(before, true);
-        else if (after) current.current.onHeadingAtCaret(after, false);
-        else if (before) current.current.onHeadingAtCaret(before, true);
+        if (before && before === after) current.current.onParagraphAtCaret(before, true);
+        else if (after) current.current.onParagraphAtCaret(after, false);
+        else if (before) current.current.onParagraphAtCaret(before, true);
         return Boolean(before || after);
       },
     },
@@ -228,13 +287,14 @@ export default function TranscriptSurface(props: Props) {
 
   useEffect(() => {
     if (!editor) return;
-    const decorations = buildTranscriptHighlights(editor.state.doc, positions.current, props, headingMount,
+    const traceRange = selectedTrace?.selection && { id: selectedTrace.id, ...selectedTrace.selection };
+    const decorations = buildTranscriptHighlights(editor.state.doc, positions.current, { ...props, selectedTrace: traceRange }, headingMount,
       nearby?.size ? (i) => nearby.has(editor.view.dom.children[i]) : undefined, {
         cancelDelete: (key) => current.current.onCancelDelete?.(key),
         reviewGap: (id) => current.current.onTranscriptionGap?.(id),
       });
     editor.view.dispatch(editor.state.tr.setMeta(highlights, decorations));
-  }, [editor, props.blocks, props.selected, props.partialSlices, props.dragging, Boolean(props.onSelectionDrag), props.dropIndicator, props.headingAnchor, headingMount, props.pendingDeletes, props.emotionNotes, props.transcriptionGaps, nearby]);
+  }, [editor, props.blocks, props.selected, props.partialSlices, props.dragging, Boolean(props.onSelectionDrag), props.dropIndicator, props.headingAnchor, headingMount, props.pendingDeletes, props.emotionNotes, props.transcriptionGaps, nearby, selectedTrace]);
 
   useEffect(() => {
     if (!editor) return;
@@ -288,9 +348,17 @@ export default function TranscriptSurface(props: Props) {
   const { playbackId, playbackKind, playing, followPlayback, timelineSeek } = props;
   useEffect(() => {
     if (!editor) return;
-    const decorations = buildTranscriptPlaybackHighlight(editor.state.doc, positions.current, playbackId, playbackKind);
-    editor.view.dispatch(editor.state.tr.setMeta(playbackHighlight, decorations));
-  }, [editor, props.blocks, playbackId, playbackKind]);
+    const tools = props.onCaret && props.onParagraphAtCaret && !playing && !props.selected.length && !selectedTrace && !cutEndpoint;
+    const decorations = buildTranscriptPlaybackHighlight(editor.state.doc, positions.current, playbackId, playbackKind,
+      tools ? () => setCaretMenu(true) : undefined);
+    const tr = editor.state.tr.setMeta(playbackHighlight, decorations);
+    const at = playbackId && positions.current.get(playbackId);
+    if (at && props.onCaret && !playing && !selecting.current && !props.selected.length && !selectedTrace && !cutEndpoint) {
+      const pos = playbackKind === "gap" ? at.to : at.from;
+      if (!tr.selection.empty || tr.selection.head !== pos) tr.setSelection(Cursor.create(tr.doc, pos));
+    }
+    editor.view.dispatch(tr);
+  }, [editor, props.blocks, playbackId, playbackKind, playing, props.selected.length, selectedTrace, cutEndpoint]);
 
   useEffect(() => {
     if (!editor || !followPlayback || selecting.current) return;
@@ -320,7 +388,11 @@ export default function TranscriptSurface(props: Props) {
       if (destination !== undefined && Math.abs(scroller.scrollTop - destination) <= 1) return;
       if (current.current.playing) current.current.onSuspendFollowing();
     }
-    function release() { selecting.current = false; }
+    function release() {
+      selecting.current = false;
+      setDrawing(false);
+      current.current.onSelecting?.(false);
+    }
     scroller?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
@@ -432,10 +504,11 @@ export default function TranscriptSurface(props: Props) {
     };
   }, []);
 
-  function select(event: React.MouseEvent) {
+  function select(event: React.MouseEvent | React.KeyboardEvent) {
     if (!editor) return;
     if (suppressMouseUp.current) { suppressMouseUp.current = false; return; }
-    if (event.target instanceof Element && event.target.closest(".inline-heading-host, .pending-delete-inline, .trace-detail, [data-trace-id], [data-delete-id], [data-move-id], .move-connector button")) return;
+    if (commitTraceSelection()) return;
+    if (event.target instanceof Element && event.target.closest(".caret-tools, .inline-heading-host, .pending-delete-inline, .trace-detail, .move-connector button")) return;
     const browserSelection = window.getSelection();
     if (browserSelection && !browserSelection.isCollapsed &&
         browserSelection.anchorNode && editor.view.dom.contains(browserSelection.anchorNode) &&
@@ -452,14 +525,29 @@ export default function TranscriptSurface(props: Props) {
         }
       });
       if (slices.length) {
-        current.current.onRange(slices[0].id, slices[slices.length - 1].id, event.shiftKey, true, slices);
+        setSelectedTrace(undefined);
+        setCutEndpoint(undefined);
+        current.current.onRange(slices[0].id, slices[slices.length - 1].id, event.shiftKey, true, slices, head < anchor);
         return;
       }
     }
+    if (!("clientX" in event)) return;
     const node = event.target instanceof Element ? event.target : null;
+    if (node?.closest("[data-trace-id], [data-delete-id], [data-move-id]")) return;
     const piece = node?.closest<HTMLElement>("[data-piece]");
     const heading = node?.closest<HTMLElement>("h1[data-anchor], h2[data-anchor], h3[data-anchor]");
-    if (piece?.dataset.piece) current.current.onRange(piece.dataset.piece, piece.dataset.piece, event.shiftKey, false);
+    if (piece?.dataset.piece) {
+      if (current.current.onCaret && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+        const hit = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+        current.current.onCaret(piece.dataset.piece, positions.current.afterMidpoint(piece.dataset.piece, hit?.pos ?? 0));
+        return;
+      }
+      if (!event.shiftKey && !event.metaKey && !event.ctrlKey && article.current &&
+          current.current.selected.includes(piece.dataset.piece) &&
+          (node?.closest("[data-selected-id]") || hitsTextSelection(article.current,
+            new Set(current.current.selected), event.clientX, event.clientY))) return;
+      current.current.onRange(piece.dataset.piece, piece.dataset.piece, event.shiftKey, false);
+    }
     else if (heading?.dataset.anchor) current.current.onChapter(heading.dataset.anchor);
   }
 
@@ -532,6 +620,7 @@ export default function TranscriptSurface(props: Props) {
   const traceEnd = selectedTrace?.end;
   const context = useMemo(() => traceId && traceContext(props.blocks, traceId, traceEnd),
     [props.blocks, traceId, traceEnd]);
+  useEffect(() => { setCaretMenu(false); }, [playbackId, playing, selectedTrace, cutEndpoint, props.selected.length]);
   const closeTrace = () => setSelectedTrace(undefined);
   const restoreTrace = selectedTrace && activeTrace?.canRestore
     ? activeTrace.kind === "move" && props.onRestoreMove
@@ -540,8 +629,20 @@ export default function TranscriptSurface(props: Props) {
         ? () => props.onRestoreDelete!(selectedTrace.id, selectedTrace.selection)
         : undefined : undefined;
 
-  return (
-    <article ref={article} className={`article transcript-surface${props.prioritizeViewport ? " live-viewport" : ""}${hasMoves ? " has-move-traces" : ""}`} aria-label="逐字稿" onMouseUp={select}
+  const manuscript = (
+    <article ref={article} className={`article transcript-surface${props.onCaret && playbackId ? " has-editor-caret" : ""}${props.prioritizeViewport ? " live-viewport" : ""}${hasMoves ? " has-move-traces" : ""}${props.cutAudio ? " has-cut-edges" : ""}`}
+      aria-label="逐字稿" onMouseUp={select}
+      onKeyUp={event => {
+        if (event.shiftKey || event.key === "Shift") {
+          if (commitTraceSelection()) return;
+          if (event.key.startsWith("Arrow") || event.key === "Shift") select(event);
+        } else if (editor && event.key.startsWith("Arrow") && props.onCaret) {
+          const { $head } = editor.state.selection;
+          const id = $head.nodeAfter?.marks.find(m => m.type.name === "sourcePiece" && !m.attrs.trace)?.attrs.id
+            ?? $head.nodeBefore?.marks.find(m => m.type.name === "sourcePiece" && !m.attrs.trace)?.attrs.id;
+          if (id) props.onCaret(id, positions.current.afterMidpoint(id, $head.pos));
+        }
+      }}
       onPointerUpCapture={(event) => {
         const press = seamPress.current;
         seamPress.current = undefined;
@@ -549,6 +650,12 @@ export default function TranscriptSurface(props: Props) {
         if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 3) return;
         if (seamElement(event.target)?.dataset.transcriptionReview === press.id) {
           suppressMouseUp.current = openSeam(event.target);
+        }
+      }}
+      onPointerMoveCapture={event => {
+        if (selecting.current && event.buttons === 1 && !drawing && !pointerDrag.current) {
+          setDrawing(true);
+          props.onSelecting?.(true);
         }
       }}
       onPointerOver={(event) => { if (!event.buttons) showCue(event.target, event.clientY); }}
@@ -567,6 +674,7 @@ export default function TranscriptSurface(props: Props) {
       }}
       onContextMenu={event => { if (activateTrace(event.target, event.clientY)) event.preventDefault(); }}
       onKeyDownCapture={event => {
+        if (event.target instanceof Element && event.target.closest("[data-cut-edge],[data-kept-frame]")) return;
         if ((event.key === "Enter" || event.key === " ") && (openSeam(event.target) || activateTrace(event.target))) {
           event.preventDefault();
           event.stopPropagation();
@@ -595,20 +703,7 @@ export default function TranscriptSurface(props: Props) {
       <EditorContent editor={editor} />
       {seamFrames.map(({ id, ...style }, index) =>
         <span key={id + ":" + index} className="transcript-seam-frame" aria-hidden="true" style={style} />)}
-      {selectedTrace && activeTrace && props.traceReview?.host &&
-        <SpeechReviewPopover key={`trace-detail:${activeTrace.id}:${selectedTrace.end ?? ""}`}
-          host={props.traceReview.host} anchorLine={selectedTrace.line} label="剪辑痕迹详情" related="[data-trace-id],.trace-entry,.move-connector-edge"
-          anchor={() => markerFor(activeTrace.id, selectedTrace.end) ?? null} close={closeTrace}>
-          <EditTraceDetail trace={activeTrace} context={context || undefined}
-            previous={traces[traceIndex - 1] && (() => locateTrace(traces[traceIndex - 1].id))}
-            next={traces[traceIndex + 1] && (() => locateTrace(traces[traceIndex + 1].id))}
-            peer={activeMove && activeTrace.fromFrame !== undefined ? {
-              label: activeMove.end === "origin" ? "跳到新位置" : "跳到原位",
-              jump: () => locateTrace(activeMove.id, otherMoveEnd(activeMove.end)),
-            } : undefined}
-            close={closeTrace} restore={restoreTrace} selection={Boolean(selectedTrace.selection)} />
-        </SpeechReviewPopover>}
-      {cueTip && currentCue && <div className="cue-alignment-tip" style={{ left: cueTip.left, top: cueTip.top }}
+      {!drawing && !caretMenu && !activeTrace && !cutEndpoint && !props.selected.length && cueTip && currentCue && <div className="cue-alignment-tip" style={{ left: cueTip.left, top: cueTip.top }}
         onPointerEnter={() => window.clearTimeout(hoverTimeout.current)}
         onPointerLeave={(event) => closeCueSoon(event.relatedTarget)}
         onBlur={(event) => closeCueSoon(event.relatedTarget)}
@@ -637,5 +732,54 @@ export default function TranscriptSurface(props: Props) {
         </DragHandle>
       )}
     </article>
+  );
+
+  // Portal events follow the React tree. Keep panel gestures outside the
+  // article's selection handlers so dragging never unmounts the active panel.
+  return (
+    <>
+      {manuscript}
+      {caretMenu && !drawing && !selectedTrace && !cutEndpoint && playbackId && props.traceReview?.host &&
+        <SpeechReviewPopover host={props.traceReview.host} label="光标操作" close={() => setCaretMenu(false)}
+          anchor={() => article.current?.querySelector(".caret-tools") ?? null}>
+          <div className="selection-toolbar">
+            <button onClick={() => { setCaretMenu(false); props.onParagraphAtCaret?.(playbackId, false); }}>分段</button>
+            {props.onMarkAtCaret && <button onClick={() => { setCaretMenu(false); props.onMarkAtCaret?.(playbackId); }}>加标记</button>}
+            <button onClick={() => { setCaretMenu(false); props.onPlayAtCaret?.(); }}>从这里播放</button>
+          </div>
+        </SpeechReviewPopover>}
+      {!drawing && selectedTrace && activeTrace && props.traceReview?.host &&
+        <SpeechReviewPopover key={`trace-detail:${activeTrace.id}:${selectedTrace.end ?? ""}:${selectedTrace.selection ? "selection" : "whole"}`}
+          host={props.traceReview.host} anchorLine={selectedTrace.line}
+          label={selectedTrace.selection ? "删痕选区操作" : "剪辑痕迹详情"} related="[data-trace-id],.trace-entry,.move-connector-edge"
+          anchor={() => (selectedTrace.selection ? article.current?.querySelector<HTMLElement>(
+            '[data-trace-selection="' + CSS.escape(activeTrace.id) + '"]') : undefined) ??
+            markerFor(activeTrace.id, selectedTrace.end) ?? null} close={closeTrace}>
+          <EditTraceDetail key={selectedTrace.selection ? selectedTrace.selection.start + ":" + selectedTrace.selection.end : "full"}
+            trace={activeTrace} context={context || undefined} audio={props.cutAudio?.deleted} textRange={selectedTrace.selection}
+            previous={traces[traceIndex - 1] && (() => locateTrace(traces[traceIndex - 1].id))}
+            next={traces[traceIndex + 1] && (() => locateTrace(traces[traceIndex + 1].id))}
+            peer={activeMove && activeTrace.fromFrame !== undefined ? {
+              label: activeMove.end === "origin" ? "跳到新位置" : "跳到原位",
+              jump: () => locateTrace(activeMove.id, otherMoveEnd(activeMove.end)),
+            } : undefined}
+            adjust={!selectedTrace.selection && activeTrace.cutJoin && props.cutAudio ? edge => {
+              const id = activeTrace.cutJoin?.[edge];
+              if (!id) return;
+              setSelectedTrace(undefined);
+              setCutEndpoint({ id, anchor: activeTrace.id, edge, revision: props.cutRevision });
+            } : undefined}
+            locateCut={props.onLocateCut ? () => props.onLocateCut!(activeTrace.frame) : undefined}
+            close={closeTrace} restore={restoreTrace} selection={Boolean(selectedTrace.selection)} />
+        </SpeechReviewPopover>}
+      {!drawing && cutEndpoint && cutEndpoint.revision === props.cutRevision && props.cutAudio && props.traceReview?.host && <SpeechReviewPopover
+        key={cutEndpoint.id + ":" + cutEndpoint.edge} host={props.traceReview.host} label="微调剪口"
+        anchor={() => markerFor(cutEndpoint.anchor)?.querySelector<HTMLElement>(
+          '[data-cut-edge="' + cutEndpoint.edge + '"]') ?? markerFor(cutEndpoint.anchor) ?? null}
+        close={() => setCutEndpoint(undefined)}>
+        <CutEndpoint access={props.cutAudio} deleteId={cutEndpoint.id} edge={cutEndpoint.edge}
+          close={() => setCutEndpoint(undefined)} />
+      </SpeechReviewPopover>}
+    </>
   );
 }

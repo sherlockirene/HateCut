@@ -1,6 +1,8 @@
 //! Validate playable coverage using only the files visible to this read.
 //! Never hold an inventory between calls or start decoder work here.
-use super::{FRAME_BYTES, SEEK_BLOCK_FRAMES, cached_prefix, io_error, media_key};
+use super::{
+    FRAME_BYTES, SEEK_BLOCK_FRAMES, cache_file, cached_prefix, io_error, media_key, read_bytes,
+};
 use crate::{
     live::Result,
     media::Asset,
@@ -95,4 +97,62 @@ pub(crate) fn ready_for<'a, K: Ord + Copy>(
         }
     }
     Ok(ranges)
+}
+
+/// Local detail from already published playback samples. A miss never
+/// starts a decoder, updates retention timestamps or creates a cache.
+pub(crate) fn window_peaks(
+    root: &Path,
+    asset: &Asset,
+    stream: usize,
+    span: Range,
+) -> Result<Option<Vec<f32>>> {
+    let length = source_frames(asset)?;
+    if span.start >= span.end || span.end > length || span.len() > 10 * crate::wave::RATE {
+        return Ok(None);
+    }
+    let Some(guard) = cache_file(&root.join("guard"))? else {
+        return Ok(None);
+    };
+    guard.lock_shared().map_err(io_error)?;
+    let key = media_key(asset, stream)?;
+    let mut bytes = vec![0u8; (span.len() * FRAME_BYTES) as usize];
+    let mut cursor = span.start;
+    if let Some((mut file, end)) =
+        cached_prefix(&root.join(format!("{key}.f32le")), span.start + 1, length)?
+    {
+        cursor = end.min(span.end);
+        let finish = ((cursor - span.start) * FRAME_BYTES) as usize;
+        read_bytes(&mut file, span.start, &mut bytes[..finish])?;
+    }
+    while cursor < span.end {
+        let base = cursor / SEEK_BLOCK_FRAMES * SEEK_BLOCK_FRAMES;
+        let end = base.saturating_add(SEEK_BLOCK_FRAMES).min(length);
+        let Some(mut file) = cache_file(&root.join(format!("{key}-{base}.f32le")))? else {
+            return Ok(None);
+        };
+        if file.metadata().map_err(io_error)?.len() != (end - base) * FRAME_BYTES {
+            return Ok(None);
+        }
+        let next = end.min(span.end);
+        let from = ((cursor - span.start) * FRAME_BYTES) as usize;
+        let to = ((next - span.start) * FRAME_BYTES) as usize;
+        read_bytes(&mut file, cursor - base, &mut bytes[from..to])?;
+        cursor = next;
+    }
+    Ok(Some(stereo_peaks(&bytes)))
+}
+
+pub(super) fn stereo_peaks(bytes: &[u8]) -> Vec<f32> {
+    let frames = bytes.as_chunks::<8>().0;
+    let count = 320.min(frames.len());
+    let mut peaks = vec![0.0f32; count];
+    for (index, stereo) in frames.iter().enumerate() {
+        let left = f32::from_le_bytes(stereo[..4].try_into().unwrap());
+        let right = f32::from_le_bytes(stereo[4..].try_into().unwrap());
+        let bucket = index * count / frames.len();
+        // Do not collapse opposite stereo channels to silence in a visual envelope.
+        peaks[bucket] = peaks[bucket].max(left.abs().max(right.abs()).min(1.0));
+    }
+    peaks
 }

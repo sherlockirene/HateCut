@@ -42,7 +42,17 @@ pub struct TextDeletePlan {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct RetainedUnit {
+    clip_id: String,
+    revision: u64,
+    source: wave::Range,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Target {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retained: Option<RetainedUnit>,
     occurrence: String,
     asset_id: String,
     stream: usize,
@@ -81,7 +91,17 @@ fn text_slice(text: &str, from: usize, to: usize) -> Result<&str> {
     Err(unresolved())
 }
 
+pub(crate) fn audible_char(c: char) -> bool {
+    !c.is_whitespace() && !crate::speech::punctuation::is_mark(c)
+}
+
 fn matching_units(words: &[Word], target: &Target) -> Result<(i64, i64)> {
+    if !text_slice(&target.cue.text, target.from, target.to)?
+        .chars()
+        .any(audible_char)
+    {
+        return Err(unresolved());
+    }
     if target.from == 0 && target.to == target.cue.text.encode_utf16().count() {
         return Ok((target.cue.start_us, target.cue.end_us));
     }
@@ -99,11 +119,11 @@ fn matching_units(words: &[Word], target: &Target) -> Result<(i64, i64)> {
         let all_spoken = word
             .text
             .chars()
-            .filter(|c| c.is_alphanumeric())
+            .filter(|&c| audible_char(c))
             .collect::<String>();
         let selected_spoken = text
             .chars()
-            .filter(|c| c.is_alphanumeric())
+            .filter(|&c| audible_char(c))
             .collect::<String>();
         if !word.character_timed || all_spoken.is_empty() || selected_spoken != all_spoken {
             return Err(unresolved());
@@ -158,15 +178,16 @@ fn current_units<'a>(doc: &'a TrackDocument, cue: &Word) -> Result<&'a [Word]> {
 impl Store {
     pub fn align_selection(&self, quote: &Quote) -> Result<()> {
         let slices = self.manuscript()?.deletion_selection(quote)?;
-        self.prepare_text_delete_with_priority(slices, false, true)?;
+        self.prepare_text_delete_with_priority(vec![slices], false, true, true)?;
         Ok(())
     }
 
     pub fn prepare_quoted_delete(&self, quote: &Quote) -> Result<TextDeletePlan> {
         self.prepare_text_delete_with_priority(
-            self.manuscript()?.deletion_selection(quote)?,
+            vec![self.manuscript()?.deletion_selection(quote)?],
             false,
             false,
+            true,
         )
     }
 
@@ -176,22 +197,30 @@ impl Store {
             QuotedDeletion::Batch { deletions } => {
                 let manuscript = self.manuscript()?;
                 let selections = manuscript.deletion_selections(&deletions)?;
-                self.prepare_text_delete_with_priority(selections, false, false)
+                self.prepare_text_delete_with_priority(selections, false, false, true)
             }
         }
     }
 
     pub fn prepare_text_delete(&self, selection: Vec<TextDeleteSlice>) -> Result<TextDeletePlan> {
-        self.prepare_text_delete_with_priority(selection, true, false)
+        self.prepare_text_delete_with_priority(vec![selection], true, false, true)
+    }
+
+    pub(crate) fn prepare_precise_text_delete(
+        &self,
+        selection: Vec<TextDeleteSlice>,
+    ) -> Result<TextDeletePlan> {
+        self.prepare_text_delete_with_priority(vec![selection], true, false, false)
     }
 
     fn prepare_text_delete_with_priority(
         &self,
-        selection: Vec<TextDeleteSlice>,
+        selections: Vec<Vec<TextDeleteSlice>>,
         interactive: bool,
         refine_full: bool,
+        allow_alignment: bool,
     ) -> Result<TextDeletePlan> {
-        if selection.is_empty() {
+        if selections.iter().all(Vec::is_empty) {
             return Err(unresolved());
         }
         let project = self
@@ -207,7 +236,7 @@ impl Store {
             .iter()
             .map(|clip| (clip.id.as_str(), clip))
             .collect();
-        let needs_projection = selection.iter().any(|selected| {
+        let needs_projection = selections.iter().flatten().any(|selected| {
             selected.word_id.is_none()
                 || selected
                     .clip_id
@@ -227,7 +256,7 @@ impl Store {
         let mut targets = Vec::new();
         let mut missing = Vec::new();
         let mut text = String::new();
-        for selected in selection {
+        for selected in selections.into_iter().flatten() {
             let (clip, word_id) = match (
                 selected.clip_id.as_deref().and_then(|id| clips.get(id)),
                 selected.word_id.as_deref(),
@@ -235,9 +264,6 @@ impl Store {
                 (Some(clip), Some(word)) => (*clip, word),
                 _ => {
                     let word = words.get(selected.id.as_str()).ok_or_else(stale)?;
-                    if word.partial {
-                        return Err(stale());
-                    }
                     (
                         *clips.get(word.clip_id.as_str()).ok_or_else(stale)?,
                         word.word_id.as_str(),
@@ -245,10 +271,11 @@ impl Store {
                 }
             };
             let occurrence = sequence.root(clip);
-            if timeline::word_occurrence_id(occurrence, word_id) != selected.id {
-                return Err(stale());
+            let chosen = text_slice(&selected.text, selected.from, selected.to)?;
+            if !chosen.chars().any(audible_char) {
+                continue;
             }
-            text.push_str(text_slice(&selected.text, selected.from, selected.to)?);
+            text.push_str(chosen);
             let asset = timeline::find_asset(&snapshot.assets, &clip.source_id)?;
             let stream = clip.stream.unwrap_or(asset.media.primary_stream_index);
             let key = (asset.id.as_str(), stream);
@@ -275,12 +302,52 @@ impl Store {
             };
             let origin = asset.media.start_us.unwrap_or(0);
             let frame = |time: i64| wave::to_frame(time.saturating_sub(origin).max(0) as u64);
-            if frame(cue.start_us) < clip.source_start_frame
-                || frame(cue.end_us) > clip.source_end_frame
-            {
-                return Err(stale());
-            }
+            let full = wave::Range {
+                start: frame(cue.start_us),
+                end: frame(cue.end_us),
+            };
+            let bounds = wave::Range {
+                start: clip.source_start_frame,
+                end: clip.source_end_frame,
+            };
+            let source = full.intersect(bounds).ok_or_else(stale)?;
+            let retained = if source != full {
+                // A raw cut can give a fragment a clip-local ID; a slipped
+                // endpoint can instead preserve the source occurrence ID.
+                if selected.from != 0
+                    || selected.to != cue.text.encode_utf16().count()
+                    || ready.is_some()
+                {
+                    return Err(unresolved());
+                }
+                let logical = sequence
+                    .manuscript_cut_ranges()
+                    .get(clip.id.as_str())
+                    .copied()
+                    .unwrap_or(bounds);
+                let owner = if full.intersect(logical) == Some(full) {
+                    occurrence
+                } else {
+                    &clip.id
+                };
+                if timeline::word_occurrence_id(owner, word_id) != selected.id
+                    || full.intersect(logical).and_then(|r| r.intersect(bounds)) != Some(source)
+                {
+                    return Err(stale());
+                }
+                Some(RetainedUnit {
+                    clip_id: clip.id.clone(),
+                    revision: snapshot.revision,
+                    source,
+                })
+            } else {
+                if timeline::word_occurrence_id(occurrence, word_id) != selected.id {
+                    return Err(stale());
+                }
+                None
+            };
             let target = Target {
+                retained,
                 occurrence: occurrence.to_owned(),
                 asset_id: asset.id.clone(),
                 stream,
@@ -299,6 +366,15 @@ impl Store {
                 missing.push(targets.len());
             }
             targets.push(target);
+        }
+        if targets.is_empty() {
+            return Err(Error::new(
+                "TEXT_HAS_NO_AUDIO",
+                "只选中了标点或空格，没有对应的声音。",
+            ));
+        }
+        if !allow_alignment && !missing.is_empty() {
+            return Err(unresolved());
         }
         transaction.commit()?;
         let requests = missing
@@ -367,20 +443,15 @@ impl Store {
         }
         let actor = if desktop { "desktop" } else { "cli" };
         let snapshot = self.write_main_edit(actor, operation, |state, tx| {
-            let mut ranges = Vec::new();
             let mut documents = BTreeMap::new();
             let mut sources = BTreeMap::new();
             let sequence = state
                 .current
                 .draft
                 .project_sequence(&state.current.assets)?;
-            let mut placed = BTreeMap::<&str, Vec<_>>::new();
-            for (clip, range) in sequence.placed() {
-                placed
-                    .entry(sequence.root(clip))
-                    .or_default()
-                    .push((clip, range));
-            }
+            let placed = super::text_regions::runs(&sequence);
+            let mut selections = BTreeMap::new();
+            let mut fragments = BTreeMap::new();
             for target in &plan.targets {
                 let asset = timeline::find_asset(&state.current.assets, &target.asset_id)?;
                 let origin = asset.media.start_us.unwrap_or(0);
@@ -409,39 +480,72 @@ impl Store {
                 };
                 let (start, end) = matching_units(current_units(doc, &target.cue)?, target)?;
                 let frame = |time: i64| wave::to_frame(time.saturating_sub(origin).max(0) as u64);
-                let (start, end) = (frame(start), frame(end));
+                let mut span = wave::Range {
+                    start: frame(start),
+                    end: frame(end),
+                };
+                if let Some(fragment) = &target.retained {
+                    let clip = sequence
+                        .clips
+                        .iter()
+                        .find(|c| c.id == fragment.clip_id)
+                        .ok_or_else(stale)?;
+                    let bounds = wave::Range {
+                        start: clip.source_start_frame,
+                        end: clip.source_end_frame,
+                    };
+                    if fragment.revision != state.current.revision
+                        || sequence.root(clip) != target.occurrence
+                        || target.from != 0
+                        || target.to != target.cue.text.encode_utf16().count()
+                        || span.intersect(bounds) != Some(fragment.source)
+                    {
+                        return Err(stale());
+                    }
+                    span = fragment.source;
+                    fragments.insert((fragment.clip_id.as_str(), target.cue.id.as_str()), span);
+                }
+                let wave::Range { start, end } = span;
                 let mut matches = placed
                     .get(target.occurrence.as_str())
                     .ok_or_else(stale)?
                     .iter()
-                    .filter(|(clip, _)| {
+                    .filter(|run| {
+                        let clip = &run.clip;
                         clip.source_id == target.asset_id
                             && clip.stream.unwrap_or(primary) == target.stream
                             && start >= clip.source_start_frame
                             && end <= clip.source_end_frame
                             && start < end
                     });
-                let (clip, placed) = matches.next().ok_or_else(stale)?;
+                let run = matches.next().ok_or_else(stale)?;
                 if matches.next().is_some() {
                     return Err(stale());
                 }
-                ranges.push(wave::Range {
-                    start: placed.start + start - clip.source_start_frame,
-                    end: placed.start + end - clip.source_start_frame,
-                });
+                let (_, _, _, spans) = selections
+                    .entry(run.placed.start)
+                    .or_insert_with(|| (run, key, origin, Vec::new()));
+                spans.push(wave::Range { start, end });
             }
+            let ranges = selections
+                .into_values()
+                .flat_map(|(run, key, origin, spans)| {
+                    run.deletions(&documents[&key], origin, spans)
+                })
+                .collect();
             let revision = state.current.revision;
             let mut sequence = sequence.into_owned();
             sequence.edit(
                 EditCommand::DeleteRanges { ranges },
                 revision,
                 |sequence, range| {
-                    Self::describe_timeline_range(
+                    Self::describe_selected_range(
                         tx,
                         &state.current,
                         &mut documents,
                         sequence,
                         range,
+                        &fragments,
                     )
                 },
             )?;

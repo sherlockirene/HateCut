@@ -13,6 +13,7 @@
     "clean:rust": "bash scripts/with-source-tools.sh rust cargo clean --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target",
     "preview": "bash scripts/with-source-tools.sh node vite preview",
     "tauri": "bash scripts/with-source-tools.sh desktop tauri",
+    "test:editor-input": "bash scripts/with-source-tools.sh node node scripts/benchmark-editor-click.mjs --check-interactions --cli src-tauri/target/debug/podcastctl",
     "test": "bash scripts/with-source-tools.sh node vitest run",
     "release:mac": "bash scripts/with-source-tools.sh desktop node scripts/release-mac.mjs",
     "bundle:mac": "bash scripts/with-source-tools.sh desktop env CI=true LC_ALL=en_US.UTF-8 tauri build --bundles app,dmg",

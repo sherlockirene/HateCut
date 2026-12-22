@@ -743,6 +743,25 @@ fn restores_one_deleted_interval_without_bringing_back_a_later_cut() {
     let final_doc = run(&["timeline", "document"]);
     assert_eq!(final_doc["timeline"]["sampleCount"], initial - 1000);
     assert_eq!(final_doc["editTraces"].as_array().unwrap().len(), 1);
+
+    // A new cut ends exactly at the previous deletion. Restore the older
+    // deletion without first restoring the new neighbor.
+    let older = &final_doc["editTraces"][0]["deleteId"];
+    edit(serde_json::json!({"op":"delete_ranges","ranges":[{"start":4000,"end":5000}]}));
+    let traces = run(&["document","traces"]);
+    let entries=traces["traces"].as_array().unwrap();
+    assert_eq!(entries.len(),2);
+    assert!(entries.iter().all(|item|item["canRestore"]==true));
+    let newer=&entries.iter().find(|item| item["deleteId"]!=*older).unwrap()["deleteId"];
+    edit(serde_json::json!({"op":"restore_delete","deleteId":older}));
+    let one=run(&["timeline","document"]);
+    assert_eq!(one["timeline"]["sampleCount"],initial-1000);
+    assert_eq!(one["editTraces"][0]["deleteId"],*newer);
+    assert_eq!(one["editTraces"][0]["frame"],4000);
+    edit(serde_json::json!({"op":"restore_delete","deleteId":newer}));
+    let all=run(&["timeline","document"]);
+    assert_eq!(all["timeline"]["sampleCount"],initial);
+    assert!(all["editTraces"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -822,7 +841,7 @@ fn restores_selected_aligned_text_and_keeps_the_rest_of_the_deletion() {
         &input,
         r#"{"words":[
       {"id":"left","text":"甲","startUs":40000,"endUs":60000,"characterTimed":true},
-      {"id":"inside","text":"乙","startUs":60000,"endUs":80000,"characterTimed":true},
+      {"id":"inside","text":"乙。","startUs":60000,"endUs":80000,"characterTimed":true},
       {"id":"right","text":"丙","startUs":80000,"endUs":100000,"characterTimed":true}]}"#,
     )
     .unwrap();
@@ -852,7 +871,7 @@ fn restores_selected_aligned_text_and_keeps_the_rest_of_the_deletion() {
     let cut = run(&["timeline", "document"])["editTraces"][0]["deleteId"].clone();
     edit(serde_json::json!({"op":"restore_delete","deleteId":cut,"selection":{"start":1,"end":2}}));
     let partial = run(&["timeline", "document"]);
-    assert_eq!(partial["words"][0]["text"], "乙");
+    assert_eq!(partial["words"][0]["text"], "乙。");
     let remaining = partial["editTraces"].as_array().unwrap();
     assert_eq!(remaining.len(), 2);
     for cut in remaining {
@@ -860,7 +879,7 @@ fn restores_selected_aligned_text_and_keeps_the_rest_of_the_deletion() {
     }
     assert_eq!(
         run(&["document", "read"])["paragraphs"][0]["text"],
-        "甲乙丙"
+        "甲乙。丙"
     );
 }
 

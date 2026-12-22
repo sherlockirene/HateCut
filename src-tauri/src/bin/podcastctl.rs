@@ -19,6 +19,12 @@ struct IntentInput {
     operations: Vec<Operation>,
 }
 
+#[derive(Deserialize)]
+struct CutAuditionInput {
+    plan: live::CutAudioPlan,
+    range: podcast_desktop_lib::wave::Range,
+}
+
 struct Args {
     command: String,
     subcommand: String,
@@ -48,6 +54,7 @@ impl Args {
                 | "--compare-prefetch"
                 | "--live"
                 | "--brief"
+                | "--detail"
                 | "--check"
                 | "--source"
                 | "--follow-latest"
@@ -536,6 +543,44 @@ fn run(args: Args) -> Result<Value> {
         )?,
         ("timeline", "cache-read") => {
             serde_json::to_value(store.timeline_cache_view(args.number("--base-revision")?)?)?
+        }
+        ("timeline", "gap-review") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct GapInput {
+                delete_id: String,
+            }
+            let input: GapInput = args.input()?;
+            serde_json::to_value(
+                store.review_delete_gaps(args.number("--base-revision")?, &input.delete_id)?,
+            )?
+        }
+        ("timeline", "deleted-audio") => serde_json::to_value(
+            store.deleted_audio(args.number("--base-revision")?, args.input()?)?,
+        )?,
+        ("timeline", "deleted-audition") => {
+            let samples = store.deleted_audition(
+                args.number("--base-revision")?,
+                args.input()?,
+                Path::new(args.required("--output")?),
+            )?;
+            json!({"sampleCount":samples,"sampleRate":podcast_desktop_lib::wave::RATE})
+        }
+        ("timeline", "cut-audio") => {
+            let revision = args.number("--base-revision")?;
+            let target = args.input()?;
+            if args.flags.contains_key("--detail") {
+                serde_json::to_value(store.cut_audio_view(revision, target)?)?
+            } else {
+                serde_json::to_value(store.cut_audio_plan(revision, target)?)?
+            }
+        }
+        ("timeline", "cut-audition") => {
+            let CutAuditionInput { plan, range } = args.input()?;
+            let output = Path::new(args.required("--output")?);
+            let samples =
+                store.cut_join_audition(args.number("--base-revision")?, plan, range, output)?;
+            json!({ "sampleCount": samples, "sampleRate": podcast_desktop_lib::wave::RATE, "path": output })
         }
         ("timeline", "edit") => serde_json::to_value(
             store.timeline_edit(args.number("--base-revision")?, args.input()?)?,

@@ -125,8 +125,10 @@ pub(crate) fn travel(
 
     let draft: Draft = serde_json::from_str(&entry.prior)?;
     let current = &snapshot.draft;
+    // CLI writes retain desktop redo records. Even a global redo must
+    // rebase those records instead of replacing a newer CLI edit.
     let next =
-        if desktop {
+        if desktop || (forward && entry.actor == "desktop") {
             let expected: Draft =
                 serde_json::from_str(entry.result.as_deref().ok_or_else(|| {
                     Error::new("UNDO_CONFLICT", "这条历史缺少独立撤销所需的数据。")

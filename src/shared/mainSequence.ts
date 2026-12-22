@@ -108,10 +108,11 @@ export function projectMainSequence(document: MainSequenceDocument | undefined, 
       const automaticBreak = currentWindow === undefined ? length >= 150 : currentWindow !== sourceWindow;
       if (!word.paragraphJoin && (word.paragraphStart || automaticBreak)) { paragraph = word.id; length = 0; }
       sourceWindow = currentWindow;
+      const join = editTraces.before.get(word.id)?.find(t => t.kind === "delete" && t.frame <= word.startFrame);
       const cut = word.cutBefore ? { position: word.cutBefore.frame / timeline.sampleRate,
-        label: word.cutBefore.skippedFrames ? `跳过 ${Math.round(word.cutBefore.skippedFrames * 1000 / timeline.sampleRate)} 毫秒源音频` : "片段接点" } : undefined;
+        label: word.cutBefore.skippedFrames ? `跳过 ${Math.round(word.cutBefore.skippedFrames * 1000 / timeline.sampleRate)} 毫秒源音频` : "片段接点" } : join ? { position: join.frame / timeline.sampleRate, label: "删除接点" } : undefined;
       clipMap.set(word.id, { id: word.id, start, end: word.endFrame / timeline.sampleRate, text: word.text,
-        group: groups.length - 1, cut, emotion: word.emotion && { ...word.emotion, occurrence: word.occurrence ?? word.clipId }, characterTimed: word.characterTimed && !word.partial, risk: word.partial ? "这条字幕只保留了部分音频。正文沿用原字幕，删字位置需要字级对齐。" : undefined });
+        group: groups.length - 1, cut, emotion: word.emotion && { ...word.emotion, occurrence: word.occurrence ?? word.clipId }, characterTimed: word.characterTimed });
       paragraphs.set(word.id, paragraph);
       length += word.text.length;
       lastSource = clip?.sourceId;
@@ -154,13 +155,14 @@ function lowerBound(length: number, includes: (index: number) => boolean) {
   return left;
 }
 
-export type TranscriptCue = { id: string; start: number; end: number; characterTimed?: boolean };
+export type TranscriptCue = { cut?: { position: number }; id: string; start: number; end: number; characterTimed?: boolean };
 export type TranscriptPlaybackKind = "character" | "cue" | "gap" | "located";
 
 export function transcriptPlaybackAt(cues: readonly TranscriptCue[], time: number, playing: boolean) {
   const index = lowerBound(cues.length, (i) => cues[i].end > time);
   const next = cues[index];
   const inside = next && next.start <= time;
+  if (next && !inside && (index === 0 || (next.cut && next.cut.position <= time))) return { id: next.id, kind: "located" as const };
   const cue = !playing ? next ?? cues[index - 1] : inside ? next : cues[index - 1];
   if (!cue) return undefined;
   const kind: TranscriptPlaybackKind = !cue.characterTimed ? "cue" : !playing ? "located" : inside ? "character" : "gap";
@@ -248,4 +250,19 @@ export function sourceIntervalInSequence(
     first = first === undefined ? placed : Math.min(first, placed);
   }
   return first === undefined ? undefined : first / timeline.sampleRate;
+}
+
+// Compare source coordinates, since splitting a clip also changes its ID.
+export function firstAudioChange(before: readonly MainSequenceClip[], after: readonly MainSequenceClip[]) {
+  let i = 0, j = 0, frame = 0;
+  while (i < before.length && j < after.length) {
+    const a = before[i], b = after[j];
+    if (a.sourceStartFrame === undefined || b.sourceStartFrame === undefined) return;
+    if (a.sourceId !== b.sourceId || a.stream !== b.stream ||
+        a.sourceStartFrame - a.timelineStartFrame !== b.sourceStartFrame - b.timelineStartFrame) return frame;
+    frame = Math.min(a.timelineEndFrame, b.timelineEndFrame);
+    if (a.timelineEndFrame === frame) i++;
+    if (b.timelineEndFrame === frame) j++;
+  }
+  if (i !== before.length || j !== after.length) return frame;
 }

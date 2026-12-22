@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { CutAudioPlan, CutAudioTarget, CutFrames, DeletedInput, DeletedView } from "../shared/cutAudio";
 import type { MainSequenceDocument, ManuscriptFeed, mainTextTarget } from "../shared/mainSequence";
 import type { StructureKind, TextDeleteSlice } from "../shared/multitrack";
 
@@ -24,7 +25,7 @@ export function readManuscriptChanges(path: string, after: number) {
 }
 
 export function prepareTextDelete(path: string, selection: DeleteTarget[]) {
-  return invoke<TextDeletePlan>("prepare_text_delete", { path, selection });
+  return invoke<TextDeletePlan>("prepare_text_delete", { path, selection, preciseOnly: true });
 }
 
 // Only operations with a persisted receipt may use this retry protocol.
@@ -47,11 +48,36 @@ export async function commitManuscriptEdit(path: string, ...[command, args]: Jou
 
 type TextTarget = NonNullable<ReturnType<typeof mainTextTarget>>;
 type FrameRange = { start: number; end: number };
+export function prepareCutAudio(path: string, revision: number, target: CutAudioTarget) {
+  return invoke<CutAudioPlan>("timeline_cut_audio", { path, revision, target });
+}
+
+export function renderCutAudition(path: string, plan: CutAudioPlan, range: CutFrames) {
+  return invoke<ArrayBuffer | number[]>("timeline_cut_audition", { path, revision: plan.revision, plan, range });
+}
+
+export function readDeletedAudio(path: string, revision: number, input: DeletedInput) {
+  return invoke<DeletedView>("timeline_deleted_audio", { path, revision, input });
+}
+
+export function listenDeletedAudio(path: string, revision: number, deleteId: string, range: CutFrames, context: boolean, contextRange?: CutFrames) {
+  return invoke<ArrayBuffer | number[]>("timeline_deleted_audition", { path, revision, input: { deleteId, range, context, contextRange } });
+}
+
+export function listenDeletionRegion(path: string, revision: number, deleteId: string, deleteIds: string[],
+  range: CutFrames, selection?: CutFrames) {
+  return invoke<ArrayBuffer | number[]>("timeline_deleted_audition", { path, revision, input: { deleteId, deleteIds, range, selection } });
+}
+
 export type DesktopTimelineCommand =
+  | { op: "restore_delete_selection"; deleteIds: string[]; selection: FrameRange }
+  | { op: "restore_delete_audio"; deleteId: string; range: FrameRange }
   | { op: "delete_ranges"; ranges: FrameRange[] }
   | ({ op: "move_range"; before: number } & FrameRange)
   | { op: "restore_move"; moveId: string }
+  | { op: "restore_delete_group"; deleteIds: string[] }
   | { op: "restore_delete"; deleteId: string; selection?: FrameRange }
+  | { op: "edit_cut_audio"; plan: CutAudioPlan; range: CutFrames; action: "adjust" }
   | { op: "insert_asset"; assetId: string; stream?: number; atFrame: number }
   | { op: "add_mark"; kind: string; origin: "user" | "agent"; note?: string; targets: TextTarget[] }
   | { op: "correct_text"; target: TextTarget; through: TextTarget; expected: string; text: string }

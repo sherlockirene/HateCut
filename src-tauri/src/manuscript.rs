@@ -645,6 +645,18 @@ impl Manuscript {
         safe
     }
 
+    pub(crate) fn has_text_between(&self, start: u64, end: u64) -> bool {
+        let i = self.words.partition_point(|w| w.end_frame <= start);
+        self.words[i..]
+            .iter()
+            .take_while(|w| w.start_frame < end)
+            .any(|w| {
+                w.text
+                    .chars()
+                    .any(crate::project::text_delete::audible_char)
+            })
+    }
+
     pub(crate) fn context(&self, frame: u64) -> (String, String) {
         let index = self.words.partition_point(|w| w.start_frame < frame);
         let left = self.words[..index]
@@ -723,33 +735,41 @@ impl Manuscript {
         &self,
         quote: &Quote,
     ) -> Result<Vec<crate::live::TextDeleteSlice>> {
-        self.deletion_selections(std::slice::from_ref(quote))
+        Ok(self
+            .deletion_selections(std::slice::from_ref(quote))?
+            .into_iter()
+            .flatten()
+            .collect())
     }
 
     pub(crate) fn deletion_selections(
         &self,
         quotes: &[Quote],
-    ) -> Result<Vec<crate::live::TextDeleteSlice>> {
+    ) -> Result<Vec<Vec<crate::live::TextDeleteSlice>>> {
         let (text, offsets) = self.quote_text();
         let mut result = Vec::new();
         for quote in quotes {
             let (from, to) = self.locate(&text, &offsets, quote)?;
             let first = offsets.partition_point(|&offset| offset <= from) - 1;
             let end = offsets.partition_point(|&offset| offset < to);
-            result.extend((first..end).map(|index| {
-                let word = &self.words[index];
-                let offset = offsets[index];
-                let local_from = from.saturating_sub(offset);
-                let local_to = (to - offset).min(word.text.len());
-                crate::live::TextDeleteSlice {
-                    id: word.id.clone(),
-                    text: word.text.clone(),
-                    from: word.text[..local_from].encode_utf16().count(),
-                    to: word.text[..local_to].encode_utf16().count(),
-                    clip_id: Some(word.clip_id.clone()),
-                    word_id: Some(word.word_id.clone()),
-                }
-            }));
+            result.push(
+                (first..end)
+                    .map(|index| {
+                        let word = &self.words[index];
+                        let offset = offsets[index];
+                        let local_from = from.saturating_sub(offset);
+                        let local_to = (to - offset).min(word.text.len());
+                        crate::live::TextDeleteSlice {
+                            id: word.id.clone(),
+                            text: word.text.clone(),
+                            from: word.text[..local_from].encode_utf16().count(),
+                            to: word.text[..local_to].encode_utf16().count(),
+                            clip_id: Some(word.clip_id.clone()),
+                            word_id: Some(word.word_id.clone()),
+                        }
+                    })
+                    .collect(),
+            );
         }
         Ok(result)
     }

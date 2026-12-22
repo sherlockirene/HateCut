@@ -365,8 +365,17 @@ pub async fn timeline_document(path: PathBuf) -> Result<Response> {
 pub async fn prepare_text_delete(
     path: PathBuf,
     selection: Vec<crate::live::TextDeleteSlice>,
+    precise_only: Option<bool>,
 ) -> Result<crate::live::TextDeletePlan> {
-    task(move || Store::open(&path)?.prepare_text_delete(selection)).await
+    task(move || {
+        let store = Store::open(&path)?;
+        if precise_only == Some(true) {
+            store.prepare_precise_text_delete(selection)
+        } else {
+            store.prepare_text_delete(selection)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -388,6 +397,91 @@ pub async fn apply_text_delete(
     task(move || {
         let identity = format!("desktop:{}", serde_json::to_string(&plan)?);
         Store::open(&path)?.apply_text_delete_once(plan, true, &operation_id, &identity)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn timeline_gap_review(
+    path: PathBuf,
+    revision: u64,
+    delete_id: String,
+) -> Result<crate::project::delete_gaps::GapReview> {
+    task(move || Store::open(&path)?.review_delete_gaps(revision, &delete_id)).await
+}
+
+#[tauri::command]
+pub async fn timeline_gap_preview(
+    path: PathBuf,
+    revision: u64,
+    range: crate::wave::Range,
+) -> Result<Response> {
+    task(move || {
+        let folder = tempfile::tempdir().map_err(|e| Error::new("MEDIA_IO", e.to_string()))?;
+        let out = folder.path().join("gap.wav");
+        let time = |f| crate::project::render::frame_to_us(f);
+        Store::open(&path)?.timeline_render(
+            revision,
+            Some((time(range.start), time(range.end))),
+            &out,
+        )?;
+        Ok(Response::new(
+            std::fs::read(out).map_err(|e| Error::new("MEDIA_IO", e.to_string()))?,
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn timeline_deleted_audio(
+    path: PathBuf,
+    revision: u64,
+    input: crate::project::deleted_audio::DeletedWindow,
+) -> Result<crate::project::deleted_audio::DeletedView> {
+    task(move || Store::open(&path)?.deleted_audio(revision, input)).await
+}
+
+#[tauri::command]
+pub async fn timeline_deleted_audition(
+    path: PathBuf,
+    revision: u64,
+    input: crate::project::deleted_audio::DeletedAudition,
+) -> Result<Response> {
+    task(move || {
+        let folder = tempfile::tempdir().map_err(|e| Error::new("MEDIA_IO", e.to_string()))?;
+        let out = folder.path().join("restored.wav");
+        Store::open(&path)?.deleted_audition(revision, input, &out)?;
+        Ok(Response::new(
+            std::fs::read(out).map_err(|e| Error::new("MEDIA_IO", e.to_string()))?,
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn timeline_cut_audio(
+    path: PathBuf,
+    revision: u64,
+    target: crate::project::cut_audio::CutAudioTarget,
+) -> Result<crate::project::cut_audio::CutAudioView> {
+    task(move || Store::open(&path)?.cut_audio_view(revision, target)).await
+}
+
+#[tauri::command]
+pub async fn timeline_cut_audition(
+    path: PathBuf,
+    revision: u64,
+    plan: crate::project::cut_audio::CutAudioPlan,
+    range: crate::wave::Range,
+) -> Result<Response> {
+    task(move || {
+        let folder =
+            tempfile::tempdir().map_err(|error| Error::new("MEDIA_IO", error.to_string()))?;
+        let file = folder.path().join("joined.wav");
+        Store::open(&path)?.cut_join_audition(revision, plan, range, &file)?;
+        let bytes =
+            std::fs::read(file).map_err(|error| Error::new("MEDIA_IO", error.to_string()))?;
+        Ok(Response::new(bytes))
     })
     .await
 }
@@ -546,3 +640,7 @@ pub async fn wave_export(
     })
     .await
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "multitrack_commands/cut_audio_tests.rs"]
+mod cut_audio_tests;

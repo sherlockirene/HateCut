@@ -67,6 +67,7 @@
 
 ### 当前关键边界
 
+- `features/playback/audioSession.ts` 管理 Web Audio 请求取消、播放节点和上下文释放。普通播放与剪口试听各持有独立实例，分别负责片段拼接与进度跟踪、局部 WAV 请求与解码。
 - `features/editor/App.tsx` 组装正文、工具栏与时间线。`SharedSourceEditor.tsx` 接线工程、素材与版本选择，不持有原生播放会话；`editor/playback/useNativePlaybackSession.ts` 负责原生播放请求、停止、状态轮询、位置和重试，经 `platform/nativePlayback.ts` 接入既有命令。 `useNativePlaybackCache.ts` 则负责读绿线就绪区间和投影，播放通知与定时读取不抢占同一在途查询。两处入口、全工作台样式及只依赖其上下文的剪辑快捷键、试剪命令、原生播放接线留在编辑器根。浏览器侧播放器与播放跟随见 `features/playback/useEditorPlayback.ts`。
 - `editor/media/` 分管素材清单轮询（`useProjectAssetInventory`）、波形批次与在途通道（`useEditorWaveforms`）、原音短试听和临时 URL（`useSourceAudition`），通过 `platform/nativeEditorMedia.ts` 接入。路由用工程路径标识工作台，旧波形和试听结果不能更新新工程。波形峰值不是绿线所用的播放 PCM。
 - `features/editor/` 的 `workspace/` 放分栏、侧栏、工具栏、播放控制及工作台预览；`sessions/` 放进出工程、快照与会话审阅；`activity/` 放 CLI 执行动效和诊断。语音任务本身仍在 `manuscript/speech/`，详细性能面板由 `editor/activity/SpeechPerformance.tsx` 提供。
@@ -171,3 +172,9 @@ PCM 读写细节按用途维护：`audio/pcm_cache.rs` 协调读取和解码，`
 - 每段独占一段源时间，上下文仅供推理。转写进度按独占时长累计，标点与对齐独立调度。配置与兼容规则见 [CLI](cli.md) 和 [动态分段规格](spec/2026-12-11-dynamic-asr-spec.md)。
 
 Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事件，agent/commentary.rs 按用户选择增量解析关联本地轮次。仅在内存合并公开消息，经 codex-work 送达 useCodexWork。会话读取不占用前台激活和工程交接的轮询线程。详见 [工作反馈](spec/2026-12-20-codex-activity-spec.md)。
+
+删除痕迹的恢复由 `timeline/move_trace.rs` 和 `timeline/move_trace/restore.rs` 共同处理。原边界不再相接时使用随剪辑映射的痕迹位置。恢复时先按被删片段的左右素材边界排出同一剪口的顺序，再只插入选中的片段。其他删除被分隔时，在其原音记录中保存可选的逐段位置 `positions`，后续插入、删除和调序与痕迹同步映射。详见[独立恢复删除痕迹](spec/2026-12-20-independent-delete-restore-spec.md)。
+
+`project/text_delete.rs` 解析选中的对齐单元，`project/text_regions.rs` 依据原音实例、音轨和顺序形成连续区间。删除和恢复共用边界归属规则，物理片段拆分及批量引文分组不决定剪口。`project/delete_gaps.rs` 保留历史间隔检查的兼容接口，打开旧工程不会改写音频。正文和侧栏都用 `traces/traceEntries.ts` 按 Rust 返回的 `cutJoin.order` 生成一个可选文本区域。跨记录选区的试听与恢复共用 `project/restore_alignment.rs` 的字符映射和原音定位，只有两端需要局部对齐。见[连续文字删除](spec/2026-12-21-continuous-text-deletion-spec.md)。
+
+`project/deleted_audio.rs` 读取有界原音波形，在序列副本上试听恢复效果。`project/restore_alignment.rs` 核对当前字幕与删除时保存的源帧边界。整处恢复、文字选区恢复和原音相对帧恢复在 `project/timeline_edits.rs` 解析后共用 `Sequence::restore_delete`。剪口计划仅处理单端微调。`project/cut_audio.rs` 把成片坐标与原音显示窗记录在版本化计划里，`timeline/move_trace/cut_audio.rs` 标注同一成片帧的接点并验证同源连续的外缘。剪口与时间线共享 `TimelineWaveform`，读已有局部 PCM 或定位解码对应原轨的短窗口；试听按钮才用共同的成片 WAV 渲染器读取拟定边缘连续保留的一侧，不跨剪口也不写入事务。见[文字选区与原音剪口](spec/2026-12-20-precise-cut-audio-spec.md)。

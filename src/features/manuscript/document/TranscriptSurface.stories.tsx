@@ -43,7 +43,7 @@ function LiveProjection() {
         dropIndicator="" movable={false} playbackId="play" playbackKind={playback} followPlayback timelineSeek={seek}
         onSuspendFollowing={() => {}} onRange={(_, __, ___, ____, slices) => setRange(slices?.map(
           ({ id, text, from, to }) => id + ":" + text.slice(from, to)).join("|") ?? "")}
-        onChapter={() => {}} onHeadingAtCaret={(id, after) => setHeading(id + ":" + after)}
+        onChapter={() => {}} onParagraphAtCaret={(id, after) => setHeading(id + ":" + after)}
         cueAlignment={new Map([["right", { assetId: "synthetic", stream: 0, cueId: "right",
           state: "review", reason: "时间待核对" }]])}
         transcriptionGaps={[{ id: "synthetic-seam", anchor: "right", seam: true, label: "核对" }]}

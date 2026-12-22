@@ -1,0 +1,192 @@
+.cut-audio {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.cut-audio-plot {
+  position: relative;
+  isolation: isolate;
+  min-block-size: 54px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface-control);
+  background-image: linear-gradient(to right, var(--timeline-grid) 1px, transparent 1px);
+  background-size: 12.5% 100%;
+}
+
+.cut-audio-plot .timeline-signal {
+  z-index: 1;
+  color: var(--waveform-signal-source);
+}
+
+.cut-position {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 54px;
+  margin: 0;
+  background: transparent;
+  z-index: 2;
+  cursor: ew-resize;
+}
+
+.cut-position::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: 3px;
+  block-size: 54px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.cut-position::-moz-range-thumb {
+  inline-size: 3px;
+  block-size: 54px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.cut-position:focus-visible,
+.cut-edge:focus-visible {
+  outline: 1px solid var(--focus-ring);
+}
+
+.cut-position:disabled {
+  cursor: default;
+}
+
+.transcript-surface .selected-trace-range {
+  background-color: var(--selection-emphasis);
+}
+
+.cut-edge {
+  display: none;
+}
+
+.transcript-surface.has-cut-edges .cut-edge {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: baseline;
+  block-size: 1.25em;
+  inline-size: 1.15em;
+  border: 0;
+  border-radius: 3px;
+  color: var(--text-muted);
+  background: transparent;
+  padding: 0;
+  cursor: ew-resize;
+}
+
+.cut-edge svg {
+  inline-size: 0.63em;
+  block-size: 1.125em;
+}
+
+.cut-edge path,
+.cut-wave-line path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.cut-edge[data-cut-edge="left"] {
+  padding-inline-end: 0.25em;
+}
+
+.cut-edge[data-cut-edge="right"] {
+  padding-inline-start: 0.25em;
+}
+
+.transcript-surface .cut-edge:hover {
+  background: var(--surface-hover);
+}
+
+.cut-audio-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  margin-block: 4px;
+  font-size: 12px;
+}
+
+
+.cut-audio-shading {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--cut-from) auto;
+  inline-size: calc(var(--cut-to) - var(--cut-from));
+  z-index: 0;
+  background: var(--error-fill);
+  pointer-events: none;
+}
+
+.cut-audio-limits::before,
+.cut-audio-limits::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border-subtle) 5px 6px);
+  pointer-events: none;
+}
+
+.cut-audio-limits::before {
+  inset-inline-start: 0;
+  inline-size: var(--cut-limit-start);
+}
+
+.cut-audio-limits::after {
+  inset-inline-start: var(--cut-limit-end);
+  inset-inline-end: 0;
+}
+
+.cut-wave-line {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: clamp(6px, var(--cut-line), calc(100% - 6px));
+  transform: translateX(-50%);
+  inline-size: 12px;
+  block-size: 100%;
+  z-index: 3;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.cut-source-clock {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cut-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cut-context > div {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+
+.cut-context small {
+  color: var(--text-muted);
+}
+
+.transcript-surface [data-kept-frame] {
+  color: var(--text-muted);
+  background: var(--surface-control);
+  border: 0;
+  border-radius: 4px;
+  font-size: .75em;
+  padding: .1em .4em;
+  cursor: pointer;
+}

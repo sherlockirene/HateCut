@@ -30,9 +30,11 @@ export type MainSequenceTrace = {
   id?: string;
   reason?: string;
   deleteId?: string;
+  audioFrames?: number;
   fromFrame?: number;
   peerFrame?: number;
   canRestore?: boolean;
+  cutJoin?: { left: string; right: string; order?: string[] };
 };
 
 export type Workspace = {

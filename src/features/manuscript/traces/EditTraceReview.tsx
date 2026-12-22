@@ -1,3 +1,5 @@
+import type { CutFrames, DeletedAccess } from "../../../shared/cutAudio";
+import { DeletedAudio, RegionAudition } from "./DeletedAudio";
 import * as Tabs from "@radix-ui/react-tabs";
 import { ChevronLeft, ChevronRight, LocateFixed } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -8,36 +10,67 @@ import "./EditTraceReview.css";
 const kindLabel = (trace: ReviewTrace) => trace.kind === "move" ? "移动" : "删除";
 const reason = (trace: ReviewTrace) => trace.reason || "未记录理由";
 
-export function EditTraceDetail({ trace, previous, next, peer, restore, selection, context, close }: {
+export function EditTraceDetail({ audio, textRange, trace, previous, next, peer, restore, locateCut, adjust, selection, context, close }: {
+  audio?: DeletedAccess; textRange?: CutFrames;
   trace: ReviewTrace; previous?: () => void; next?: () => void;
   peer?: { label: string; jump(): void }; restore?: () => Promise<void>;
-  selection?: boolean; context?: string; close(): void;
+  adjust?(edge: "left" | "right"): void;
+  locateCut?: () => void; selection?: boolean; context?: string; close(): void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [panel, setPanel] = useState<"audio">();
+  const available = !trace.group && audio && trace.canRestore && trace.audioFrames && trace.kind.startsWith("delete");
+  const showAudio = panel === "audio" && available;
+  const action = trace.group
+    ? audio?.restoreGroup && (!selection || textRange)
+      ? () => audio.restoreGroup!(trace.group!, selection ? textRange : undefined)
+      : undefined
+    : restore;
+  const [needsBoundary, setNeedsBoundary] = useState(false);
+
+  async function apply(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNeedsBoundary(false);
+    try { await action(); close(); }
+    catch (failure) {
+      const missing = selection && typeof failure === "object" && failure && "code" in failure &&
+        failure.code === "DELETE_RESTORE_ALIGNMENT_REQUIRED";
+      setNeedsBoundary(Boolean(missing));
+      if (missing && available) setPanel("audio");
+      setError(missing ? "所选文字缺少准确的音频边界，未恢复任何音频。" :
+        typeof failure === "object" && failure && "message" in failure ? String(failure.message) : "无法恢复此处。");
+    } finally { setBusy(false); }
+  }
   return <div className="trace-detail">
     <div className="trace-detail-heading">
-      <strong>{kindLabel(trace)}痕迹</strong>
-      <nav aria-label="切换剪辑痕迹">
+      <strong>{selection ? "恢复所选文字" : kindLabel(trace) + "痕迹"}</strong>
+      {!selection && <nav aria-label="切换剪辑痕迹">
         <button type="button" aria-label="上一处" title="上一处" disabled={!previous || busy} onClick={previous}><ChevronLeft size={15} /></button>
         <button type="button" aria-label="下一处" title="下一处" disabled={!next || busy} onClick={next}><ChevronRight size={15} /></button>
-      </nav>
+      </nav>}
     </div>
-    <p className="trace-reason">{reason(trace)}</p>
-    {trace.text && <details><summary>{trace.text}</summary><p>{trace.text}</p></details>}
-    {context && <p className="trace-context" aria-label="剪口上下文">{context}</p>}
+    {!selection && <p className="trace-reason">{reason(trace)}</p>}
+    {!selection && trace.text && <details><summary>{trace.text}</summary><p>{trace.text}</p></details>}
+    {!selection && context && <p className="trace-context" aria-label="剪口上下文">{context}</p>}
     {error && <p role="alert">{error}</p>}
+    {showAudio && <DeletedAudio key={trace.id + ":" + audio!.revision} access={audio!} id={trace.id}
+      total={trace.audioFrames!} selection={textRange} busy={busy} apply={apply} />}
+    {needsBoundary && !showAudio && locateCut && <button type="button" onClick={locateCut}>在时间线定位剪口</button>}
     <footer>
+      {!showAudio && trace.canRestore && audio?.listenGroup && Boolean(trace.audioFrames) && (!selection || textRange) &&
+        <RegionAudition key={JSON.stringify([audio.revision, trace.id, trace.group, textRange])}
+          access={audio} id={trace.id} ids={trace.group ?? [trace.id]} total={trace.audioFrames!} selection={textRange} busy={busy} />}
+      {Boolean(available) && <button type="button" disabled={busy} aria-expanded={Boolean(showAudio)}
+        onClick={() => setPanel(showAudio ? undefined : "audio")}>{showAudio ? "收起原音" : "查看原音"}</button>}
+      {!showAudio && adjust && (["left","right"] as const).map(edge => trace.cutJoin?.[edge] &&
+        <button key={edge} disabled={busy} onClick={() => adjust(edge)}>微调{edge === "left" ? "左" : "右"}剪口</button>)}
       {peer && <button type="button" onClick={peer.jump} disabled={busy}>{peer.label}</button>}
-      {restore && trace.canRestore
-        ? <button className="trace-restore" type="button" disabled={busy} onClick={async () => {
-          setBusy(true);
-          setError("");
-          try { await restore(); close(); }
-          catch (failure) {
-            setError(typeof failure === "object" && failure && "message" in failure ? String(failure.message) : "无法恢复此处。");
-          } finally { setBusy(false); }
-        }}>{busy ? "正在恢复…" : trace.kind === "move" ? "放回原位" : selection ? "恢复所选文字和音频" : "恢复此处"}</button>
+      {showAudio ? null : action && trace.canRestore
+        ? <button className="trace-restore" type="button" disabled={busy} onClick={() => void apply(action)}>
+          {busy ? "正在恢复…" : trace.kind === "move" ? "放回原位" : selection ? "恢复所选文字和音频" : "恢复整段"}
+        </button>
         : <small>{trace.canRestore === false ? "原位置或内容已有改动，无法安全恢复。" : "此处暂无可用的恢复操作。"}</small>}
     </footer>
   </div>;

@@ -1,5 +1,6 @@
 // Node 24, installed headless Chromium, current repo and podcastctl. No dev server.
 // node scripts/benchmark-editor-click.mjs --cli src-tauri/target/release/podcastctl --samples 20
+import { checkInteractions } from "./editor-click/interactions.mjs";
 import { build } from "vite";
 import { parseArgs } from "node:util";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ const { values } = parseArgs({ options: {
   tail: { type: "boolean", default: false },
   "check-diagnostics": { type: "boolean", default: false },
   "measure-polls": { type: "boolean", default: false },
+  "check-interactions": { type: "boolean", default: false },
   "check-selection": { type: "boolean", default: false },
 } });
 const samples = Number(values.samples);
@@ -126,7 +128,7 @@ async function browser() {
     await stage(initial);
     if (diagnostics) await checkDiagnostics({ send, run, poll }, false);
     await run('document.querySelector(".project-new").nextElementSibling.click()');
-    await poll("testEditor.ready()", 45000);
+    await poll(values["check-interactions"] ? '!!document.querySelector(".ProseMirror [data-edit-trace=delete]")' : "testEditor.ready()", 45000);
     await wait(250);
     if (diagnostics) await checkDiagnostics({ send, run, poll }, true);
     return async () => {
@@ -173,6 +175,7 @@ async function browser() {
   }
   return {
     open, stage, sample,
+    checkInteractions: mode => checkInteractions({ send, run, poll }, mode),
     resetCounts: () => run("testEditor.resetCounts()"),
     counts: () => run("testEditor.counts()"),
     async verifySelection(next) {
@@ -233,7 +236,7 @@ async function series(app, initial) {
 let app;
 try {
   if (values["check-diagnostics"]) process.env.VITE_PODCAST_SPEECH_PERF_PREVIEW = "1";
-  await build({ logLevel: "error", plugins: [probes()], build: { outDir: dist, emptyOutDir: true } });
+  await build({ logLevel: "error", plugins: values["check-interactions"] ? [] : [probes()], build: { outDir: dist, emptyOutDir: true } });
   app = await browser();
   const browserVersion = await app.version();
   if (values["check-diagnostics"]) {
@@ -242,11 +245,22 @@ try {
     await close();
     console.error("Diagnostic menu, pre-open capture, hidden/expanded reads, copy, stop and clear passed.");
   }
-  for (const initial of [240, 71920]) await series(app, initial);
-  process.stdout.write(JSON.stringify({
-    schema: 2, checkedSelection: values["check-selection"], viewport: values.tail ? "tail" : "head", browserVersion, arch: process.arch, cliFolder: /\/(debug|release)\/podcastctl$/.exec(cli)?.[1] ?? "other",
-    unit: "ms", samples, columns: ["p50", "p95", "max"], groups: groups(rows), rows, polls,
-  }) + "\n");
+  if (values["check-interactions"]) {
+    const next = fixture(mkdtempSync(join(root, "input-")), cli, 1200, 1, false, true);
+    const packet = next();
+    for (const mode of ["delete", "restore"]) {
+      const close = await app.open(packet);
+      await app.checkInteractions(mode);
+      await close();
+    }
+    console.log(JSON.stringify({ browserVersion, interactions: "passed", words: packet.count }));
+  } else {
+    for (const initial of [240, 71920]) await series(app, initial);
+    process.stdout.write(JSON.stringify({
+      schema: 2, checkedSelection: values["check-selection"], viewport: values.tail ? "tail" : "head", browserVersion, arch: process.arch, cliFolder: /\/(debug|release)\/podcastctl$/.exec(cli)?.[1] ?? "other",
+      unit: "ms", samples, columns: ["p50", "p95", "max"], groups: groups(rows), rows, polls,
+    }) + "\n");
+  }
 } finally {
   try { await app?.close(); }
   finally { rmSync(root, { recursive: true, force: true }); }

@@ -45,3 +45,12 @@ test("旧版成片试听隐藏当前正文光标，原版与剪后试听走对�
   result.preview("edited");
   expect(play).toHaveBeenCalledWith(2);
 });
+
+test("主序列空格和选区试听使用同一结束边界", () => {
+  const play = vi.fn();
+  const { result } = fixture({ name: "录音", tracks: [], track: 0, duration: 9, position: 3, sequenceOnly: true,
+    playing: false, error: "", play, seek() {}, select() {} });
+  result.playSelection();
+  result.preview("edited");
+  expect(play.mock.calls).toEqual([[2, 4], [2, 4]]);
+});

@@ -72,6 +72,7 @@ pub(crate) fn project(
     let mut marks = BTreeMap::<String, Mark>::new();
     let mut previous: Option<&timeline::Clip> = None;
     let mut pending_cut = None;
+    let logical_cuts = sequence.manuscript_cut_ranges();
     for (clip, placed) in sequence.placed() {
         if let Some(left) = previous {
             let same = left.source_id == clip.source_id && left.stream == clip.stream;
@@ -89,10 +90,18 @@ pub(crate) fn project(
             }
         }
         previous = Some(clip);
-        let full = [wave::Range {
+        let actual = wave::Range {
             start: clip.source_start_frame,
             end: clip.source_end_frame,
-        }];
+        };
+        let logical = logical_cuts
+            .get(clip.id.as_str())
+            .copied()
+            .unwrap_or(actual);
+        if logical.start >= logical.end {
+            continue;
+        }
+        let full = [logical];
         let scopes = match windows {
             Some(windows) => match windows.get(&(
                 sequence.root(clip).into(),
@@ -149,8 +158,8 @@ pub(crate) fn project(
         let frame = |us: i64| wave::to_frame(us.saturating_sub(origin).max(0) as u64);
         let mut next = 0;
         for scope in scopes {
-            let lower = clip.source_start_frame.max(scope.start);
-            let upper = clip.source_end_frame.min(scope.end);
+            let lower = logical.start.max(scope.start);
+            let upper = logical.end.min(scope.end);
             if lower > upper {
                 continue;
             }
@@ -161,13 +170,27 @@ pub(crate) fn project(
                     break;
                 }
                 next = index + 1;
-                let source_start = start.max(clip.source_start_frame);
-                let source_end = frame(word.end_us).min(clip.source_end_frame);
-                if source_start >= source_end {
+                let logical_start = start.max(logical.start);
+                let end = frame(word.end_us);
+                let logical_end = end.min(logical.end);
+                if logical_start >= logical_end {
                     continue;
                 }
-                let partial = start != source_start || frame(word.end_us) != source_end;
-                let occurrence = if partial {
+                // Legacy audio-only slips can leave a whole word outside the
+                // retained clip. Do not consume the pending join on a ghost word.
+                let Some(wave::Range {
+                    start: source_start,
+                    end: source_end,
+                }) = actual.intersect(wave::Range {
+                    start: logical_start,
+                    end: logical_end,
+                })
+                else {
+                    continue;
+                };
+                let partial = start != source_start || end != source_end;
+                let logical_partial = start != logical_start || end != logical_end;
+                let occurrence = if logical_partial {
                     clip.id.as_str()
                 } else {
                     sequence.root(clip)
@@ -187,7 +210,7 @@ pub(crate) fn project(
                 let local = (!sequence.structure.is_empty())
                     .then(|| sequence.structure_key(clip, &word.id))
                     .and_then(|key| sequence.structure.get(&key))
-                    .filter(|entry| (source_start..source_end).contains(&entry.source_frame));
+                    .filter(|entry| (logical_start..logical_end).contains(&entry.source_frame));
                 let heading = match local {
                     Some(entry) => match &entry.kind {
                         StructureKind::Heading { level, title } => Some(Heading {

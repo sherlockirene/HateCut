@@ -43,7 +43,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
   clipOf(id: string): ManuscriptClip;
   view: "source" | "edit";
   revision?: number;
-  selection: Pick<TextSelection, "first" | "active" | "chosen" | "kept" | "dismissSelection">;
+  selection: Pick<TextSelection, "first" | "active" | "chosen" | "kept" | "dismissSelection"> & { coarseSelection?: boolean };
   setNotice(message: string): void;
 }) {
   const { first, active, chosen, kept, dismissSelection } = selection;
@@ -98,7 +98,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
         : view === "source" || sourceAudition ? clip.start - source.start : editedAt;
       const end = mapped ? mapped.end / 1_000_000 : start + length;
       editedAt += length;
-      if (!clip.untranscribed && end > start) cues.push({ id, start, end, characterTimed: clip.characterTimed });
+      if (!clip.untranscribed && end > start) cues.push({ id, start, end, cut: nativeSequence ? clip.cut : undefined, characterTimed: clip.characterTimed });
     }
     return cues.sort((a, b) => a.end - b.end);
   }, [order, clipOf, edit.deleted, view, source.start, nativeCuePositions, nativeSequence, sourceAudition, speechCues]);
@@ -107,11 +107,30 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
   const playbackCue = nativeSequence && sourceTrack?.auditionVersion
     ? undefined : transcriptPlaybackAt(playbackCues, playbackPosition, playing);
 
+  const boundary = (id: string) => nativeSequence ? clipOf(id).cut?.position ?? clipOf(id).start : clipOf(id).start;
+  const pausedSelection = useRef<string | undefined>(undefined);
+  function playSelection() {
+    if (!sourceTrack?.sequenceOnly || !first) { playSequence(); return; }
+    const start = boundary(first);
+    const end = clipOf(chosen[chosen.length - 1]).end;
+    const key = JSON.stringify([first, start, end]);
+    if (playing || sourceTrack.preparing) {
+      pausedSelection.current = key;
+      sourceTrack.play();
+      return;
+    }
+    if (selection.coarseSelection) { setNotice("所选文字缺少精确时间，请选择完整的对齐单元。"); return; }
+    const resume = pausedSelection.current === key && currentPosition > start && currentPosition < end;
+    pausedSelection.current = undefined;
+    sourceTrack.play(resume ? currentPosition : start, end);
+  }
+
   function seekSelection(id: string, keepPlayback: boolean) {
+    pausedSelection.current = undefined;
     if (keepPlayback) { pauseFollowing(); return; }
     audio.stop();
     if (sourceTrack) {
-      if (sourceTrack.sequenceOnly || !sourceTrack.seekSource) sourceTrack.seek(clipOf(id).start);
+      if (sourceTrack.sequenceOnly || !sourceTrack.seekSource) sourceTrack.seek(boundary(id));
       else sourceTrack.seekSource(clipOf(id).start);
     }
     if (trackControl?.playing) trackControl.seek(clipOf(id).start);
@@ -120,6 +139,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
 
   function preview(kind: "original" | "edited") {
     if (sourceTrack) {
+      if (kind === "edited" && sourceTrack.sequenceOnly && first && !sourceTrack.auditionVersion) { playSelection(); return; }
       if (active) (kind === "original" ? sourceTrack.playSource ?? sourceTrack.play : sourceTrack.play)(active.start);
       return;
     }
@@ -206,7 +226,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
     tracks: trackControl ? { ...trackControl, waveforms: arrangedWaveforms } : tracks,
     auditioning: Boolean(sourceTrack?.playing || trackControl?.playing), previewKind: audio.playing,
     error: audio.error, stop: audio.stop, hasEditedAudio: editedSpans.length > 0 || Boolean(nativeSequence && speechCues?.length),
-    playSequence, preview, download, seek, seekSelection, selectTrack, soloTrack, resumeFollowing,
+    playSelection, playSequence, preview, download, seek, seekSelection, selectTrack, soloTrack, resumeFollowing,
     pauseFollowing, positionAfterEdit, positionForView,
   };
 }

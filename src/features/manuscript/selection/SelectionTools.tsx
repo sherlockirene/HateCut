@@ -1,3 +1,4 @@
+import { hitsTextSelection } from "./selectionHit";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 type Rect = { left: number; right: number; top: number; bottom: number };
@@ -38,8 +39,10 @@ export default function SelectionTools({ root, ids, anchorOffset, children, onDi
       dismiss.current?.();
     }
     function onPointerDown(event: PointerEvent) {
-      if (!(event.target instanceof Element) || panel?.contains(event.target)) return;
-      if (surface?.contains(event.target) && event.target.closest("[data-piece], [data-drag-piece]")) return;
+      if (!(event.target instanceof Element) || panel?.contains(event.target) ||
+          event.target.closest(".trace-detail, .speech-review-popover, .cut-audio-timeline, [data-trace-id]")) return;
+      if (surface?.contains(event.target) && (event.target.closest("[data-piece], [data-drag-piece]") ||
+          hitsTextSelection(surface, selected, event.clientX, event.clientY))) return;
       close();
     }
     function onKeyDown(event: KeyboardEvent) {

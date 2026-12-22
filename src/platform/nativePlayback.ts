@@ -17,7 +17,7 @@ type StartPlayback = {
   path: string;
   assetId: string | null;
   id: number;
-  request: { revision: number; audioRevision: number; startUs: number; original: boolean; stream: number | null };
+  request: { revision: number; audioRevision: number; startUs: number; endUs?: number; original: boolean; stream: number | null };
 };
 
 export function startNativePlayback({ path, assetId, id, request }: StartPlayback,

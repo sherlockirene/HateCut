@@ -12,6 +12,7 @@ export type TranscriptionGap = { id: string; anchor?: string; endAnchor?: string
 type Highlights = {
   selected: readonly string[];
   partialSlices?: readonly TextDeleteSlice[];
+  selectedTrace?: { id: string; start: number; end: number };
   dragging?: readonly string[];
   dropIndicator: string;
   headingAnchor?: string;
@@ -79,6 +80,18 @@ export function buildTranscriptHighlights(doc: ProseMirrorNode, positions: Trans
       if (!at) continue; // Replaced cue, never paint a neighbour by numeric offset.
       const node = doc.nodeAt(at.from);
       if (node) decorate(node, at.from);
+    }
+  }
+  if (props.selectedTrace) {
+    const trace = props.selectedTrace;
+    const at = positions.getTrace(trace.id);
+    const text = at && doc.nodeAt(at.from)?.text;
+    if (at && text) {
+      const codePoints = [...text];
+      const from = codePoints.slice(0, trace.start).join("").length;
+      const to = codePoints.slice(0, trace.end).join("").length;
+      if (from < to) decorations.push(Decoration.inline(at.from + from, at.from + to,
+        { class: "selected-trace-range", "data-trace-selection": trace.id }));
     }
   }
   if (headingMount && headingPosition !== undefined) decorations.push(Decoration.widget(headingPosition, headingMount, {
@@ -165,10 +178,23 @@ export function buildTranscriptCueHighlights(doc: ProseMirrorNode, positions: Tr
 }
 
 export function buildTranscriptPlaybackHighlight(doc: ProseMirrorNode, positions: TranscriptPositions,
-  playbackId: string | undefined, playbackKind: TranscriptPlaybackKind | undefined) {
+  playbackId: string | undefined, playbackKind: TranscriptPlaybackKind | undefined, openTools?: () => void) {
   const position = playbackId ? positions.get(playbackId) : undefined;
   const decorations: Decoration[] = [];
   if (position && playbackKind) {
+    if (openTools && playbackKind !== "gap") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "caret-tools";
+      button.setAttribute("aria-label", "在光标处操作");
+      button.title = "分段、标记或从这里播放";
+      button.textContent = "+";
+      button.onmousedown = event => event.preventDefault();
+      button.onclick = openTools;
+      decorations.push(Decoration.widget(position.from, button, {
+        key: "caret-tools:" + playbackId, marks: [], side: -1, ignoreSelection: true, stopEvent: () => true,
+      }));
+    }
     if (playbackKind === "gap") {
       const marker = document.createElement("span");
       marker.dataset.playhead = playbackKind;

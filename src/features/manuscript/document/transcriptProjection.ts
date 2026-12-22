@@ -2,6 +2,7 @@ import { Extension, Mark, type JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { DecorationSet } from "@tiptap/pm/view";
+import { cutLinePath } from "../../../shared/cutAudio";
 import type { MainSequenceTrace } from "../../../shared/workspace";
 import type { SelectedMove } from "../traces/MoveTraceLink";
 import type { TranscriptPositions } from "./transcriptPositions";
@@ -11,7 +12,7 @@ export type TranscriptBlock = {
   heading?: string;
   level?: 1 | 2 | 3;
   timestamp?: string;
-  pieces?: { id: string; text: string; removed: boolean; moved: boolean; risk?: string; label?: string; cut?: string; trace?: MainSequenceTrace["kind"]; traceId?: string; move?: SelectedMove; deletion?: { id: string; canRestore: boolean } }[];
+  pieces?: { id: string; text: string; removed: boolean; moved: boolean; risk?: string; label?: string; cut?: string; trace?: MainSequenceTrace["kind"]; traceId?: string; move?: SelectedMove; deletion?: { id: string; canRestore: boolean }; kept?: { start: number; label: string }; cutEdges?: Partial<{ left: string; right: string }> }[];
 };
 
 export const TranscriptPiece = Mark.create({
@@ -29,11 +30,14 @@ export const TranscriptPiece = Mark.create({
       traceId: { default: null, rendered: false },
       move: { default: null, rendered: false },
       deletion: { default: null, rendered: false },
+      kept: { default: null, rendered: false },
+      cutEdges: { default: null, rendered: false },
     };
   },
   renderHTML({ mark }) {
-    const { id, removed, moved, risk, label, cut, trace, traceId, move, deletion } = mark.attrs;
+    const { id, removed, moved, risk, label, cut, trace, traceId, move, deletion, cutEdges } = mark.attrs;
     const attributes = {
+      "aria-label": trace === "delete_partial" ? "已删除原音" : undefined,
       "data-piece": trace ? undefined : id,
       "data-edit-trace": trace,
       "data-trace-id": traceId,
@@ -49,6 +53,20 @@ export const TranscriptPiece = Mark.create({
       class: ["piece", removed && "removed", moved && "moved", risk && "risky", label && "tagged"].filter(Boolean).join(" "),
       title: [cut, label, risk].filter(Boolean).join("，") || undefined,
     };
+    const text = removed ? ["del", 0] : ["span", 0];
+    const kept = mark.attrs.kept;
+    if (cutEdges?.left || cutEdges?.right || kept) {
+      const edge = (side: "left" | "right", label: string) => cutEdges[side] ? [["button", {
+        type: "button", "data-cut-edge": side, "data-cut-target": cutEdges[side], class: "cut-edge", title: label,
+        "aria-label": label, contenteditable: "false",
+      }, ["http://www.w3.org/2000/svg svg", { viewBox: "0 0 12 22", "aria-hidden": "true", focusable: "false" },
+        ["path", { d: cutLinePath }]]]] : [];
+      const body = ["span", { ...attributes, role: "group", tabindex: undefined },
+        ...edge("left", "微调删段起点"), ["span", { role: "button", tabindex: "0", class: "deleted-text-body" }, text],
+        ...edge("right", "微调删段终点")] as const;
+      return kept ? ["span", {}, ["button", { type: "button", "data-kept-frame": String(kept.start),
+        title: "在时间线定位这段保留的原音", contenteditable: "false" }, kept.label], body] : body;
+    }
     return ["span", attributes, removed ? ["del", 0] : 0];
   },
 });
@@ -121,7 +139,9 @@ function sameBlock(left: TranscriptBlock, right: TranscriptBlock) {
     return a.id === b.id && a.text === b.text && a.removed === b.removed && a.moved === b.moved &&
       a.risk === b.risk && a.label === b.label && a.cut === b.cut && a.trace === b.trace && a.traceId === b.traceId &&
       a.move?.id === b.move?.id && a.move?.end === b.move?.end && a.move?.canRestore === b.move?.canRestore &&
-      a.deletion?.id === b.deletion?.id && a.deletion?.canRestore === b.deletion?.canRestore;
+      a.deletion?.id === b.deletion?.id && a.deletion?.canRestore === b.deletion?.canRestore &&
+      a.kept?.start === b.kept?.start && a.kept?.label === b.kept?.label &&
+      a.cutEdges?.left === b.cutEdges?.left && a.cutEdges?.right === b.cutEdges?.right;
   }) ?? true;
 }
 

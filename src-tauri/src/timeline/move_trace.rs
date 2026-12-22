@@ -1,3 +1,5 @@
+mod cut_audio;
+mod restore;
 use super::{Clip, EditTrace, Sequence, TraceText};
 use crate::{
     live::{Error, Result},
@@ -11,10 +13,18 @@ pub(super) struct Movement {
     pub(super) id: String,
     before: Option<Clip>,
     after: Option<Clip>,
-    material: Vec<Clip>,
+    pub(super) material: Vec<Clip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) units: Vec<super::DeletedUnit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text_source: Option<Range>,
+    // Only needed when another restoration separates the missing pieces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    positions: Vec<u64>,
 }
 
 pub(crate) struct RestorePortion {
+    pub(crate) units: Vec<super::DeletedUnit>,
     pub(crate) source: Range,
     pub(crate) left: String,
     pub(crate) right: String,
@@ -38,6 +48,18 @@ pub(crate) struct TraceView {
     from_frame: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_restore: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_frames: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cut_join: Option<CutJoin>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CutJoin {
+    left: String,
+    right: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    order: Vec<String>,
 }
 
 impl TraceView {
@@ -50,6 +72,12 @@ impl TraceView {
 
     pub(crate) fn is_reviewable(&self) -> bool {
         self.kind != "insert"
+    }
+
+    pub(crate) fn join_edges(&self) -> Option<(&str, &str)> {
+        self.cut_join
+            .as_ref()
+            .map(|join| (join.left.as_str(), join.right.as_str()))
     }
 
     pub(crate) fn has_deleted_text(&self) -> bool {
@@ -124,6 +152,9 @@ impl Sequence {
                 .checked_sub(1)
                 .and_then(|frame| self.sample_anchor(frame)),
             after: self.sample_anchor(end),
+            positions: vec![],
+            units: vec![],
+            text_source: None,
             material: self.source_pieces(Range { start, end }),
         }
     }
@@ -136,6 +167,9 @@ impl Sequence {
                 .checked_sub(1)
                 .and_then(|frame| self.sample_anchor(frame)),
             after: self.sample_anchor(cut.end),
+            positions: vec![],
+            units: vec![],
+            text_source: None,
             material: self.source_pieces(cut),
         }
     }
@@ -205,6 +239,9 @@ impl Sequence {
             id: format!("legacy-delete-{index}"),
             before: Some(left),
             after: Some(right),
+            positions: vec![],
+            units: vec![],
+            text_source: None,
             material,
         })
     }
@@ -274,7 +311,8 @@ impl Sequence {
     }
 
     pub(crate) fn projected_edit_traces(&self) -> Vec<TraceView> {
-        self.edit_traces
+        let mut views: Vec<_> = self
+            .edit_traces
             .iter()
             .enumerate()
             .map(|(index, trace)| {
@@ -288,6 +326,8 @@ impl Sequence {
                     delete_id: None,
                     from_frame: None,
                     can_restore: None,
+                    audio_frames: None,
+                    cut_join: None,
                 };
                 if let Some(movement) = &trace.movement {
                     let (origin, exact) = self.move_origin(movement);
@@ -302,10 +342,15 @@ impl Sequence {
                     view.can_restore = Some(exact && moved.is_some());
                 }
                 if let Some(deletion) = &trace.deletion {
-                    let point = self.deletion_point(deletion);
+                    let point = self.restore_point(trace);
                     view.frame = point.unwrap_or(trace.frame);
                     view.delete_id = Some(deletion.id.clone());
                     view.can_restore = Some(point.is_some());
+                    if point.is_some()
+                        && let [piece] = deletion.material.as_slice()
+                    {
+                        view.audio_frames = Some(piece.source().len());
+                    }
                 }
                 if view.delete_id.is_none() && self.legacy_gap(index).is_some() {
                     view.delete_id = Some(format!("legacy-delete-{index}"));
@@ -316,19 +361,47 @@ impl Sequence {
                 }
                 view
             })
-            .collect()
+            .collect();
+        self.annotate_cut_joins(&mut views);
+        views
     }
 
-    pub(crate) fn deletion_text_source(&self, id: &str) -> Option<(&Clip, &str)> {
-        let mut matches = self
-            .edit_traces
+    fn cut_trace(&self, id: &str) -> Option<&EditTrace> {
+        self.edit_traces
             .iter()
-            .filter(|trace| trace.deletion.as_ref().is_some_and(|item| item.id == id));
-        let trace = matches.next()?;
-        let [piece] = trace.deletion.as_ref()?.material.as_slice() else {
+            .find(|t| t.deletion.as_ref().is_some_and(|d| d.id == id))
+    }
+
+    pub(crate) fn saved_units(&self, id: &str) -> &[super::DeletedUnit] {
+        self.cut_trace(id)
+            .and_then(|t| t.deletion.as_ref())
+            .map_or(&[], |d| d.units.as_slice())
+    }
+
+    pub(crate) fn deletion_audio_source(&self, id: &str) -> Option<&Clip> {
+        let trace = self.cut_trace(id)?;
+        self.restore_point(trace)?;
+        let item = trace.deletion.as_ref()?;
+        let [piece] = item.material.as_slice() else {
             return None;
         };
-        (trace.kind == "delete" && matches.next().is_none()).then_some((piece, trace.text.as_str()))
+        Some(piece)
+    }
+
+    pub(crate) fn deletion_text_source(&self, id: &str) -> Option<(&Clip, &str, Range)> {
+        let mut matches = self.edit_traces.iter().filter(|trace| {
+            trace.kind == "delete" && trace.deletion.as_ref().is_some_and(|item| item.id == id)
+        });
+        let trace = matches.next()?;
+        let deleted = trace.deletion.as_ref()?;
+        let [piece] = deleted.material.as_slice() else {
+            return None;
+        };
+        (trace.kind == "delete" && matches.next().is_none()).then_some((
+            piece,
+            trace.text.as_str(),
+            deleted.text_source.unwrap_or(piece.source()),
+        ))
     }
 
     pub(crate) fn restore_delete(
@@ -337,16 +410,17 @@ impl Sequence {
         revision: u64,
         portion: Option<RestorePortion>,
     ) -> Result<()> {
-        let trace = self
+        let index = self
             .edit_traces
             .iter()
-            .find(|trace| {
+            .position(|trace| {
                 trace
                     .deletion
                     .as_ref()
                     .is_some_and(|deletion| deletion.id == id)
             })
             .ok_or_else(|| Error::new("DELETE_NOT_FOUND", "找不到这条可恢复的删除记录。"))?;
+        let trace = &self.edit_traces[index];
         let mut deletion = trace.deletion.clone().expect("matched deletion");
         let reason = trace.reason.clone();
         let conflict = || {
@@ -355,7 +429,7 @@ impl Sequence {
                 "剪口附近已再次编辑，无法安全恢复。",
             )
         };
-        let at = self.deletion_point(&deletion).ok_or_else(conflict)?;
+        let at = self.restore_point(trace).ok_or_else(conflict)?;
         let mut remaining = Vec::new();
         if let Some(portion) = portion {
             let [piece] = deletion.material.as_mut_slice() else {
@@ -379,11 +453,24 @@ impl Sequence {
                     text: portion.left,
                     movement: None,
                     deletion: Some(Movement {
+                        units: portion
+                            .units
+                            .iter()
+                            .filter(|u| u.1 <= restored.source_start_frame)
+                            .cloned()
+                            .collect(),
                         id: format!("delete-{revision}-left"),
                         before: deletion.before.clone(),
                         after: Some(Clip {
                             source_end_frame: restored.source_start_frame + 1,
                             ..restored.clone()
+                        }),
+                        positions: vec![],
+                        text_source: deletion.text_source.and_then(|span| {
+                            span.intersect(Range {
+                                start: 0,
+                                end: restored.source_start_frame,
+                            })
                         }),
                         material: vec![Clip {
                             source_end_frame: restored.source_start_frame,
@@ -400,12 +487,25 @@ impl Sequence {
                     text: portion.right,
                     movement: None,
                     deletion: Some(Movement {
+                        units: portion
+                            .units
+                            .iter()
+                            .filter(|u| u.0 >= restored.source_end_frame)
+                            .cloned()
+                            .collect(),
                         id: format!("delete-{revision}-right"),
                         before: Some(Clip {
                             source_start_frame: restored.source_end_frame - 1,
                             ..restored.clone()
                         }),
                         after: deletion.after.clone(),
+                        positions: vec![],
+                        text_source: deletion.text_source.and_then(|span| {
+                            span.intersect(Range {
+                                start: restored.source_end_frame,
+                                end: u64::MAX,
+                            })
+                        }),
                         material: vec![Clip {
                             source_start_frame: restored.source_end_frame,
                             ..piece.clone()
@@ -415,21 +515,14 @@ impl Sequence {
             }
             *piece = restored;
         }
-        if deletion.material.iter().any(|piece| {
-            self.clips.iter().any(|clip| {
-                self.root(clip) == piece.id
-                    && clip.source_id == piece.source_id
-                    && clip.stream == piece.stream
-                    && clip.source().intersect(piece.source()).is_some()
-            })
-        }) {
-            return Err(conflict());
-        }
-        let length: u64 = deletion
-            .material
-            .iter()
-            .map(|clip| clip.source().len())
-            .sum();
+        self.place_restored(deletion, revision);
+        // Remainders inherit the original cut's place in edit order. Later
+        // neighbors can still be referenced by their sample anchors.
+        self.edit_traces.splice(index..index, remaining);
+        Ok(())
+    }
+
+    fn insert_restored(&mut self, at: u64, material: Vec<Clip>, revision: u64) {
         let mut ids = self
             .clips
             .iter()
@@ -458,22 +551,13 @@ impl Sequence {
         };
         self.clips.splice(
             index..index,
-            deletion.material.into_iter().map(|mut clip| {
+            material.into_iter().map(|mut clip| {
                 let root = std::mem::replace(&mut clip.id, allocate());
                 origins.push((clip.id.clone(), root));
                 clip
             }),
         );
         self.remember_origins(origins);
-        self.edit_traces
-            .retain(|trace| !trace.deletion.as_ref().is_some_and(|item| item.id == id));
-        for trace in &mut self.edit_traces {
-            if trace.frame >= at {
-                trace.frame += length;
-            }
-        }
-        self.edit_traces.extend(remaining);
-        Ok(())
     }
 
     pub(super) fn restore_move(&mut self, id: &str, revision: u64) -> Result<()> {
@@ -541,5 +625,235 @@ mod tests {
         seq.restore_delete(&id, 8, None).unwrap();
         assert_eq!(seq.frame_count(), 990);
         assert_eq!(seq.edit_traces.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod independent {
+    use super::*;
+    use crate::timeline::EditCommand;
+    fn original() -> Sequence {
+        Sequence {
+            clips: vec![Clip {
+                id: "root".into(),
+                source_id: "audio".into(),
+                stream: None,
+                source_start_frame: 0,
+                source_end_frame: 100,
+            }],
+            ..Default::default()
+        }
+    }
+    fn cut(s: &mut Sequence, start: u64, end: u64, revision: u64) -> String {
+        s.edit(
+            EditCommand::DeleteRanges {
+                ranges: vec![Range { start, end }],
+            },
+            revision,
+            |_, _| {
+                Ok(TraceText {
+                    text: "删除".into(),
+                    partial: false,
+                    units: vec![],
+                })
+            },
+        )
+        .unwrap();
+        s.edit_traces
+            .last()
+            .unwrap()
+            .deletion
+            .as_ref()
+            .unwrap()
+            .id
+            .clone()
+    }
+    fn frames(s: &Sequence) -> Vec<u64> {
+        s.clips
+            .iter()
+            .flat_map(|c| c.source_start_frame..c.source_end_frame)
+            .collect()
+    }
+    #[test]
+    fn legacy_source_gap_recovers_misplaced_record_and_nested_audio() {
+        let mut s = original();
+        let first = cut(&mut s, 10, 20, 1);
+        let second = cut(&mut s, 30, 40, 2);
+        s.edit_traces[1].frame = 10;
+        s.edit_traces[1].deletion.as_mut().unwrap().before = None;
+        assert_eq!(s.cut_join_frame(&second), Some(30));
+        assert_eq!(s.cut_join_frame(&first), Some(10));
+        let mut nested = original();
+        let inner = cut(&mut nested, 30, 40, 1);
+        nested.edit_traces[0].kind = "delete_partial".into();
+        let outer = cut(&mut nested, 20, 40, 2);
+        let ids = vec![outer, inner];
+        nested.restore_delete_group(&ids, 3).unwrap();
+        assert_eq!(frames(&nested), frames(&original()));
+    }
+    #[test]
+    fn either_neighbor_can_be_restored_first() {
+        for left in [true, false] {
+            let mut s = original();
+            let a = cut(&mut s, 30, 50, 1);
+            let b = if left {
+                cut(&mut s, 20, 30, 2)
+            } else {
+                cut(&mut s, 30, 40, 2)
+            };
+            assert!(
+                s.projected_edit_traces()
+                    .iter()
+                    .all(|t| t.can_restore == Some(true))
+            );
+            s.restore_delete(&a, 3, None).unwrap();
+            let missing = if left { 20..30 } else { 50..60 };
+            assert_eq!(
+                frames(&s),
+                (0..100)
+                    .filter(|n| !missing.contains(n))
+                    .collect::<Vec<_>>()
+            );
+            let after = s.clone();
+            assert!(s.restore_delete(&a, 4, None).is_err());
+            assert_eq!(after, s);
+            s.restore_delete(&b, 5, None).unwrap();
+            assert_eq!(frames(&s), frames(&original()));
+        }
+    }
+    #[test]
+    fn enclosing_cut_survives_inner_restore_and_reopen() {
+        let mut s = original();
+        let a = cut(&mut s, 30, 50, 1);
+        let b = cut(&mut s, 20, 40, 2);
+        s.restore_delete(&a, 3, None).unwrap();
+        assert_eq!(
+            frames(&s),
+            (0..20).chain(30..50).chain(60..100).collect::<Vec<_>>()
+        );
+        let mut reopened: Sequence =
+            serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        reopened.restore_delete(&b, 4, None).unwrap();
+        assert_eq!(frames(&reopened), frames(&original()));
+    }
+    #[test]
+    fn keep_later_move_and_partial_deletion() {
+        let mut s = original();
+        let a = cut(&mut s, 30, 50, 1);
+        s.edit(
+            EditCommand::MoveRange {
+                start: 30,
+                end: 40,
+                before: 70,
+            },
+            2,
+            |_, _| Ok(TraceText::default()),
+        )
+        .unwrap();
+        let prior = frames(&s);
+        s.restore_delete(
+            &a,
+            3,
+            Some(RestorePortion {
+                source: Range { start: 35, end: 40 },
+                units: vec![],
+                left: "左".into(),
+                right: "右".into(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            frames(&s)
+                .into_iter()
+                .filter(|n| !(35..40).contains(n))
+                .collect::<Vec<_>>(),
+            prior
+        );
+        assert_eq!(s.edit_traces.len(), 3);
+        assert!(
+            s.projected_edit_traces()
+                .iter()
+                .filter(|t| t.delete_id.is_some())
+                .all(|t| t.can_restore == Some(true))
+        );
+    }
+
+    #[test]
+    fn partial_remainders_keep_their_place_among_later_cuts() {
+        let mut s = original();
+        let a = cut(&mut s, 30, 50, 1);
+        let b = cut(&mut s, 20, 30, 2);
+        s.restore_delete(
+            &a,
+            3,
+            Some(RestorePortion {
+                source: Range { start: 35, end: 40 },
+                units: vec![],
+                left: "左".into(),
+                right: "右".into(),
+            }),
+        )
+        .unwrap();
+        let mut alternate = s.clone();
+        alternate.restore_delete("delete-3-left", 4, None).unwrap();
+        alternate.restore_delete(&b, 5, None).unwrap();
+        assert_eq!(
+            frames(&alternate),
+            (0..40).chain(50..100).collect::<Vec<_>>()
+        );
+        s.restore_delete(&b, 4, None).unwrap();
+        s.restore_delete("delete-3-left", 5, None).unwrap();
+        s.restore_delete("delete-3-right", 6, None).unwrap();
+        assert_eq!(frames(&s), frames(&original()));
+    }
+
+    #[test]
+    fn refuses_duplicate_source_without_changing_the_sequence() {
+        let mut s = original();
+        let a = cut(&mut s, 30, 50, 1);
+        s.clips = original().clips;
+        let prior = s.clone();
+        assert_eq!(s.projected_edit_traces()[0].can_restore, Some(false));
+        assert_eq!(
+            s.restore_delete(&a, 2, None).unwrap_err().code,
+            "DELETE_RESTORE_CONFLICT"
+        );
+        assert_eq!(s, prior);
+    }
+
+    #[test]
+    fn all_orders_of_adjacent_and_nested_cuts() {
+        let mut s = original();
+        let ids = [
+            cut(&mut s, 30, 50, 1),
+            cut(&mut s, 20, 30, 2),
+            cut(&mut s, 20, 30, 3),
+            cut(&mut s, 10, 30, 4),
+        ];
+        let removed = [
+            (30..50).collect::<Vec<_>>(),
+            (20..30).collect(),
+            (50..60).collect(),
+            (10..20).chain(60..70).collect(),
+        ];
+        for mut order in 0..24 {
+            let mut seq = s.clone();
+            let mut pending = vec![0, 1, 2, 3];
+            while !pending.is_empty() {
+                let i = order % pending.len();
+                order /= pending.len();
+                let index = pending.remove(i);
+                seq.restore_delete(&ids[index], 10 + pending.len() as u64, None)
+                    .unwrap();
+                let expected = (0..100)
+                    .filter(|n| !pending.iter().any(|&j| removed[j].contains(n)))
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    frames(&seq),
+                    expected,
+                    "restoring {index}, left {pending:?}"
+                );
+            }
+        }
     }
 }

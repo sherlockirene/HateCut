@@ -149,3 +149,45 @@ fn aliased_streams_preserve_clip_order_and_separate_duration_checks() {
         ]
     );
 }
+
+#[test]
+fn local_peak_detail_only_reads_published_audio_across_the_prefix_edge() {
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let plan = fixture(root.path(), 3);
+    let asset = &plan.assets[0];
+    let cache = &plan.cache_root;
+    File::create(cache.join("guard")).unwrap();
+    let key = pcm_cache::media_key(asset, 0).unwrap();
+    let boundary = 4 * RATE;
+    let mut prefix = File::create(cache.join(format!("{key}.f32le"))).unwrap();
+    prefix.set_len(boundary * FRAME_BYTES).unwrap();
+    prefix
+        .seek(SeekFrom::Start((boundary - 1) * FRAME_BYTES))
+        .unwrap();
+    prefix.write_all(&0.25_f32.to_le_bytes().repeat(2)).unwrap();
+    let file = cache.join(format!("{key}-{boundary}.f32le"));
+    let mut block = File::create(&file).unwrap();
+    block.set_len(4 * RATE * FRAME_BYTES).unwrap();
+    block.write_all(&0.75_f32.to_le_bytes().repeat(2)).unwrap();
+    let window = Range {
+        start: boundary - 1,
+        end: boundary + 1,
+    };
+    assert_eq!(
+        pcm_cache::window_peaks(cache, asset, 0, window).unwrap(),
+        Some(vec![0.25, 0.75])
+    );
+    std::fs::remove_file(&file).unwrap();
+    let files = cache.read_dir().unwrap().count();
+    assert!(
+        pcm_cache::window_peaks(cache, asset, 0, window)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        cache.read_dir().unwrap().count(),
+        files,
+        "a waveform miss never starts a decoder or writes a cache"
+    );
+}

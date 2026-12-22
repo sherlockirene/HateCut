@@ -17,7 +17,7 @@ import {
   addEditorTrackMark, editSourceWave, setEditorPrimaryTrack, writeEditorTrackStructure, type SourceWaveAction,
 } from "../../platform/nativeEditorMedia";
 import { saveVersionedTimelineEdit } from "./sessions/saveVersionedTimelineEdit";
-import { commitManuscriptEdit, prepareTextDelete, type DesktopTimelineCommand } from "../../platform/nativeManuscript";
+import { commitManuscriptEdit, prepareCutAudio, prepareTextDelete, readDeletedAudio, listenDeletedAudio, listenDeletionRegion, renderCutAudition, type DesktopTimelineCommand } from "../../platform/nativeManuscript";
 import { rebaseMainPosition } from "../manuscript/document/manuscriptChanges";
 import { useMainDocument } from "../manuscript/document/useMainDocument";
 import type { SpeechIssueAccess, SpeechIssueFilter, SpeechIssueTarget } from "../manuscript/speech/SpeechIssues";
@@ -39,7 +39,8 @@ import type { ImportedMedia } from "../projects/import/importMedia";
 import type { SavedEdit } from "../../platform/projects";
 import type { PendingTextDelete, SourceTrack, TextDeleteSlice, WaveActions, WaveEdit, WaveRange } from "../../shared/multitrack";
 import { projectError } from "../projects/projectError";
-import { sourceIntervalInSequence, mainTextTarget, mainTimelineRows, projectMainSequence } from "../../shared/mainSequence";
+import type { CutAudioAccess } from "../../shared/cutAudio";
+import { firstAudioChange, sourceIntervalInSequence, mainTextTarget, mainTimelineRows, projectMainSequence } from "../../shared/mainSequence";
 import { arrangeWaveform, fileName, projectTrack, rebaseAuditionPosition, type MediaAsset } from "../../shared/multitrack";
 
 // Companion to the Rust editor-test-timing feature. Never probe sidecar files
@@ -78,11 +79,18 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
   } = useNativePlaybackSession(latestMainDocument, latestWave, setError);
   const [syncError, setSyncError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Session-only bookmarks. Reuse a selection only for the exact pair of
+  // source layouts and matching word identities returned by native history.
+  const bookmarks = useRef<{ before: string; after: string; selection: TextDeleteSlice[]; cursor: number }[]>([]);
+  const [restored, setRestored] = useState<{ revision: number; selection: TextDeleteSlice[] }>();
+  useEffect(() => { bookmarks.current = []; setRestored(undefined); }, [path]);
   const deleteRequests = useRef(new Map<string, PendingTextDelete>());
   const [pendingDeletes, setPendingDeletes] = useState<PendingTextDelete[]>([]);
   const [deleteError, setDeleteError] = useState("");
+  const [manualTimeline, setManualTimeline] = useState<{ frame: number; revision: number }>();
   useEffect(() => {
     const active = deleteRequests.current;
+    setManualTimeline(undefined);
     return () => active.clear();
   }, [path]);
   const protectPlayback = speech.protectPlayback;
@@ -226,11 +234,17 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     const active = playback.current;
     if (!active?.main || !mainDocument || active.main.audioRevision === mainDocument.audioRevision) return;
     const position = rebaseMainPosition(active.positionUs, active.main.timeline, mainDocument.timeline);
+    if (active.endUs !== undefined) {
+      stop();
+      setCursor(Math.min(position, duration));
+      setStatus("剪辑已更新，选区试听已停止。");
+      return;
+    }
     if (position >= duration) { stop(); setCursor(duration); return; }
     void play(position, stream, false, true);
   }, [mainDocument, duration, stream]);
 
-  function play(position?: number, requested = stream, original = false, switchingMain = false) {
+  function play(position?: number, requested = stream, original = false, switchingMain = false, endUs?: number) {
     return startPlayback({
       path, stream, asset, duration, sourceDuration, projectRevision, audioRevision, mainMode, paired: Boolean(paired),
       wave, refreshMainDocument, focusSpeechAt, protectPlayback, testTiming, traceTiming,
@@ -239,7 +253,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
         ? previous : { id, value }),
       onCacheActivity: refreshCacheCoverage,
       clearAudition: () => { if (audition) clearSourceAudition(); },
-    }, position, requested, original, switchingMain);
+    }, position, requested, original, switchingMain, endUs);
   }
 
   const projection = useMemo(() => projectTrack(asset, document, wave), [asset, document, wave]);
@@ -341,11 +355,30 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     });
   }
 
-  async function commitMain(command: DesktopTimelineCommand) {
-    if (!mainDocument) throw new Error("主序列尚未加载。");
-    const committed = await saveVersionedTimelineEdit({ path, revision: mainDocument.revision, command },
+  function locateEdit(revision: number, join?: number) {
+    const next = latestMainDocument.current;
+    if (!mainDocument || !next || next.revision !== revision || playback.current) return;
+    const frame = join ?? firstAudioChange(mainDocument.timeline.clips, next.timeline.clips);
+    if (frame !== undefined && frame >= 0 && frame <= next.timeline.sampleCount) {
+      setCursor(Math.round(frame * 1_000_000 / next.timeline.sampleRate));
+    }
+  }
+
+  async function commitMain(command: DesktopTimelineCommand, expectedRevision = mainDocument?.revision) {
+    if (expectedRevision === undefined) throw new Error("主序列尚未加载。");
+    const committed = await saveVersionedTimelineEdit({ path, revision: expectedRevision, command },
       (retrying) => setStatus(retrying ? "另一项编辑正在保存，正在重试…" : ""));
-    await refreshMainDocument(command.op === "restore_delete" ? committed.revision : undefined);
+    const cut = command.op === "restore_delete_group" || command.op === "restore_delete_selection" || command.op === "restore_delete" || command.op === "restore_delete_audio" || command.op === "edit_cut_audio";
+    try { await refreshMainDocument(cut ? committed.revision : undefined); }
+    catch (failure) {
+      if (!cut) throw failure;
+      setStatus("剪口已保存，正文正在同步。");
+    }
+    if (cut) {
+      const join = command.op === "edit_cut_audio"
+        ? command.plan.join + command.range.start - command.plan.original.start : undefined;
+      locateEdit(committed.revision, join);
+    }
     setRange(undefined);
   }
 
@@ -360,6 +393,21 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       const saved = await commitManuscriptEdit(path, "timeline_history", { revision: mainDocument.revision, forward: op === "redo" });
       try { await refreshMainDocument(saved.revision, saved.change); }
       catch { throw new Error("编辑已保存，剪辑稿正在等待同步。"); }
+      const next = latestMainDocument.current;
+      setRestored(undefined);
+      if (next?.revision === saved.revision && !playback.current) {
+        const from = JSON.stringify(mainDocument.timeline);
+        const to = JSON.stringify(next.timeline);
+        const match = op === "undo" && from !== to && bookmarks.current.find(entry =>
+          entry.after === from && entry.before === to);
+        if (match) {
+          const words = new Map(next.words.map(word => [word.id, word.text]));
+          if (match.selection.every(slice => words.get(slice.id) === slice.text)) {
+            setRestored({ revision: saved.revision, selection: [...match.selection] });
+            setCursor(match.cursor);
+          } else locateEdit(saved.revision);
+        } else locateEdit(saved.revision);
+      }
       setRange(undefined);
     }, "desktop_history_feedback_paint");
   }
@@ -372,6 +420,29 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     }
   }
 
+  function stopForAudition() { clearSourceAudition(); stop(true); }
+  const cutAudio: CutAudioAccess = {
+    deleted: mainDocument && {
+      revision: mainDocument.revision,
+      read: input => readDeletedAudio(path, mainDocument.revision, input),
+      listen: (id, range, context, contextRange) => listenDeletedAudio(path, mainDocument.revision, id, range, context, contextRange),
+      listenGroup: (id, ids, range, selection) => listenDeletionRegion(path, mainDocument.revision, id, ids, range, selection),
+      restoreGroup: (deleteIds, selection) => commitMain(selection
+        ? { op: "restore_delete_selection", deleteIds, selection }
+        : { op: "restore_delete_group", deleteIds }, mainDocument.revision),
+      restore: (deleteId, range) => commitMain({ op: "restore_delete_audio", deleteId, range }, mainDocument.revision),
+      stopPlayback: stopForAudition,
+    },
+    async prepare(target) {
+      if (!mainDocument) throw new Error("主序列尚未加载。");
+      return prepareCutAudio(path, mainDocument.revision, target);
+    },
+    audition(plan, range) { return renderCutAudition(path, plan, range); },
+    apply(plan, range) { return commitMain({ op: "edit_cut_audio", plan, range, action: "adjust" }, plan.revision); },
+    stopPlayback: stopForAudition,
+    timelineFrame: manualTimeline?.revision === mainDocument?.revision ? manualTimeline?.frame : undefined,
+  };
+
   async function deleteText(selection: TextDeleteSlice[]) {
     const key = JSON.stringify(selection);
     const requests = deleteRequests.current;
@@ -383,6 +454,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     requests.set(key, request);
     setPendingDeletes([...requests.values()]);
     setDeleteError("");
+    setManualTimeline(undefined);
     try {
       const started = testTiming && measureTiming.current ? performance.now() : undefined;
       const targets = selection.map((slice) => {
@@ -400,10 +472,25 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       if (requests.get(key) === request) {
         try { await refreshMainDocument(result.revision, result.change); }
         catch { throw new Error("删除已保存，剪辑稿正在等待同步。"); }
+        const next = latestMainDocument.current;
+        if (mainDocument && next?.revision === result.revision) {
+          bookmarks.current.unshift({ before: JSON.stringify(mainDocument.timeline), after: JSON.stringify(next.timeline),
+            selection, cursor });
+          bookmarks.current.length = Math.min(bookmarks.current.length, 20);
+        }
+        locateEdit(result.revision);
         if (started !== undefined) tracePaint("desktop_delete_result_paint", started, result.revision);
       }
     } catch (failure) {
-      if (requests.get(key) === request) setDeleteError(projectError(failure));
+      if (requests.get(key) !== request) return;
+      const code = failure && typeof failure === "object" && "code" in failure ? failure.code : undefined;
+      const words = selection.map(({ id }) => mainWords.get(id));
+      if (!request.committing && (code === "ALIGNMENT_REQUIRED" ||
+          (code === "STALE_TEXT_RANGE" && words.some(word => word?.partial)))) {
+        const first = words[0];
+        if (first && mainDocument) setManualTimeline({ frame: first.startFrame, revision: mainDocument.revision });
+        setDeleteError("选区缺少准确的文字边界，未删音频。可以在时间线手动选择剪切范围。");
+      } else setDeleteError(projectError(failure));
     } finally {
       if (requests.get(key) === request) {
         requests.delete(key);
@@ -414,8 +501,9 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
 
   const mainActions: WaveActions | undefined = mainDocument ? {
     revision: mainDocument.revision, range, busy, status: queueNotice || status || `主序列 · 音频版本 ${audioRevision ?? mainDocument.revision}`,
+    historySelection: restored?.revision === mainDocument.revision ? restored.selection : undefined,
     canUndo: Boolean(mainDocument.desktopCanUndo), canRedo: Boolean(mainDocument.desktopCanRedo),
-    select: setRange, deleteText: (selection) => void deleteText(selection), pendingDeletes, deleteError, cancelDelete: cancelTextDelete,
+    select: setRange, deleteText: (selection) => void deleteText(selection), pendingDeletes, deleteError, cancelDelete: cancelTextDelete, cutAudio,
     mute: () => {}, undo: () => travelMain("undo"), redo: () => travelMain("redo"),
     remove: () => {
       if (!range) return;
@@ -505,10 +593,11 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       ? { playing: auditionAudioRevision, current: audioRevision } : undefined,
     retryPlayback: playbackFailed ? () => {
       const request = retry.current;
-      if (request) void play(request.position, request.stream, request.original);
+      if (request) void play(request.position, request.stream, request.original, false, request.endUs);
     } : undefined,
     position: cursor / 1_000_000, duration: duration / 1_000_000, playing, preparing, error: error || syncError,
-    play: (position) => void play(position === undefined ? undefined : sourceToTimeline(position)),
+    play: (position, end) => void play(position === undefined ? undefined : sourceToTimeline(position),
+      stream, false, false, end === undefined ? undefined : sourceToTimeline(end)),
     playSource: mainMode ? undefined : (position) => void play(Math.round(position * 1_000_000), stream, true),
     seekSource: (position) => {
       if (playback.current?.original) void play(Math.round(position * 1_000_000), stream, true);

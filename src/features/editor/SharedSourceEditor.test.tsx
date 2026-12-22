@@ -182,7 +182,7 @@ it.each([true, false])("删字丢包先查回执，若需重试必须复用原�
   reply.timeline_document = () => snapshot(2, "");
   await act(async () => { editor.waveActions.deleteText!(selection); });
   expect(calls("prepare_text_delete")).toEqual([
-    { path: "A", selection: [{ ...selection[0], clipId: "c", wordId: "source-word" }] },
+    { path: "A", selection: [{ ...selection[0], clipId: "c", wordId: "source-word" }], preciseOnly: true },
   ]);
   const commits = calls("apply_text_delete");
   expect(commits).toHaveLength(confirmed ? 1 : 2);
@@ -191,6 +191,53 @@ it.each([true, false])("删字丢包先查回执，若需重试必须复用原�
   if (!confirmed) expect(commits[1]).toEqual(commits[0]);
   expect(editor.sequenceTimeline.words).toEqual([]);
   expect(editor.waveActions.deleteError).toBe("");
+});
+
+it("未对齐文字不读波形；选择剪口复用原轨缓存、显式试听才请求剪后音频", async () => {
+  const target = { kind: "endpoint", deleteId: "cut", edge: "left" } as const;
+  const plan = { target, projectId: "fixture", revision: 1, change: 1, assetId: "a", stream: 2,
+    window: { start: 48000, end: 96000 }, display: { start: 0, end: 300000 }, join: 96000,
+    detail: [0.1, 0.8, 0.3], original: { start: 72000, end: 1500000 } };
+  reply.prepare_text_delete = () => { throw { code: "ALIGNMENT_REQUIRED" }; };
+  reply.timeline_cut_audio = () => plan;
+  reply.timeline_cut_audition = () => [0, 1, 2];
+  await open();
+  await act(async () => { editor.waveActions.deleteText!([{ ...selection[0], to: 1 }]); });
+  expect(calls("timeline_cut_audio")).toEqual([]);
+  expect(calls("multitrack_preview")).toEqual([]);
+  expect(calls("timeline_edit")).toEqual([]);
+  expect(calls("apply_text_delete")).toEqual([]);
+  expect(editor.waveActions.cutAudio?.timelineFrame).toBe(0);
+  const access = editor.waveActions.cutAudio!;
+  const prepared = await access.prepare(target);
+  expect(calls("timeline_cut_audio")).toEqual([{ path: "A", revision: 1, target }]);
+  expect(prepared.detail).toEqual(plan.detail);
+  expect(calls("multitrack_preview")).toEqual([]);
+  expect(calls("timeline_cut_audition")).toEqual([]);
+  await expect(access.audition(prepared, { start: 60000, end: 1500000 })).resolves.toEqual([0, 1, 2]);
+  expect(calls("timeline_cut_audition")).toEqual([{ path: "A", revision: 1, plan, range: { start: 60000, end: 1500000 } }]);
+  reply.timeline_edit = () => ({ revision: 2 });
+  reply.timeline_changes = () => ({ reset: true, changes: [] });
+  reply.timeline_document = () => snapshot(2, "");
+  await act(async () => access.apply(prepared, { start: 60000, end: 1500000 }));
+  expect(calls("timeline_edit")).toEqual([{ path: "A", revision: 1,
+    command: { op: "edit_cut_audio", plan, range: { start: 60000, end: 1500000 }, action: "adjust" } }]);
+});
+
+it("跨素材的未对齐选区保留定位帧，不猜测跨段原音或写入", async () => {
+  const old = snapshot(1, "两段");
+  const extra = { ...old.words[0], id: "w2", clipId: "other", startFrame: 100, endFrame: 200 };
+  reply.timeline_document = () => ({ ...old, words: [...old.words, extra] });
+  reply.prepare_text_delete = () => { throw { code: "ALIGNMENT_REQUIRED" }; };
+  await open();
+  await act(async () => {
+    editor.waveActions.deleteText!([{ id: "w", text: "两段", from: 1, to: 2 },
+      { id: "w2", text: "两段", from: 0, to: 1 }]);
+  });
+  expect(editor.waveActions.cutAudio?.timelineFrame).toBe(0);
+  expect(editor.waveActions.deleteError).toContain("在时间线手动选择");
+  expect(calls("timeline_cut_audio")).toEqual([]);
+  expect(calls("timeline_edit")).toEqual([]);
 });
 
 it("撤销和重做保留方向与各自工程版本，命令不共享操作 ID", async () => {
@@ -862,4 +909,90 @@ it("撤销冲突保持原版本和范围，不请求回执；成功读回后才�
   expect(editor.waveActions.revision).toBe(2);
   expect(editor.waveActions.range).toBeUndefined();
   expect(editor.sequenceTimeline.words[0].text).toBe("撤销后");
+});
+
+it("原音只在展开后读取，试听不提交，恢复只使用选定的相对帧", async () => {
+  const range = { start: 1200, end: 4200 };
+  const input = { deleteId: "cut", selection: { start: 1, end: 2 } };
+  reply.timeline_deleted_audio = () => ({ selected: range });
+  reply.timeline_deleted_audition = () => [1, 2];
+  await open();
+  const audio = editor.waveActions.cutAudio!.deleted!;
+  expect(calls("timeline_deleted_audio")).toEqual([]);
+  expect((await audio.read(input)).selected).toEqual(range);
+  expect(calls("timeline_deleted_audio")).toEqual([{ path: "A", revision: 1, input }]);
+  const contextRange = { start: 0, end: 1200000 };
+  await audio.listen("cut", range, true, contextRange);
+  expect(calls("timeline_deleted_audition")).toEqual([{ path: "A", revision: 1,
+    input: { deleteId: "cut", range, context: true, contextRange } }]);
+  expect(calls("timeline_edit")).toEqual([]);
+  reply.timeline_edit = () => ({ revision: 2 });
+  reply.timeline_changes = () => ({ reset: true, changes: [] });
+  reply.timeline_document = () => snapshot(2, "");
+  await act(async () => audio.restore("cut", range));
+  expect(calls("timeline_edit")).toEqual([{ path: "A", revision: 1,
+    command: { op: "restore_delete_audio", deleteId: "cut", range } }]);
+});
+
+it("跨记录选区恢复传递 Unicode 范围和完整顺序，单次提交", async () => {
+  await open();
+  const deleteIds = ["a", "gap", "b"];
+  const selection = { start: 1, end: 4 };
+  reply.timeline_edit = () => ({ revision: 2 });
+  reply.timeline_changes = () => ({ reset: true, changes: [] });
+  reply.timeline_document = () => snapshot(2, "");
+  expect(calls("timeline_edit")).toEqual([]);
+  reply.timeline_deleted_audition = () => [1, 2];
+  const range = { start: 0, end: 96000 };
+  await editor.waveActions.cutAudio!.deleted!.listenGroup!("a", deleteIds, range, selection);
+  expect(calls("timeline_deleted_audition")).toEqual([{ path:"A", revision:1,
+    input:{deleteId:"a", deleteIds, range, selection} }]);
+  expect(calls("timeline_edit")).toEqual([]);
+  await act(async () => editor.waveActions.cutAudio!.deleted!.restoreGroup!(deleteIds, selection));
+  expect(calls("timeline_edit")).toEqual([{ path: "A", revision: 1,
+    command: { op: "restore_delete_selection", deleteIds, selection } }]);
+});
+
+it("整段恢复只提交一次，包含中间原音且使用显示时的版本", async () => {
+  await open();
+  const deleteIds = ["a", "gap", "b"];
+  reply.timeline_edit = () => ({ revision: 2 });
+  reply.timeline_changes = () => ({ reset: true, changes: [] });
+  reply.timeline_document = () => snapshot(2, "");
+  await act(async () => editor.waveActions.cutAudio!.deleted!.restoreGroup!(deleteIds));
+  expect(calls("timeline_edit")).toEqual([{ path: "A", revision: 1,
+    command: { op: "restore_delete_group", deleteIds } }]);
+});
+
+it("选区重播每次都把相同的真实首尾交给原生播放", async () => {
+  setupPlayback();
+  reply.wave_play_status = () => state(3_250_000, "finished");
+  await open();
+  for (let i = 0; i < 2; i++) await act(async () => editor.sourceTrack.play(1.125, 3.25));
+  expect(starts().map(s => s.request)).toEqual(Array(2).fill(expect.objectContaining({ startUs: 1125000, endUs: 3250000 })));
+});
+
+it("撤销删字只恢复匹配的正文选区，重做后清空", async () => {
+  await open();
+  let revision = 1;
+  reply.prepare_text_delete = () => ({});
+  reply.apply_text_delete = reply.timeline_history = () => ({ revision: ++revision, change: revision });
+  reply.timeline_changes = () => ({ reset: true, changes: [] });
+  reply.timeline_document = () => revision % 2 ? snapshot(revision, "剪辑") :
+    { ...snapshot(revision, ""), timeline: { sampleCount: 0, sampleRate: 48000, clips: [] } };
+  await act(async () => { editor.waveActions.deleteText!(selection); });
+  await act(async () => editor.waveActions.undo());
+  expect(editor.waveActions.historySelection).toEqual(selection);
+  await act(async () => editor.waveActions.redo());
+  expect(editor.waveActions.historySelection).toBeUndefined();
+});
+it("选区播放时音频版本改变，不自动改播整条成片", async () => {
+  setupPlayback();
+  reply.wave_play_status = () => state(1_500_000);
+  await open();
+  await act(async () => editor.sourceTrack.play(1, 2));
+  reply.timeline_document = () => playbackDocument(2, 2, 100);
+  await act(async () => saved(event(2)));
+  expect(starts()).toHaveLength(1);
+  expect(editor.sourceTrack.playing).toBe(false);
 });

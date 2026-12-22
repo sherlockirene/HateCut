@@ -494,7 +494,7 @@ fn timeline_delete_and_move_record_the_same_document_traces_as_text_patches() {
     let cut = doc();
     assert_eq!(
         cut["editTraces"],
-        serde_json::json!([{"frame":1920,"kind":"delete","text":"删我","deleteId":"delete-1-0","canRestore":true}])
+        serde_json::json!([{"frame":1920,"kind":"delete","text":"删我","deleteId":"delete-1-0","canRestore":true,"audioFrames":1920,"cutJoin":{"left":"delete-1-0","right":"delete-1-0"}}])
     );
     edit(
         &cut["revision"],

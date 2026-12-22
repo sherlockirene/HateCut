@@ -293,6 +293,13 @@ impl Store {
                 }
                 Err(err) => return Err(err),
             };
+            if let timeline::EditCommand::DeleteRanges { ranges } = &mut edit.command {
+                super::text_regions::patch_ranges(&sequence, &transcript, ranges);
+                if let Some(first) = ranges.first() {
+                    edit.before_frame = first.start;
+                    edit.after_frame = first.start;
+                }
+            }
             let original = output
                 .map(|_| audition(&sequence, &snapshot, edit.before_frame))
                 .transpose()?;

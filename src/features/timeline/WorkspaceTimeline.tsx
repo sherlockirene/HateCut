@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useState, type CSSProperties, type DragEvent } from "react";
 import { AudioLines, Headphones, Minus, Plus } from "lucide-react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { createPortal } from "react-dom";
-import WaveSurfer from "wavesurfer.js";
+import { TimelineWaveform } from "./TimelineWaveform";
 import { fileName, trackName, type SourceTrack, type WaveRange } from "../../shared/multitrack";
 
 import { assetDragToken, assetDragType, timelineInsertion, type AssetDrag, type MainTimelineRow } from "../../shared/mainSequence";
@@ -19,46 +19,6 @@ export type SequenceTimeline = {
   disabled: boolean;
   insert(assetId: string, frame: number, stream?: number): void;
 };
-
-function Waveform({ levels, length, active }: { levels: readonly number[]; length: number; active: boolean }) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!host.current || !levels.length || !length) return;
-    const surface = host.current;
-    let color = getComputedStyle(surface).color;
-    let height = surface.clientHeight;
-    const wave = WaveSurfer.create({
-      container: surface, peaks: [Float32Array.from(levels)], duration: length,
-      height, cursorWidth: 0,
-      waveColor: color, progressColor: color,
-      interact: false, hideScrollbar: true,
-    });
-    const theme = new MutationObserver(() => {
-      const next = getComputedStyle(surface).color;
-      if (next === color) return;
-      color = next;
-      wave.setOptions({ waveColor: color, progressColor: color });
-    });
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    let resizeTimer: number | undefined;
-    const resize = new ResizeObserver(() => {
-      window.clearTimeout(resizeTimer);
-      if (surface.clientHeight === height) return;
-      resizeTimer = window.setTimeout(() => {
-        height = surface.clientHeight;
-        wave.setOptions({ height });
-      }, 80);
-    });
-    resize.observe(surface);
-    return () => {
-      window.clearTimeout(resizeTimer);
-      resize.disconnect();
-      theme.disconnect();
-      wave.destroy();
-    };
-  }, [levels, length, active]);
-  return <div ref={host} className="timeline-signal" data-active={active} aria-hidden="true" />;
-}
 
 export function clockLabel(seconds: number) {
   const value = Math.max(0, seconds);
@@ -225,7 +185,7 @@ export default function WorkspaceTimeline({ tracks, duration, cursor, levels, ex
                   </span>);
               })}
               {(expanded || !row.asset) && !insertion && row.peaks.length > 0 &&
-                <Waveform levels={row.peaks} length={duration} active={!row.asset} />}
+                <TimelineWaveform levels={row.peaks} length={duration} active={!row.asset} />}
               {selection}
               {row.id === "output" && !duration && <span className="sequence-empty">从素材库拖入素材</span>}
               <input type="range" aria-label={row.asset ? `定位 ${row.asset} ${row.label}` : "定位成片"}
@@ -235,7 +195,7 @@ export default function WorkspaceTimeline({ tracks, duration, cursor, levels, ex
               const active = row.streamIndex === (tracks?.track ?? 0);
               const signal = tracks?.waveforms?.[row.streamIndex] ?? (active ? levels : []);
               return <div key={row.streamIndex} className={`track-lane${active ? " active" : ""}${expanded ? " expanded" : ""}`}>
-                {(expanded || active) && signal.length > 0 && <Waveform levels={signal} length={duration} active={active} />}
+                {(expanded || active) && signal.length > 0 && <TimelineWaveform levels={signal} length={duration} active={active} />}
                 {selection}
                 {(expanded || tracks) && <input type="range" aria-label={`定位到音频时间 ${trackName(row)}`}
                   title={onRange ? "拖动选择区间" : "拖动定位播放头"} data-range={Boolean(onRange)} {...sliderValues}
