@@ -462,7 +462,10 @@ fn touching_deleted_ranges_have_one_join_with_separate_safe_outer_boundaries_and
     let before_audio = file("before.wav");
     let proposed = file("proposed.wav");
     let committed_audio = file("committed.wav");
-    // Use three different synthetic tones: the central 880Hz material is removed.
+    // Three different tones, with the central 880 Hz material removed.
+    // Generate them using a single lavfi source: the pinned CI tool has
+    // aevalsrc but does not include the separate concat filter.
+    let tones = "aevalsrc='0.125*if(lt(t,10),sin(2*PI*440*t),if(lt(t,20),sin(2*PI*880*t),sin(2*PI*220*t)))':s=48000:d=32";
     assert!(
         Command::new("ffmpeg")
             .args([
@@ -471,17 +474,9 @@ fn touching_deleted_ranges_have_one_join_with_separate_safe_outer_boundaries_and
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=f=440:d=10:r=48000",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=f=880:d=10:r=48000",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=f=220:d=12:r=48000",
-                "-filter_complex",
-                "[0:a][1:a][2:a]concat=n=3:v=0:a=1",
+                tones,
+                "-c:a",
+                "pcm_s16le"
             ])
             .arg(&audio)
             .status()

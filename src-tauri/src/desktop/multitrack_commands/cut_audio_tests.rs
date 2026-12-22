@@ -58,7 +58,7 @@ fn desktop_cut_ipc_reads_real_late_matroska_windows_on_the_selected_cold_track()
     };
     let near_stream_eof = Range {
         start: 6_093_600,
-        end: 6_105_600,
+        end: 6_113_280,
     };
     let past_stream_eof = Range {
         start: 6_278_400,
@@ -154,22 +154,27 @@ fn desktop_cut_ipc_reads_real_late_matroska_windows_on_the_selected_cold_track()
         );
         assert!(result.get("waveformErrorCode").is_none());
     }
-    // The second track ends earlier than the container and older project
-    // metadata has no track duration. Only show a shorter complete window.
-    for (edge, frame) in [
-        ("left", near_stream_eof.start),
-        ("right", near_stream_eof.end),
+    // The selected track ends around 128.19s, before the container. The
+    // left edge's two-second window fits, but the right edge deliberately
+    // needs the one-second retry (with margin on both sides of codec delay).
+    for (edge, frame, radius) in [
+        ("left", near_stream_eof.start, 48_000),
+        ("right", near_stream_eof.end, 24_000),
     ] {
         let near = invoke(&traces[1]["deleteId"], edge).unwrap();
         assert_eq!(
             near["waveformSpan"],
-            json!({"start":frame-48000,"end":frame+48000})
+            json!({"start":frame-radius,"end":frame+radius}),
+            "{edge}: {near}"
         );
         assert_eq!(
             near["display"],
             json!({"start":frame-240000,"end":frame+240000})
         );
-        assert_eq!(near["detail"].as_array().unwrap().len(), 320);
+        let peaks = near["detail"].as_array().unwrap();
+        assert_eq!(peaks.len(), 320);
+        assert!(peaks.iter().all(|peak| peak.as_f64().unwrap() > 0.1));
+        assert!(near.get("waveformErrorCode").is_none());
         assert_eq!(near["boundary"]["frame"], frame);
     }
     let incomplete = invoke(&traces[2]["deleteId"], "left").unwrap();

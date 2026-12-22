@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const JOIN_CONTEXT: u64 = wave::RATE * 5;
+const FALLBACK_CONTEXTS: [u64; 2] = [wave::RATE, wave::RATE / 2];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(
@@ -183,31 +184,31 @@ impl Store {
                 window,
             );
             let decode = |span| crate::pcm_cache::decode_window_peaks(asset, plan.stream, span);
-            let result = match cached {
+            let mut span = window;
+            let mut result = match cached {
                 Ok(Some(peaks)) => Ok(peaks),
                 _ => decode(window),
             };
-            match result {
-                Ok(peaks) => (Some(peaks), None, None),
-                Err(error) if error.code == "PCM_WINDOW_INCOMPLETE" => {
-                    // Some containers/older assets only know the overall
-                    // duration, not the selected track's earlier EOF.
-                    // Retry once with a smaller, exact clock around the
-                    // same edge. Keep the versioned editing plan intact.
-                    let frame = boundary.as_ref().map_or(window.start, |edge| edge.frame);
-                    let local = wave::Range {
-                        start: frame.saturating_sub(wave::RATE).max(window.start),
-                        end: frame.saturating_add(wave::RATE).min(window.end),
-                    };
-                    if local != window && local.intersect(plan.window).is_some() {
-                        match decode(local) {
-                            Ok(peaks) => (Some(peaks), Some(local), None),
-                            Err(error) => (None, None, Some(cut_waveform_error(asset, error))),
-                        }
-                    } else {
-                        (None, None, Some(cut_waveform_error(asset, error)))
-                    }
+            let CutAudioTarget::Endpoint { edge, .. } = plan.target;
+            let frame = edge.frame(plan.original);
+            // The selected track may end before its container does. Try only
+            // these two exact, shorter windows on a short decode. We never
+            // pad, shift the cursor, or change the versioned edit plan.
+            for context in FALLBACK_CONTEXTS {
+                if !matches!(&result, Err(error) if error.code == "PCM_WINDOW_INCOMPLETE") {
+                    break;
                 }
+                let local = wave::Range {
+                    start: frame.saturating_sub(context).max(window.start),
+                    end: frame.saturating_add(context).min(window.end),
+                };
+                if local != span && local.intersect(plan.window).is_some() {
+                    result = decode(local);
+                    span = local;
+                }
+            }
+            match result {
+                Ok(peaks) => (Some(peaks), (span != window).then_some(span), None),
                 Err(error) => (None, None, Some(cut_waveform_error(asset, error))),
             }
         };
