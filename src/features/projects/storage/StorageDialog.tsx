@@ -6,12 +6,13 @@ import { useStorageDialog } from "./useStorageDialog";
 import "../../components/ComponentManager.css";
 import "./StorageDialog.css";
 
-type Props = { disabled: boolean; projects?: ProjectEntry[]; onRefresh?: () => void };
+type Props = { readOnly?: boolean; disabled: boolean; projects?: ProjectEntry[]; onRefresh?: () => void };
 
-export default function StorageDialog({ disabled, projects = [], onRefresh }: Props) {
+export default function StorageDialog({ readOnly, disabled, projects = [], onRefresh }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useId();
+  const title = readOnly ? "存储用量" : labels.inspect;
   const { action, plan, selected, results, status, error, isRunning, load, toggle } = useStorageDialog(projects, onRefresh);
   const busy = Boolean(status);
   useLayoutEffect(() => {
@@ -22,15 +23,15 @@ export default function StorageDialog({ disabled, projects = [], onRefresh }: Pr
   }, [busy, action, plan, error]);
   const close = () => { if (!isRunning()) ref.current?.close(); };
   return <>
-    <button ref={trigger} type="button" className="component-open" title="存储与卸载" disabled={disabled} onClick={() => {
+    <button ref={trigger} type="button" className="component-open" title={title} disabled={disabled} onClick={() => {
       ref.current?.showModal();
       void load("inspect", false, true);
-    }}><HardDrive size={15} aria-hidden />存储与卸载</button>
+    }}><HardDrive size={15} aria-hidden />{title}</button>
     <dialog className="storage-dialog" ref={ref} aria-labelledby={heading}
       onCancel={event => { if (isRunning()) event.preventDefault(); }}
       onClose={() => trigger.current?.focus({ preventScroll: true })}>
       <div className="storage-header">
-        <h2 id={heading} tabIndex={-1}>{labels[action]}</h2>
+        <h2 id={heading} tabIndex={-1}>{action === "inspect" ? title : labels[action]}</h2>
         <button type="button" disabled={busy} aria-label="关闭" onClick={close}><X size={16} aria-hidden /></button>
       </div>
       {busy && <div className="storage-body storage-state" role="status">
@@ -41,7 +42,7 @@ export default function StorageDialog({ disabled, projects = [], onRefresh }: Pr
         <p role="alert">{error}</p>
         <button type="button" data-storage-safe onClick={() => void load("inspect", false, true)}>重新检查</button>
       </div>}
-      {!busy && !error && plan && <StoragePlanView plan={plan} action={action} selected={selected} results={results}
+      {!busy && !error && plan && <StoragePlanView readOnly={readOnly} plan={plan} action={action} selected={selected} results={results}
         onToggle={toggle}
         onPreview={op => void load(op)} onClose={close} onConfirm={() => void load(action, true)} />}
     </dialog>

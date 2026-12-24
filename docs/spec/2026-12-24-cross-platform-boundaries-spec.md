@@ -90,3 +90,7 @@ CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkg
 ### D · Windows 首版能力边界
 
 [C 阶段](https://github.com/sherlockirene/HateCut/actions/runs/51509356736) 通过 24 项 Rust 测试和工具缺件恢复。复用现有组件行错误、语音配置和禁用更新响应，不引入新 UI 或推理依赖。Windows 未提供受管模型和应用更新包。列表仅返回不可用状态，不能读写或执行 macOS 安装目录、解析外部清单或发起下载。独立 FFmpeg 不计为已安装组件。保留用户配置的 JSON Lines 适配器。缺配置或配置解析失败时保留排队任务、文稿和版本，重试不触发安装。Mac 继续使用原有签名、选择与更新流程。
+
+### E · 按宿主能力展示操作
+
+[D 阶段](https://github.com/sherlockirene/HateCut/actions/runs/51511276086) 通过 28 项 Rust 测试。复用现有 React Context、组件管理对话框、项目菜单、存储清单和字幕导入回调，无需新 UI 依赖。Tauri 桥接和宿主系统共同决定桌面入口，系统标识仅作展示判断，Rust 继续执行权限校验。Windows 保留只读存储、独立 FFmpeg 使用说明、字幕导入和自配语音重试，隐藏不支持的操作。后端返回 COMPONENT_PLATFORM 时停止查询下载源。浏览器本地项目仍可清缓存和删除。按键提示随键盘平台切换，不更改按键处理。验收覆盖 Mac、Windows、移动宿主和浏览器、组件不可用与再次打开恢复。

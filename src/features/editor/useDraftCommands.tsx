@@ -1,3 +1,4 @@
+import { shortcut } from "../../platform/hostCapabilities";
 import { useRef, useState } from "react";
 import type { SourceTrack, WaveActions } from "../../shared/multitrack";
 import type { TextSelection } from "../manuscript/selection/useTextSelection";
@@ -81,9 +82,9 @@ export function useDraftCommands({ selection, view, edit, place, sourceTrack, wa
   }
 
   const buttons = !sourceTrack && <>
-    <button onClick={() => copy(true)} disabled={!canEdit || !available.length} title="剪切 (⌘X)">剪切</button>
-    <button onClick={() => copy(false)} disabled={!available.length} title="复制 (⌘C)">复制</button>
-    <button onClick={paste} disabled={view !== "edit" || !clipboard.length} title="粘贴到选区后 (⌘V)">粘贴</button>
+    <button onClick={() => copy(true)} disabled={!canEdit || !available.length} title={`剪切 (${shortcut("X")})`}>剪切</button>
+    <button onClick={() => copy(false)} disabled={!available.length} title={`复制 (${shortcut("C")})`}>复制</button>
+    <button onClick={paste} disabled={view !== "edit" || !clipboard.length} title={`粘贴到选区后 (${shortcut("V")})`}>粘贴</button>
     {chosen.some((id) => edit.deleted.includes(id)) && <button onClick={restore} disabled={!canEdit}>恢复</button>}
     <button className="delete" onClick={remove} disabled={!canEdit || !available.length} title="删除 (Delete)">删除</button>
   </>;

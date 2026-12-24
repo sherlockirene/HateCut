@@ -1,3 +1,5 @@
+import { HostContext, hostCapabilities } from "../../platform/hostCapabilities";
+import { RecentProjectsView } from "./recent/RecentProjectsView";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import ProjectHome from "./ProjectHome";
@@ -64,4 +66,34 @@ test("原生项目只用同一删除确认说明如何停止后台任务，浏�
     expect(prompt.description).toContain("废纸篓");
   }
   expect(deletePrompt("浏览器项目").description).not.toContain("后台音频处理");
+});
+
+test("Windows 首页保留存储盘点和组件说明，不加载更新入口", () => {
+  const page = (host: string) => renderToStaticMarkup(
+    <HostContext.Provider value={hostCapabilities(true, host)}>
+      <ProjectHome projects={[]} onImport={() => {}} onConnectCodex={async () => ""}
+        onOpen={async () => {}} onManage={async () => {}} />
+    </HostContext.Provider>);
+  expect(page("Win32")).toContain("存储用量");
+  expect(page("Win32")).toContain("模型与组件");
+  expect(page("Win32")).not.toMatch(/检查更新|存储与卸载/);
+  expect(page("MacIntel")).toContain("检查更新");
+  expect(page("MacIntel")).toContain("存储与卸载");
+});
+
+test("只读宿主保留最近项目移除、另存和定位，浏览器数据可独立删除", () => {
+  const menu = (linked: boolean, menu: string) => {
+    const noop = () => {};
+    return renderToStaticMarkup(<RecentProjectsView canTrash={false} canClearCache={false}
+      projects={[{ id: "a", name: "访谈", updated: 0, linked, cacheBytes: 10, cacheAvailable: true }]}
+      busy={false} dateId="date" nameValue="" menu={menu} onOpen={noop} onAction={noop}
+      onConfirmAction={noop} onToggleMenu={noop} onStartRename={noop} onSubmitRename={noop}
+      onNameChange={noop} onCancelRename={noop} />);
+  };
+  expect(menu(true, "a")).not.toContain("删除项目");
+  for (const label of ["从最近项目移除", "另存为", "在文件管理器显示"]) expect(menu(true, "a")).toContain(label);
+  expect(menu(true, "a-cache")).not.toContain("清空缓存");
+  expect(menu(true, "a-cache")).toContain("打开缓存位置");
+  expect(menu(false, "a")).toContain("删除项目");
+  expect(menu(false, "a-cache")).toContain("清空缓存");
 });

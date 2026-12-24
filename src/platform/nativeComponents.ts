@@ -4,7 +4,7 @@ import referenceModelLinks from "./referenceModelLinks.json";
 
 export type ComponentId = "sensevoice" | "align" | "vad" | "punctuate" | "runtime" | "media" | "sensevoice-coreml";
 type ComponentPlan = { version: string; download: number; bytes: number; required: number; urls: string[] };
-export type ComponentItem = { available?: ComponentPlan; error?: { message: string }; id: ComponentId;
+export type ComponentItem = { available?: ComponentPlan; error?: { code?: string; message: string }; id: ComponentId;
   installed: boolean; borrowed?: boolean; needsRepair?: boolean; removeBlocked?: string | null; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
 export type ComponentCatalog = { models: ComponentItem[]; source?: string; removalBusy?: string | null; override: boolean; hasSpeechPreference?: boolean; asrModel?: "sensevoice" | "sensevoice-coreml" | null;
   devReuse?: { ready: boolean; issue?: string | null };

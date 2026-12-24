@@ -1,3 +1,4 @@
+import { HostContext } from "../../platform/hostCapabilities";
 import { copyStartup, homeCommitted } from "../../platform/startup";
 import StorageDialog from "./storage/StorageDialog";
 import UpdateDialog from "../updates/UpdateDialog";
@@ -6,7 +7,7 @@ import ConfirmationDialog from "../../shared/confirmation/ConfirmationDialog";
 import { AppearanceControl } from "../../shared/theme/AppearanceControl";
 import { CodexGuide } from "../agent-guide/CodexGuide";
 import { SkillVersionPopover, type SkillVersionActions } from "./SkillVersionPopover";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AudioLines, FolderOpen, HardDrive, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
 import { performanceAvailable } from "../../platform/projectPerformance";
 import type { DeletePreview } from "../../platform/nativeProjects";
@@ -60,6 +61,7 @@ export function deletePrompt(name: string, preview?: DeletePreview) {
 export default function ProjectHome({ projects, creating = false, capture, loading, error, onReload, onImport, onPick, onTryExample, onOpen, onManage, onPreviewDelete, onConnectCodex, skillVersion, foreground, updates, follow }: Props) {
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<string>();
+  const host = useContext(HostContext);
   const [confirmation, setConfirmation] = useState<{ project: ProjectEntry; action: "clear" | "delete"; preview?: DeletePreview }>();
   const dateId = useId();
   const diagnosticsId = useId();
@@ -173,9 +175,9 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
           </button>}
         </div>
         <div className="project-toolbar-group project-toolbar-tools">
-          {onConnectCodex && <UpdateDialog disabled={creating || busy || Boolean(menu || confirmation || rename)} />}
-          {onConnectCodex && <ComponentManager welcomeReference={!creating} />}
-          {onConnectCodex && <StorageDialog disabled={busy || creating || Boolean(loading)} projects={projects} onRefresh={onReload} />}
+          {onConnectCodex && host?.appUpdates !== false && <UpdateDialog disabled={creating || busy || Boolean(menu || confirmation || rename)} />}
+          {onConnectCodex && <ComponentManager welcomeReference={!creating && host?.managedSpeech !== false} />}
+          {onConnectCodex && <StorageDialog readOnly={host?.storageCleanup === false} disabled={busy || creating || Boolean(loading)} projects={projects} onRefresh={onReload} />}
           <AppearanceControl compact />
           {onConnectCodex && <div className="project-codex-tools">
             {skillVersion ? <SkillVersionPopover actions={skillVersion} disabled={busy || creating}
@@ -248,7 +250,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
         <h2>还没有项目</h2><p>{onPick ? "把录音或项目文件拖到这里即可开始。" : "新建项目后添加录音即可开始剪辑。"}</p>
       </div>}
       {loading && !projects.length && <p className="project-empty" role="status">正在读取本地项目…</p>}
-      <RecentProjectsView projects={projects} dateId={dateId} busy={busy} loading={loading}
+      <RecentProjectsView projects={projects} canTrash={host?.trash} canClearCache={host?.storageCleanup} dateId={dateId} busy={busy} loading={loading}
         menu={menu} renameId={rename?.id} nameValue={nameValue}
         onOpen={id => void act(() => onOpen(id))} onAction={(id, action) => void act(() => onManage(id, action))}
         onConfirmAction={(project, action) => void requestConfirmation(project, action)} onToggleMenu={(key, button) => {

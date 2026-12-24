@@ -64,3 +64,12 @@ test("公开版展示本版占用和可清理估算，不提供全量重置或�
   expect(page).not.toContain("重置应用数据");
   expect(page).not.toContain("退出并卸载");
 });
+
+test("只读盘点只呈现目录和容量，保留可聚焦的完成按钮", () => {
+  const noop = () => {};
+  const page = renderToStaticMarkup(<StoragePlanView readOnly action="inspect" selected={[]}
+    plan={{ items: [items[3]], bytes: 8192, scoped: true }} onToggle={noop} onPreview={noop} onConfirm={noop} onClose={noop} />);
+  expect(page).toContain("/demo/skill");
+  expect(page).toMatch(/data-storage-safe[^>]*>完成/);
+  expect(page).not.toMatch(/清理清单|重置与卸载|可清理估算|尚未选择|已知项目缓存/);
+});

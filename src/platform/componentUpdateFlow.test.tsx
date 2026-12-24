@@ -198,3 +198,17 @@ it("复用正式模型只显示只读状态，不允许安装、修复、移除�
   await press("重新检查");
   expect(requests().map(([, args]) => args.op)).toEqual(["list", "profiles", "catalog", "profiles"]);
 });
+
+it("平台不支持组件时只解释原因，再次打开可恢复安装入口", async () => {
+  const unavailable = { id: "runtime", installed: false, bytes: 0, error: { code: "COMPONENT_PLATFORM", message: "此平台暂无组件包" } };
+  fixture.invoke.mockResolvedValueOnce({ models: [unavailable], source: "", override: false });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  expect(requests().map(([, args]) => args.op)).toEqual(["list"]);
+  expect(panel.element.allText).toContain("此平台暂无组件包");
+  expect(panel.element.allText).not.toMatch(/一键安装|选择目录|FFmpeg 已内置/);
+  await press("完成");
+  fixture.invoke.mockResolvedValue({ models: [], source: "", override: false, profiles: [] });
+  await press("模型与组件");
+  expect(panel.element.allText).toContain("选择目录");
+});

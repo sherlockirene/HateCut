@@ -5,6 +5,8 @@ import { formatCacheBytes } from "../projectFiles";
 
 type Props = {
   projects: ProjectEntry[];
+  canTrash?: boolean;
+  canClearCache?: boolean;
   dateId: string;
   busy: boolean;
   loading?: boolean;
@@ -21,7 +23,7 @@ type Props = {
   onCancelRename(): void;
 };
 
-export function RecentProjectsView({ projects, dateId, busy, loading, menu, renameId, nameValue,
+export function RecentProjectsView({ projects, canTrash = true, canClearCache = true, dateId, busy, loading, menu, renameId, nameValue,
   onOpen, onAction, onConfirmAction, onToggleMenu, onStartRename, onSubmitRename, onNameChange, onCancelRename }: Props) {
   if (!projects.length) return null;
   return <ul className="project-list" role="list" aria-label="最近项目列表" aria-busy={loading || busy}>
@@ -48,7 +50,7 @@ export function RecentProjectsView({ projects, dateId, busy, loading, menu, rena
             onClick={event => onToggleMenu(cache, event.currentTarget)}><HardDrive size={13} aria-hidden />{formatCacheBytes(cacheBytes)}</button>
           {menu === cache && <div className="project-menu">
             {linked && <button disabled={!project.cacheAvailable} onClick={() => action("reveal-cache")}>打开缓存位置</button>}
-            <button disabled={cacheBytes === 0 && !project.retainPlayback} onClick={() => onConfirmAction(project, "clear")}>清空缓存…</button>
+            {(!linked || canClearCache) && <button disabled={cacheBytes === 0 && !project.retainPlayback} onClick={() => onConfirmAction(project, "clear")}>清空缓存…</button>}
           </div>}
         </div>
         <div className="project-popover">
@@ -62,7 +64,7 @@ export function RecentProjectsView({ projects, dateId, busy, loading, menu, rena
               <button onClick={() => action("pack")}>打包项目和素材…</button>
               <button onClick={() => action("remove")}>从最近项目移除</button>
             </>}
-            <button className="project-danger" onClick={() => onConfirmAction(project, "delete")}>删除项目…</button>
+            {(!linked || canTrash) && <button className="project-danger" onClick={() => onConfirmAction(project, "delete")}>删除项目…</button>}
           </div>}
         </div>
         {renameId === id && <form className="project-rename" onSubmit={(event) => {

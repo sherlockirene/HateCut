@@ -53,6 +53,10 @@ function provider(url: string) {
   } catch { return "自定义源"; }
 }
 
+function platformIssue(state?: State) {
+  return state?.models.find(item => item.error?.code === "COMPONENT_PLATFORM")?.error;
+}
+
 let selectedDirectory = "";
 let prompted = false;
 
@@ -179,8 +183,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       if (suggest) prompted = true;
       setState(local);
       setProfiles(undefined);
-      void loadProfiles();
       ref.current?.showModal();
+      if (platformIssue(local)) return;
+      void loadProfiles();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
       else if (!local.devReuse) void refresh(selectedDirectory);
@@ -214,6 +219,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       return dir;
     } catch (e) { report(e); } finally { setChoosing(false); }
   }
+  const unavailable = platformIssue(state);
   const items = rows(state);
   const installed = installedIds(items);
   const missing = modelQueue("all", installed, state?.asrModel);
@@ -572,6 +578,11 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       <div className="component-title"><h2>模型与组件</h2>
         <button type="button" aria-label={running ? "后台继续" : "关闭"} onClick={() => ref.current?.close()}><X size={16} /></button>
       </div>
+      {unavailable ? <>
+        <p role="status">{unavailable.message}</p>
+        <p>将 ffmpeg.exe 和 ffprobe.exe 一起放入程序旁的 PodcastMedia 文件夹，或将它们所在的目录加入 PATH。</p>
+        <p>{state?.override ? "已指定本地语音配置。" : "可导入已有字幕，或使用自定义语音配置进行转写。"}</p>
+      </> : <>
       <div className="component-summary">
         <div>
           <span role="status">{switching ? "正在切换推理后端…" : busy ? "正在处理 " + options[busy].name :
@@ -629,8 +640,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         </div>
         <p>清单来源 · {state?.source || "未配置"}</p>
       </details>}
+      </>}
       <div className="component-bottom">
-        <button type="button" disabled={disabled} onClick={() => { void refresh(borrowed ? "" : undefined); void loadProfiles(); }}>重新检查</button>
+        {!unavailable && <button type="button" disabled={disabled} onClick={() => { void refresh(borrowed ? "" : undefined); void loadProfiles(); }}>重新检查</button>}
         {suggest && onSubtitle && !running && <button type="button" onClick={() => { ref.current?.close(); onSubtitle(); }}>选择已有字幕</button>}
         <button type="button" onClick={() => ref.current?.close()}>{running ? "后台继续" : "完成"}</button>
       </div>

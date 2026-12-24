@@ -1,3 +1,4 @@
+import { shortcut } from "../../../platform/hostCapabilities";
 import { useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
 import type { SourceTrack, WaveActions } from "../../../shared/multitrack";
 import type { ManuscriptGroup } from "../../../shared/workspace";
@@ -236,7 +237,7 @@ export function useManuscriptMove({ selection, order, groups, place, clipOf, sou
       onDragEnd: finishDrag,
     },
     cutStatus: cutSelection && <div className="pending-delete-status">
-      <span role="status">已暂存剪切 · 选择落点后按 ⌘V / Ctrl+V</span>
+      <span role="status">已暂存剪切 · 选择落点后按 {shortcut("V")}</span>
       <button type="button" disabled={waveActions?.busy} onClick={cancelCut}>取消剪切</button>
     </div>,
     endTarget: canMove && <div data-transcript-end-drop className={`end-drop ${drop === "end" ? "drop-before" : ""}`} onDragLeave={clearDrop}

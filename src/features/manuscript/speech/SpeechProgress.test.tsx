@@ -1,3 +1,4 @@
+import { HostContext, hostCapabilities } from "../../../platform/hostCapabilities";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { TimingSummary, type TaskTimes } from "./TaskTimings";
@@ -263,4 +264,16 @@ test("shows independent wall and stage clocks for parallel work, frozen and reop
   expect(finished).not.toContain("运行中");
   expect(finished).toBe(render("finished"));
   expect(renderToStaticMarkup(<TimingSummary value={null} />)).toContain("暂时无法读取");
+});
+
+test("Windows 无模型时可导入字幕或重试自配后端，已有文稿不提示覆盖", () => {
+  const render = (hasText: boolean) => renderToStaticMarkup(
+    <HostContext.Provider value={hostCapabilities(true, "Win32")}>
+      <SpeechProgress jobs={[job]} loading={false} hasMedia hasText={hasText} error="本地语音组件暂不可用"
+        onControl={() => {}} subtitleFor={() => () => {}} />
+    </HostContext.Provider>);
+  expect(render(false)).not.toContain("安装语音组件");
+  expect(render(false)).toContain("选择已有字幕");
+  expect(render(false)).toContain("重试启动");
+  expect(render(true)).not.toContain("选择已有字幕");
 });

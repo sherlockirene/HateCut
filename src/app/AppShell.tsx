@@ -1,3 +1,4 @@
+import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
 import { codexReadyMessage } from "../features/agent-guide/guideStages";
 import { projectType } from "../shared/product";
 import { isTauri } from "@tauri-apps/api/core";
@@ -49,14 +50,15 @@ export default function AppShell() {
     return () => window.clearTimeout(timeout);
   }, [intakeNotice]);
   const withIntake = (content: ReactNode) => <CodexFinishedAt.Provider value={finishedAt}>
-    {content}
+    <HostContext.Provider value={host}>{content}</HostContext.Provider>
     {intakeNotice && <AgentIntakeFeedback key={intakeNotice.ticket ?? intakeNotice.id} notice={intakeNotice} report={reportPreparedProject} />}
   </CodexFinishedAt.Provider>;
 
   const [initialPaths, setInitialPaths] = useState<string[]>();
   const relink = useProjectRelink(openSourceProject, openProjectFile);
   const { missing } = relink;
-  const desktop = isTauri();
+  const [host] = useState(() => hostCapabilities(isTauri()));
+  const { desktop } = host;
   const finishedAt = useCodexWork(desktop, setIntakeNotice);
   const [hasIntroDemo, setHasIntroDemo] = useState(false);
   const [followEnabled, setFollowEnabled] = useState<boolean>();
@@ -69,9 +71,9 @@ export default function AppShell() {
     let active = true;
     void codexFollow().then(enabled => { if (active) setFollowEnabled(enabled); }, () => {});
     void codexUpdates().then(enabled => { if (active) setUpdatesEnabled(enabled); }, () => {});
-    void readCodexForeground().then(enabled => { if (active) setCodexForeground(enabled); }, () => {});
+    if (host.foreground) void readCodexForeground().then(enabled => { if (active) setCodexForeground(enabled); }, () => {});
     return () => { active = false; };
-  }, [desktop]);
+  }, [desktop, host.foreground]);
   async function setCodexPreference(enabled: boolean, preference: "updates" | "follow" | "foreground") {
     if (writingForeground.current) return;
     writingForeground.current = true;
@@ -401,11 +403,11 @@ export default function AppShell() {
       onImport={() => { setInitialPaths(undefined); setPage("import"); }} onPick={desktop ? pickProject : undefined} onOpen={reopen}
       onTryExample={desktop && hasIntroDemo ? async () => openProjectFile(await createIntroDemo()) : undefined}
       onManage={(id, action, value) => manageRecentProject(desktop, loadProjects, id, action, value)}
-      onPreviewDelete={desktop ? id => previewDesktopDelete(id.slice(sourcePrefix.length)) : undefined}
+      onPreviewDelete={host.trash ? id => previewDesktopDelete(id.slice(sourcePrefix.length)) : undefined}
       skillVersion={desktop ? skillVersion : undefined}
       follow={desktop ? { enabled: followEnabled, busy: foregroundBusy, change: enabled => void setCodexPreference(enabled, "follow") } : undefined}
       updates={desktop ? { enabled: updatesEnabled, busy: foregroundBusy, change: enabled => void setCodexPreference(enabled, "updates") } : undefined}
-      foreground={desktop ? { enabled: codexForeground, busy: foregroundBusy, change: enabled => void setCodexPreference(enabled, "foreground") } : undefined}
+      foreground={host.foreground ? { enabled: codexForeground, busy: foregroundBusy, change: enabled => void setCodexPreference(enabled, "foreground") } : undefined}
       onConnectCodex={desktop ? async ticket => {
         const result = await connectEditorSkill(ticket);
         if (!result.connected) throw new Error("Codex 集成文件未就绪。");

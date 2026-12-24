@@ -19,7 +19,7 @@ Windows 桌面和 CLI 在 `components/standalone.rs` 返回受管组件不可用
 
 | 入口 | 负责什么 |
 | --- | --- |
-| `src/main.tsx`、`src/app/AppShell.tsx` | React 启动、应用组装与页面切换。浏览器和桌面在同一套界面上接不同入口。 |
+| `src/main.tsx`、`src/app/AppShell.tsx` | React 启动、应用组装与页面切换。浏览器和桌面在同一套界面上接不同入口。`platform/hostCapabilities.ts` 结合原生桥接、平台和浏览器标识选择可见操作与快捷键提示。组件分发以 Rust 返回的 COMPONENT_PLATFORM 为准。 |
 | `src/features/` | `projects`：首页、导入、存储；`components`：模型与组件管理（不是通用组件库）；`editor`：编辑工作区；`manuscript`：文稿、对齐/复核与剪辑痕迹；`timeline`：时间线与波形视图；`playback`：播放与跟随；`updates`：更新。 |
 | `src/platform/`、`src/shared/` | 前者封装原生业务命令和通道，并管理文件选择和浏览器存储；后者保留跨功能数据合同、共用投影、`theme/`、`confirmation/`。产品组件和 Hook 不直接调用 Tauri 业务命令。 |
 | `src-tauri/src/` | `main.rs`/`lib.rs` 启动与注册；`desktop/`、`bin/podcastctl.rs` 是两种入口；两者共享 `project/` 事务与 `editing/` 规则。`audio/`、`media/`、`speech/` 分别负责渲染/缓存/设备、素材探测、语音协议。另有组件、存储、启动和性能诊断模块。 |
@@ -102,7 +102,7 @@ Windows 桌面和 CLI 在 `components/standalone.rs` 返回受管组件不可用
 
 | 文件或职责 | 条目 | 保留原因 |
 | --- | ---: | --- |
-| `app/AppShell.tsx` | 2 | `isTauri` 的导入与调用，判断当前是桌面还是浏览器，不发出原生业务请求。 |
+| `app/AppShell.tsx` | 2 | `isTauri` 的导入与调用，探测原生桥接，配合宿主能力判断桌面入口，不发出原生业务请求。 |
 | `SharedSourceEditor.test.tsx`、`SpeechPerformance.test.tsx`、`StorageDialogFlow.test.tsx` | 10 | 已有回归直接模拟原生边界，产品不加载。 |
 | `ProjectOpening.stories.tsx`、`ProjectSnapshots.stories.tsx`、`WorkbenchPreview.stories.tsx` | 12 | 展示工作流所需的旧 Storybook 模拟，产品不加载。 |
 

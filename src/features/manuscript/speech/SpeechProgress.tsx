@@ -1,7 +1,8 @@
+import { HostContext } from "../../../platform/hostCapabilities";
 import ComponentManager from "../../components/ComponentManager";
 import { speechTrackState } from "./speechTrackState";
 import { AlertCircle, ChevronUp, Pause, Play, RotateCcw } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import type { SpeechAction, SpeechJob, SpeechRepairResult } from "./useSpeechJobs";
 import { SpeechIssues, type SpeechIssueAccess, type SpeechIssueFilter, type SpeechIssueState } from "./SpeechIssues";
 import { clockLabel } from "../../timeline/WorkspaceTimeline";
@@ -115,6 +116,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   const [selectedTrack, setSelectedTrack] = useState<string>();
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
+  const managed = useContext(HostContext)?.managedSpeech !== false;
   if (!hasMedia) return null;
   const trackKey = (item: Target) => JSON.stringify([item.assetId, item.stream]);
   const job = jobs.find((item) => trackKey(item) === selectedTrack)
@@ -125,6 +127,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
     ?? jobs.find((item) => item.failed || item.review)
     ?? jobs[0];
   const target = job ?? fallback;
+  const subtitle = !managed && error && target && !loading && !hasText && !hasSubtitle?.(target) ? subtitleFor?.(target) : undefined;
   const { paused, pausing, active, manual, waitingForResume } = speechTrackState(job);
   const stage = job ? nextStage(job) : "transcribe";
   const counts = job && stageProgress(job, stage);
@@ -261,7 +264,8 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         </div>
         {timingPath && <PerformanceDetails visible={visible} path={timingPath} />}
     </div>
-    {blocked && target && onControl && error?.includes("语音组件") && <ComponentManager key={trackKey(target)} suggest={!hasText && !loading && !hasSubtitle?.(target)} onSubtitle={subtitleFor?.(target)} onReady={() => void run(failed ? "retry_failed" : "enqueue")} />}
+    {blocked && target && onControl && error?.includes("语音组件") && (managed ? <ComponentManager key={trackKey(target)} suggest={!hasText && !loading && !hasSubtitle?.(target)} onSubtitle={subtitleFor?.(target)} onReady={() => void run(failed ? "retry_failed" : "enqueue")} /> :
+      subtitle && <button type="button" className="speech-progress-action" onClick={subtitle}>选择已有字幕</button>)}
     {primary && target && onControl && <button className="speech-progress-action" type="button"
       data-action={primary.op} disabled={pausing || !!busy}
       onClick={() => void run(primary.op)} title={label ? `${primary.label} · ${label}` : undefined}>

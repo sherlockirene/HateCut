@@ -22,7 +22,14 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
         id: install
+      - name: Check platform controls, shortcuts and recovery
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: >-
+          pnpm exec vitest run src/platform/hostCapabilities.test.ts src/platform/componentUpdateFlow.test.tsx
+          src/features/projects/ProjectHome.test.tsx src/features/projects/storage/StorageDialog.test.tsx
+          src/features/manuscript/speech/SpeechProgress.test.tsx
       - run: pnpm exec tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: pnpm exec vite build
         id: frontend
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
