@@ -152,6 +152,25 @@ fn notify(path: &Path, deadline: Instant) -> bool {
     launch(path, deadline)
 }
 
+#[cfg(windows)]
+fn launch(path: &Path, deadline: Instant) -> bool {
+    if Instant::now() >= deadline {
+        return false;
+    }
+    let Some(desktop) = super::windows_bundle::desktop() else {
+        return false;
+    };
+    Command::new(&desktop)
+        .arg(path)
+        .current_dir(desktop.parent().unwrap())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+#[cfg(not(windows))]
 fn launch(path: &Path, deadline: Instant) -> bool {
     // Do not guess an app by display name, reach an old private install or use
     // a developer checkout as an installed application. No shell interpolation.

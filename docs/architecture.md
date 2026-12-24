@@ -192,3 +192,8 @@ Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scr
 ### 后台控制台进程
 
 `background_command` 在 Windows 为媒体工具、语音进程、下载器和 CLI 版本检查统一设置 CREATE_NO_WINDOW。媒体命令由 `media/ffmpeg.rs` 枚举，`audio/pcm_cache.rs` 复用同一入口。各调用方继续管理管道、错误、取消和等待。用户主动打开的资源管理器及文本编辑器保留原启动方式。
+
+
+### Windows 安装版与用户 CLI
+
+`agent/windows_bundle.rs` 记录并核验安装目录、桌面程序、CLI 和原生语音依赖。用户 CLI 通过 `components/windows.rs` 复用安装版语音程序，通过 `agent/speech_handoff.rs` 冷启动桌面。已有实例沿用共享收件箱。媒体工具名由 `media/ffmpeg.rs` 统一提供。全量播放缓存沿用 `audio/pcm_cache/retained.rs` 的预留与补齐逻辑，Windows 通过 GetDiskFreeSpaceExW 检查目标卷的可用空间。

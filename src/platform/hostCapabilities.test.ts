@@ -6,7 +6,7 @@ test("桌面能力同时取决于桥接和系统，移动宿主不启用桌面�
   expect(hostCapabilities(true, "MacIntel")).toMatchObject({ desktop: true, appUpdates: true, managedSpeech: true, referenceModels: true, storageCleanup: true, trash: true });
   expect(hostCapabilities(false, "Win32")).toMatchObject({ desktop: false, trash: false, storageCleanup: false });
   expect(hostCapabilities(true, "Linux x86_64").trash).toBe(false);
-  expect(hostCapabilities(true, "Windows NT 10.0")).toMatchObject({ trash: true, storageUninstall: false, foreground: false });
+  expect(hostCapabilities(true, "Windows NT 10.0")).toMatchObject({ trash: true, storageUninstall: false, foreground: true });
   for (const platform of ["iPhone", "iPad", "Linux Android", "MacIntel Mobile/15E148"]) {
     expect(hostCapabilities(true, platform).desktop).toBe(false);
   }

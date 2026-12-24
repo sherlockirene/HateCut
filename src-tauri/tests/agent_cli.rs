@@ -30,6 +30,8 @@ fn help_progressively_discloses_agent_commands_without_a_project() {
     assert!(!patch.contains("wave play-series"));
     assert!(text(&["help", "advanced"]).contains("speech"));
     assert!(text(&["wave", "play-series", "--help"]).contains("--follow-latest"));
+    assert!(text(&["speech", "run", "--help"]).contains("Windows 安装版支持受管模型"));
+    assert!(text(&["agent", "install", "--help"]).contains("重新连接"));
     let components = text(&["components", "select", "--help"]);
     assert!(components.contains("apple-coreml") && components.contains("onnx-cpu"));
 }
@@ -872,35 +874,39 @@ fn killing_a_real_cli_call_releases_its_activity_lock() {
     running.unwrap().0.try_lock_shared().unwrap();
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn agent_installs_media_pair_and_protects_local_changes() {
     use std::fs;
     let home = tempfile::tempdir().unwrap();
     let bundle = tempfile::tempdir().unwrap();
-    let cli = bundle.path().join("podcastctl");
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let ffmpeg = format!("ffmpeg{suffix}");
+    let ffprobe = format!("ffprobe{suffix}");
+    let cli = bundle.path().join(format!("podcastctl{suffix}"));
     fs::copy(env!("CARGO_BIN_EXE_podcastctl"), &cli).unwrap();
     let pair = bundle.path().join("PodcastMedia");
     fs::create_dir(&pair).unwrap();
     let install = || {
         let output = Command::new(&cli)
             .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
             .args(["agent", "install"])
             .output()
             .unwrap();
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    fs::write(pair.join("ffmpeg"), "first").unwrap();
+    fs::write(pair.join(&ffmpeg), "first").unwrap();
     assert_eq!(install()["error"]["code"], "AGENT_CLI_MISSING");
-    fs::write(pair.join("ffprobe"), "probe").unwrap();
+    fs::write(pair.join(&ffprobe), "probe").unwrap();
     let result = install();
     let installed =
         Path::new(result["result"]["cliPath"].as_str().unwrap()).with_file_name("PodcastMedia");
-    assert_eq!(fs::read(installed.join("ffprobe")).unwrap(), b"probe");
-    fs::write(pair.join("ffmpeg"), "second").unwrap();
+    assert_eq!(fs::read(installed.join(&ffprobe)).unwrap(), b"probe");
+    fs::write(pair.join(&ffmpeg), "second").unwrap();
     assert_eq!(install()["ok"], true);
-    assert_eq!(fs::read(installed.join("ffmpeg")).unwrap(), b"second");
-    fs::write(installed.join("ffprobe"), "custom").unwrap();
+    assert_eq!(fs::read(installed.join(&ffmpeg)).unwrap(), b"second");
+    fs::write(installed.join(&ffprobe), "custom").unwrap();
     assert_eq!(install()["error"]["code"], "AGENT_INSTALL_CONFLICT");
-    assert_eq!(fs::read(installed.join("ffprobe")).unwrap(), b"custom");
+    assert_eq!(fs::read(installed.join(&ffprobe)).unwrap(), b"custom");
 }

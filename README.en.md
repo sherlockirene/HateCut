@@ -66,7 +66,7 @@ Earlier ONNX results with 0.1.24: **9:58.0** on the M4 Mac mini and **17:28.6** 
 
 ## Development and licensing
 
-HateCut currently runs on macOS. Install Xcode Command Line Tools and run `pnpm run dev`, or use `bash scripts/bootstrap.sh` without pnpm. Development builds require FFmpeg and ffprobe for the demo, import, playback, and export.
+HateCut runs on macOS, with a Windows x64 installer in testing. Install Xcode Command Line Tools and run `pnpm run dev`, or use `bash scripts/bootstrap.sh` without pnpm. Development builds require FFmpeg and ffprobe for the demo, import, playback, and export.
 
 [Contributing](CONTRIBUTING.md) · [Report a problem](CONTRIBUTING.md#反馈问题) · [Security](SECURITY.md)
 

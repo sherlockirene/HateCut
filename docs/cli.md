@@ -136,6 +136,10 @@ bash scripts/native-speech/compare-asr.sh --profile-ort --input "/path/录音.mk
 | `agent skill-restore --id TICKET --apply` | 确认替换已有本机修改；先备份到安装技能目录之外，返回备份路径。ticket 来自当前 `agent skill-status`；状态过期或本机版本较新时拒绝（`AGENT_SKILL_CHANGED`）。 |
 | `agent handoff --project PATH` | 返回 `prompt`，包含本机 CLI 和工程路径。桌面通过同一接口生成提示并复制。 |
 
+Windows x64 安装后，在应用内连接 Codex 或运行安装目录中的 `podcastctl.exe agent install`。用户 CLI 位于 `%USERPROFILE%\.local\share\podcast-desktop\agent\podcastctl.exe`。它带有自己的 FFmpeg 和 ffprobe，语音程序、DLL 和模型沿用安装版。保留安装目录，升级或移动后从新安装版重新连接，用 `agent status` 检查 connected。
+
+Windows 上，已连接的用户 CLI 执行 `project from-audio` 或 `speech handoff` 可在必要时启动已校验的安装版。随包 CLI 不主动冷启动。创建工程时，desktop.delivery 的 sent 表示已请求启动，received 表示运行中的桌面已接收，两者都不保证转写完成。关闭首页的自动聚焦偏好仍可接收交接。
+
 macOS 应用包内的 CLI 位于 `Contents/MacOS/podcastctl`。安装后可直接调用用户级固定路径。项目路径可从桌面复制，命令执行仍受 Agent 的本地访问权限约束。
 
 ## 从一句话开始
@@ -430,7 +434,7 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 | 命令 | 用途 |
 | --- | --- |
-| `speech handoff --project P --project-id ID` | 将主序列缺文稿的工程快速交给 macOS HateCut，使用现有桌面执行者和持久队列，不切换编辑窗口。不猜工程，不下载模型，不等待正文完成。返回 path、projectId、state、detail；只有 started 表示已被领取，queued 可能仍需在桌面打开该工程。其余结果为 ready、empty、pending、paused、failed 或 missingModels。重复请求不重排既有任务。 |
+| `speech handoff --project P --project-id ID` | 将主序列缺文稿的工程快速交给 HateCut 桌面端，使用现有桌面执行者和持久队列，不切换编辑窗口。不猜工程，不下载模型，不等待正文完成。返回 path、projectId、state、detail；只有 started 表示已被领取，queued 可能仍需在桌面打开该工程。其余结果为 ready、empty、pending、paused、failed 或 missingModels。重复请求不重排既有任务。 |
 | `speech prepare` | 为已有字幕的音轨补排对齐任务，并为主序列缺少任务的纯音频轨补排转写。已安装标点时为转写轨补排缺失的标点块，不改变已有任务状态。桌面打开共享工程会执行同一操作。 |
 | `speech run` | 在当前进程执行队列，空闲时自动复核可验证的接缝冲突。同一候选在相同模型和修复策略下只自动复核一次。跨接缝复转写能验证单字与后文连续时，只补上缺失文字并排队对齐和补标点。另一进程正在执行时返回当前状态。 |
 | `speech run --keep-warm` | 预热已有素材工程的中文字级对齐模型。没有待处理任务时仍保留约 15 秒，便于验证后续请求复用；打开的桌面工程会续租。 |

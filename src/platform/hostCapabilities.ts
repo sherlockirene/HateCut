@@ -14,7 +14,7 @@ export function hostCapabilities(native: boolean, host = system()) {
   return {
     desktop,
     appUpdates: mac,
-    foreground: mac,
+    foreground: mac || windows,
     managedSpeech: mac || windows,
     referenceModels: mac,
     storageUninstall: mac,

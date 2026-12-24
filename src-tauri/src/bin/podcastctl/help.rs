@@ -58,8 +58,8 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   speech repair-review --asset ID --stream INDEX [--stage STAGE]
   speech repair-start --asset ID --stream INDEX
   speech apply-start-repairs --asset ID --stream INDEX --input PROJECT
-  speech handoff --project FILE --project-id ID   交给桌面转写，不等待完成
-  speech run [--keep-warm]                 Windows 需自配语音适配器，缺配置时保留队列
+  speech handoff --project FILE --project-id ID   交给桌面转写，不等待完成。Windows 已连接的用户 CLI 可启动安装版
+  speech run [--keep-warm]                 Windows 安装版支持受管模型，显式配置优先，缺模型时保留队列
   track add-mark --asset ID --stream INDEX --base-revision N --input mark.json
   track set-structure --asset ID --stream INDEX --base-revision N --input entry.json
   track delete-words --asset ID --stream INDEX --base-revision N --input ids.json
@@ -162,7 +162,7 @@ const ADVANCED: &str = "进阶命令 · podcastctl GROUP --help 查看参数
 ";
 
 const AGENT: &str = "  agent status                        检查本机 CLI 和 Skill
-  agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill
+  agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill，Windows 安装版升级后请重新连接 Codex
   agent skill-status                  只读核对已安装和内置 Skill 版本
   agent skill-open                    用系统打开 Skill 安装根目录
   agent skill-restore --apply --id TICKET  确认备份并恢复有本机修改的 Skill

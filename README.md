@@ -2,7 +2,7 @@
 
 **爱播客，恨剪辑。** · [English](README.en.md)
 
-HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。录音在 Mac 上转成文字，删掉一句话，对应的音频就跟着剪掉。想把结尾的精彩片段挪到开场？移动那段文字，按播放键就能听到效果。原始录音始终保留。
+HateCut 是一款面向中文播客和长篇访谈的 桌面音频编辑器。录音在本机转成文字，删掉一句话，对应的音频就跟着剪掉。想把结尾的精彩片段挪到开场？移动那段文字，按播放键就能听到效果。原始录音始终保留。
 
 [**下载 Mac 版**](https://github.com/sherlockirene/HateCut/releases/latest) · [体验示例](docs/first-edit.md) · [用 Codex 剪辑](#用-codex-剪辑) · [参与开发](CONTRIBUTING.md)
 
@@ -70,7 +70,7 @@ HateCut 是一款面向中文播客和长篇访谈的 macOS 音频编辑器。�
 
 ## 开发与反馈
 
-目前支持 macOS（Apple 芯片和 Intel）。Windows、Linux、浏览器、iOS 和 Android 在后续计划中。
+目前支持 macOS（Apple 芯片和 Intel）。[Windows x64 安装版](docs/windows-speech.md)正在内测。Linux、浏览器、iOS 和 Android 在后续计划中。
 
 安装 Xcode 命令行工具后运行 `pnpm run dev`。没有 pnpm 时运行 `bash scripts/bootstrap.sh`。从源码运行时，打开示例、导入、试听和导出还需要 FFmpeg 和 ffprobe。
 

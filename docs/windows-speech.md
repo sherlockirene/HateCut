@@ -1,4 +1,8 @@
-# Windows x64 本地转写与字级对齐（G4 内测）
+# Windows x64 本地转写与字级对齐（内测）
+
+连接 Codex 后，用户级 CLI 与桌面共享已安装的语音组件。升级后从应用内重新连接，缺少运行库时先修复应用安装。详见 [CLI 参考](cli.md)。
+
+Windows Baseline 的推送检查只运行功能验收。需要额外测量时，在 Run workflow 勾选 performance。
 
 ## 首次使用
 
