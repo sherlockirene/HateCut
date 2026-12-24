@@ -68,13 +68,13 @@ test("原生项目只用同一删除确认说明如何停止后台任务，浏�
   expect(deletePrompt("浏览器项目").description).not.toContain("后台音频处理");
 });
 
-test("Windows 首页保留存储盘点和组件说明，不加载更新入口", () => {
+test("Windows 首页提供缓存清理和模型管理，不加载更新入口", () => {
   const page = (host: string) => renderToStaticMarkup(
     <HostContext.Provider value={hostCapabilities(true, host)}>
       <ProjectHome projects={[]} onImport={() => {}} onConnectCodex={async () => ""}
         onOpen={async () => {}} onManage={async () => {}} />
     </HostContext.Provider>);
-  expect(page("Win32")).toContain("存储用量");
+  expect(page("Win32")).toContain("存储用量与缓存清理");
   expect(page("Win32")).toContain("模型与组件");
   expect(page("Win32")).not.toMatch(/检查更新|存储与卸载/);
   expect(page("MacIntel")).toContain("检查更新");

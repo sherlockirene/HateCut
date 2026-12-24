@@ -113,7 +113,7 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_storage_cli
       - name: Verify storage boundaries and directory junction rejection
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib storage::boundaries
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib storage::boundaries -- --skip windows_project_cache_requires_preview
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: archive
         with:
@@ -162,6 +162,8 @@ jobs:
       - name: Test tool selection and MKV extraction
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib media::ffmpeg
+      - name: Verify Windows project cache cleanup and locked files
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- windows_project_cache_requires_preview home_audio_clear_after_drain
       - name: Import tracks, edit subtitles, preview, export WAV, undo and relink
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         timeout-minutes: 15

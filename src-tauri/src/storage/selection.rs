@@ -21,6 +21,8 @@ pub(crate) struct Stamp {
     pub len: u64,
     #[cfg(unix)]
     id: (u64, u64, i64, i64, u64),
+    #[cfg(windows)]
+    id: windows_file::Identity,
     modified: std::time::SystemTime,
 }
 
@@ -35,6 +37,8 @@ impl Stamp {
             len: m.len(),
             #[cfg(unix)]
             id: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.nlink()),
+            #[cfg(windows)]
+            id: windows_file::identity(path)?,
             modified: m.modified().map_err(failed)?,
         })
     }
@@ -47,7 +51,12 @@ impl Stamp {
         if m.nlink() != 1 {
             return Err(unsafe_path());
         }
-        Self::new(path)
+        let stamp = Self::new(path)?;
+        #[cfg(windows)]
+        if stamp.id.links != 1 {
+            return Err(unsafe_path());
+        }
+        Ok(stamp)
     }
     pub fn verify(&self) -> Result<()> {
         check(&self.path)?;
@@ -96,7 +105,14 @@ impl Stamp {
         )
         .map_err(|err| failed(err.into()))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    fn unlink_at(&self, directory: bool) -> Result<()> {
+        if directory {
+            return Err(unsafe_path());
+        }
+        windows_file::unlink(&self.path, &self.id)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn unlink_at(&self, _: bool) -> Result<()> {
         Err(unsafe_path())
     }
@@ -494,14 +510,20 @@ pub(super) fn select(
     if !matches!(op, "inspect" | "clean")
         || known.len() > projects::LIMIT
         || selected.len() > projects::LIMIT + 8
-        || !cfg!(target_os = "macos")
+        || !(cfg!(target_os = "macos") || (cfg!(windows) && scoped == Some(ID)))
     {
         return Err(unsafe_path());
     }
     if apply && op == "inspect" {
         return Err(unsafe_path());
     }
-    let (rows, bytes, project_bytes) = if let Some(id) = scoped {
+    let (rows, bytes, project_bytes) = if cfg!(windows) {
+        let (mut rows, total) = local_rows(&AppDirs::current()?)?;
+        let projects = projects::rows(&known, home, scoped)?;
+        let project_bytes = projects.iter().map(|r| r.bytes).sum::<u64>();
+        rows.extend(projects);
+        (rows, total, project_bytes)
+    } else if let Some(id) = scoped {
         scoped::inventory(home, id, namespace, &known)?
     } else {
         inventory(home, namespace, &known)?

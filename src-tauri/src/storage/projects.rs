@@ -19,10 +19,14 @@ pub(crate) fn register_project(path: &Path) -> Option<String> {
     if !path.is_absolute()
         || !is_project_file(path)
         || check(path).is_err()
-        || fs::canonicalize(path).ok()?.as_path() != path
+        || (!cfg!(windows) && fs::canonicalize(path).ok()?.as_path() != path)
     {
         return None;
     }
+    #[cfg(windows)]
+    let canonical = path.canonicalize().ok()?;
+    #[cfg(windows)]
+    let path = canonical.as_path();
     let mut known = KNOWN.lock().ok()?;
     let id = known
         .iter()
@@ -128,6 +132,7 @@ fn row(id: &str, path: &Path, home: &Path, scoped: Option<&str>) -> Result<Optio
     }
     let app = AppDirs::resolve(home, ID)?.data;
     let internal = path.starts_with(&app)
+        || (cfg!(windows) && app.canonicalize().is_ok_and(|dir| path.starts_with(dir)))
         || path.starts_with(home.join(".local/share/podcast-desktop"))
         || ["Caches", "WebKit", "HTTPStorages", "Logs"]
             .iter()

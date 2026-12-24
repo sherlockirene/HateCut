@@ -3,6 +3,8 @@ mod projects;
 mod scoped;
 mod selection;
 mod webkit;
+#[cfg(windows)]
+mod windows_file;
 
 use crate::distribution::AppDirs;
 use crate::live::{Error, Result};
@@ -160,6 +162,11 @@ fn local_inventory(dirs: &AppDirs, op: &str, apply: bool) -> Result<Value> {
     if op != "inspect" || apply {
         return Err(Error::new("STORAGE_SCOPE", "Windows 仅支持只读存储盘点。"));
     }
+    let (rows, total) = local_rows(dirs)?;
+    Ok(json!({"scoped":true,"items":rows,"bytes":total,"projectBytes":0,"cleanableBytes":0}))
+}
+
+fn local_rows(dirs: &AppDirs) -> Result<(Vec<selection::Row>, u64)> {
     let mut rows = Vec::new();
     let mut total = 0_u64;
     for (id, name, path) in [
@@ -179,7 +186,7 @@ fn local_inventory(dirs: &AppDirs, op: &str, apply: bool) -> Result<Value> {
             bytes,
         ));
     }
-    Ok(json!({"scoped":true,"items":rows,"bytes":total,"projectBytes":0,"cleanableBytes":0}))
+    Ok((rows, total))
 }
 
 pub fn run(op: &str, apply: bool) -> Result<Value> {
@@ -365,7 +372,7 @@ pub async fn storage_action(
         None
     };
     let (mut result, disk) = tauri::async_runtime::spawn_blocking(move || {
-        if cfg!(windows) {
+        if cfg!(windows) && !matches!(op.as_str(), "inspect" | "clean") {
             return run(&op, apply).map(|view| (view, false));
         }
         let home = home()?;
@@ -374,7 +381,7 @@ pub async fn storage_action(
         if matches!(op.as_str(), "inspect" | "clean") {
             return selection::select(
                 &home,
-                SCOPED,
+                if cfg!(windows) { Some(ID) } else { SCOPED },
                 namespace,
                 window,
                 &op,

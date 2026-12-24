@@ -15,7 +15,8 @@ export function hostCapabilities(native: boolean, host = system()) {
     appUpdates: mac,
     foreground: mac,
     managedSpeech: mac,
-    storageCleanup: mac,
+    storageUninstall: mac,
+    storageCleanup: mac || (desktop && /Win32|Win64|Windows NT/i.test(host)),
     trash: mac,
   };
 }

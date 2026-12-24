@@ -6,13 +6,13 @@ import { useStorageDialog } from "./useStorageDialog";
 import "../../components/ComponentManager.css";
 import "./StorageDialog.css";
 
-type Props = { readOnly?: boolean; disabled: boolean; projects?: ProjectEntry[]; onRefresh?: () => void };
+type Props = { canUninstall?: boolean; readOnly?: boolean; disabled: boolean; projects?: ProjectEntry[]; onRefresh?: () => void };
 
-export default function StorageDialog({ readOnly, disabled, projects = [], onRefresh }: Props) {
+export default function StorageDialog({ canUninstall = true, readOnly, disabled, projects = [], onRefresh }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useId();
-  const title = readOnly ? "存储用量" : labels.inspect;
+  const title = readOnly ? "存储用量" : canUninstall ? labels.inspect : "存储用量与缓存清理";
   const { action, plan, selected, results, status, error, isRunning, load, toggle } = useStorageDialog(projects, onRefresh);
   const busy = Boolean(status);
   useLayoutEffect(() => {

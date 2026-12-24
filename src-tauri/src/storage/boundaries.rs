@@ -96,3 +96,75 @@ fn mac_roots_preserve_each_channel() {
         assert_eq!(dirs.cache, tmp.path().join("Library/Caches").join(id));
     }
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn cache_cleanup_rejects_replacements_and_multiple_links() {
+    use super::selection::Stamp;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().canonicalize().unwrap();
+    let file = dir.join("缓存.bin");
+    fs::write(&file, b"data").unwrap();
+    let original = Stamp::ordinary(&file).unwrap();
+    let backup = dir.join("original");
+    fs::rename(&file, &backup).unwrap();
+    fs::write(&file, b"keep").unwrap();
+    assert!(original.unlink().is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"keep");
+    let link = dir.join("copy");
+    fs::hard_link(&file, &link).unwrap();
+    assert!(Stamp::ordinary(&file).is_err());
+    fs::remove_file(link).unwrap();
+    Stamp::ordinary(&file).unwrap().unlink().unwrap();
+    assert!(!file.exists());
+    assert_eq!(fs::read(backup).unwrap(), b"data");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_project_cache_requires_preview_and_preserves_originals() {
+    use crate::{live::Store, pcm_cache};
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let db = home.join("外部工程.podedit");
+    let audio = home.join("录音.flac");
+    fs::copy("resources/intro-demo/recording.flac", &audio).unwrap();
+    let store = Store::create_empty(&db).unwrap();
+    store.add_asset(&audio, None).unwrap();
+    drop(store);
+    let cache = pcm_cache::directory(&db);
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("guard"), []).unwrap();
+    let peaks = cache.join(format!("{}.peaks", "a".repeat(64)));
+    fs::write(&peaks, b"generated").unwrap();
+    fs::write(cache.join("keep.txt"), b"keep").unwrap();
+    let id = register_project(&db).unwrap();
+    let clean = |apply, token, approval, pending: &mut Option<selection::Permit>| {
+        selection::select(
+            &home,
+            Some(ID),
+            None,
+            "main".into(),
+            "clean",
+            apply,
+            vec![id.clone()],
+            vec![id.clone()],
+            token,
+            approval,
+            pending,
+        )
+    };
+    assert!(clean(true, None, None, &mut None).is_err());
+    let mut pending = None;
+    let (preview, _) = clean(false, None, None, &mut pending).unwrap();
+    assert!(peaks.exists());
+    let (result, _) = clean(
+        true,
+        Some(preview["token"].as_str().unwrap().into()),
+        pending.take(),
+        &mut pending,
+    )
+    .unwrap();
+    assert_eq!(result["results"][0]["success"], true, "{result}");
+    assert!(!peaks.exists() && db.exists() && audio.exists() && cache.join("keep.txt").exists());
+}

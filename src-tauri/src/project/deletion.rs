@@ -582,12 +582,6 @@ impl Store {
     }
 
     pub(crate) fn home_clear(path: &Path, owner: &str) -> Result<u64> {
-        if cfg!(windows) {
-            return Err(Error::new(
-                "STORAGE_SCOPE",
-                "Windows 暂不支持清理工程缓存。",
-            ));
-        }
         let path = checked(path)?;
         let guard = Maintenance::lock(&path, owner)?;
         ensure_detached(&path)?;
@@ -609,6 +603,8 @@ impl Store {
             }
             let _pcm = lock_if_present(&cache.join("guard"))?.ok_or_else(unsafe_path)?;
             let snapshot = Store::open(&path)?.snapshot()?;
+            #[cfg(windows)]
+            let cache = cache.canonicalize().map_err(io)?;
             if snapshot.assets.iter().any(|a| {
                 a.path.starts_with(&cache)
                     || a.path.canonicalize().is_ok_and(|p| p.starts_with(&cache))
