@@ -241,3 +241,26 @@ it("Windows 不覆盖外部语音配置，移除需确认", async () => {
   expect(requests()[1][1]).toMatchObject({ op: "remove", id: "speech" });
   expect(panel.element.allText).not.toContain("下载并安装");
 });
+
+it("Windows 后台下载跨页面显示进度，重新打开不会重复安装", async () => {
+  vi.useFakeTimers();
+  try {
+    const task = deferred<unknown>();
+    const local = { models: [], windowsSpeech: { installed: false, download: 100 }, override: false };
+    fixture.invoke.mockResolvedValueOnce(local).mockReturnValueOnce(task.promise)
+      .mockResolvedValue({ ...local, windowsSpeech: { ...local.windowsSpeech, progress: { received: 37, total: 100 } } });
+    await panel.render(<ComponentManager />);
+    await press("模型与组件");
+    await press("下载并安装");
+    await press("后台继续");
+    await panel.render(null);
+    await panel.render(<ComponentManager />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    const visible = panel.element.allText;
+    await press("查看下载进度 37%");
+    await act(async () => task.resolve({ ...local, windowsSpeech: { installed: true, download: 100 } }));
+    expect(visible).toContain("查看下载进度 37%");
+    expect(panel.element.allText).toContain("已安装");
+    expect(requests().filter(([, args]) => args.op === "setup")).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
+});

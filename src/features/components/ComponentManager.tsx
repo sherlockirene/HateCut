@@ -7,6 +7,7 @@ import { AudioLines, PackageOpen, Text, X, Cpu, ScanText, Activity, Captions, Tr
 import { formatCacheBytes } from "../projects/projectFiles";
 import { asrPresentation, asrProfiles, isAsr, type AsrId } from "./asrChoices";
 import { NativeProfileControl } from "./NativeProfileControl";
+import { runSpeechDownload, useSpeechDownload } from "./useSpeechDownload";
 import "./ComponentManager.css";
 
 const options = {
@@ -67,7 +68,19 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const asrHeading = useId();
   const referenceDialog = useRef<HTMLDialogElement>(null);
   const referenceCancel = useRef<HTMLButtonElement>(null);
-  const [state, setState] = useState<State>();
+  const [localState, setState] = useState<State>();
+  const download = useSpeechDownload();
+  const state = download?.catalog ?? localState;
+  const result = download?.result;
+  useEffect(() => {
+    if (!result) return;
+    setError("");
+    void result.then(next => {
+      if (mounted.current) setState(next);
+    }, error => {
+      if (mounted.current) report(error);
+    });
+  }, [result]);
   const [profiles, setProfiles] = useState<NativeProfiles>();
   const [switching, setSwitching] = useState(false);
   const profileSequence = useRef(0);
@@ -79,7 +92,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const [expanded, setExpanded] = useState<Id>();
   const [queued, setQueued] = useState<Id[]>([]);
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState<Id>();
+  const [localBusy, setBusy] = useState<Id>();
+  const busy = download ? "sensevoice" : localBusy;
   const [batch, setBatch] = useState<Id[]>([]);
   const [pausing, setPausing] = useState(false);
   const pauseRequested = useRef<Id | undefined>(undefined);
@@ -223,32 +237,22 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const windows = state?.windowsSpeech;
   const unavailable = platformIssue(state);
   async function manageWindows(op: "setup" | "repair" | "remove") {
-    if (running) return;
-    setBusy("sensevoice");
+    if (running || !state) return;
     setConfirm(undefined);
     setError("");
-    let active = true;
-    const timer = window.setInterval(() => {
-      void request("list").then(next => {
-        if (active && mounted.current) setState(next);
-      }).catch(() => { /* The operation reports its own error. */ });
-    }, 900);
     try {
-      const next = await request(op, "speech");
-      if (!mounted.current) return;
+      const next = await runSpeechDownload(op, state);
+      if (!mounted.current || !next) return;
       setState(next);
-      window.dispatchEvent(new Event("podcast-components-changed"));
       if (op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
         ref.current?.close();
         ready.current();
       }
-    } catch (e) { report(e); }
-    finally {
-      active = false;
-      window.clearInterval(timer);
-      setBusy(undefined);
-    }
+    } catch (e) { if (mounted.current) report(e); }
   }
+  const progress = windows?.progress;
+  const taskLabel = download && download.op !== "remove" ? "查看下载进度" +
+    (progress?.total ? " " + Math.min(100, Math.floor(100 * progress.received / progress.total)) + "%" : "") : undefined;
   const items = rows(state);
   const installed = installedIds(items);
   const missing = modelQueue("all", installed, state?.asrModel);
@@ -596,8 +600,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
 
   return <>
-    <button type="button" className="component-open" title={onReady ? "安装语音组件" : "模型与组件"} onClick={() => void show()}>
-      <PackageOpen size={15} aria-hidden />{onReady ? "安装语音组件" : "模型与组件"}
+    <button type="button" className="component-open" title={taskLabel ?? (onReady ? "安装语音组件" : "模型与组件")} onClick={() => void show()}>
+      <PackageOpen size={15} aria-hidden />{taskLabel ?? (onReady ? "安装语音组件" : "模型与组件")}
     </button>
     <dialog ref={ref} className="component-manager" aria-label="模型与组件"
       onClose={() => {
