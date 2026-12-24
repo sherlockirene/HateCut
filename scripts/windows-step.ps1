@@ -1,6 +1,10 @@
 # Pipeline output is reserved for the caller's JSON. Always bound both process
 # exit and pipe EOF: a launcher can exit while a descendant holds a pipe.
-function Invoke-Step([string]$Label, [int]$Seconds, [string]$File) {
+function Invoke-Step {
+  # No named parameters: PowerShell would consume the child's -File or
+  # abbreviated switches before we can forward them.
+  $Label, $Seconds, $File, $options = $args
+  if (!$File -or [int]$Seconds -le 0) { throw "Invalid step: $Label" }
   $info = [Diagnostics.ProcessStartInfo]::new($File)
   $info.UseShellExecute = $false
   $info.RedirectStandardInput = $true
@@ -9,12 +13,12 @@ function Invoke-Step([string]$Label, [int]$Seconds, [string]$File) {
   $info.StandardOutputEncoding = $info.StandardErrorEncoding = [Text.Encoding]::UTF8
   if ($Label -in 'install','uninstall') {
     # NSIS requires the last directory switch to be unquoted, including spaces.
-    $info.Arguments = $args -join ' '
+    $info.Arguments = $options -join ' '
   } else {
-    foreach ($value in $args) { $info.ArgumentList.Add([string]$value) }
+    foreach ($value in $options) { $info.ArgumentList.Add([string]$value) }
   }
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  Write-Host "BEGIN [$Label] limit=${Seconds}s"
+  Write-Host "BEGIN [$Label] exe=$File limit=${Seconds}s"
   $child = [Diagnostics.Process]::Start($info)
   try {
     Write-Host "RUN [$Label] pid=$($child.Id)"
