@@ -154,7 +154,7 @@ dialog.component-manager .component-provider {
 }
 
 .component-bottom button:first-child { margin-inline-end: auto; }
-.component-settings { margin-top: 16px; color: var(--text-muted); }
+.component-settings { overflow-wrap: anywhere; margin-top: 16px; color: var(--text-muted); }
 .component-settings summary { cursor: pointer; width: fit-content; }
 
 .component-manager .component-actions { flex-wrap: wrap; }
@@ -217,7 +217,8 @@ dialog.component-manager button.component-primary.component-install { padding-in
   .component-manager .component-engine .component-actions { max-width: 48%; }
 }
 
-.component-summary > div { min-width: 0; }
+.component-summary > div { min-width: 0; overflow-wrap: anywhere; }
+.component-manager > progress { max-width: 100%; }
 dialog.component-reference-confirm { width: min(420px, calc(100vw - 32px)); }
 .component-reference-confirm h2 { margin-bottom: 8px; }
 .component-reference-confirm a { color: var(--accent-text); text-underline-offset: 3px; }
