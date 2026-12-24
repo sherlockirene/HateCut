@@ -10,7 +10,7 @@ class Target extends EventTarget {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-test("输入框和输入法保留原生操作，正文快捷键可撤销、重做和取消暂存", () => {
+test.each(["metaKey", "ctrlKey"])("%s 输入框和输入法保留原生操作，正文快捷键可撤销、重做和取消暂存", modifier => {
   vi.stubGlobal("Element", Target);
   const travel = vi.fn();
   const cancelCut = vi.fn();
@@ -28,7 +28,7 @@ test("输入框和输入法保留原生操作，正文快捷键可撤销、重�
   renderToStaticMarkup(<Probe />);
   const press = (key: string, field = false, isComposing = false, shiftKey = false) => {
     const preventDefault = vi.fn();
-    handle({ key, target: new Target(field), nativeEvent: { isComposing }, metaKey: key !== "Escape",
+    handle({ key, target: new Target(field), nativeEvent: { isComposing }, [modifier]: key !== "Escape",
       shiftKey, preventDefault } as unknown as KeyboardEvent);
     return preventDefault;
   };

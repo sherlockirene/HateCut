@@ -118,7 +118,8 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   const panel = useRef<HTMLDivElement>(null);
   const host = useContext(HostContext);
   const managed = host?.managedSpeech !== false;
-  const externalSpeech = host?.desktop && !managed && error?.includes("语音组件");
+  const showFallback = host?.referenceModels === false;
+  const missingSpeech = host?.desktop && showFallback && error?.includes("语音组件");
   if (!hasMedia) return null;
   const trackKey = (item: Target) => JSON.stringify([item.assetId, item.stream]);
   const job = jobs.find((item) => trackKey(item) === selectedTrack)
@@ -129,7 +130,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
     ?? jobs.find((item) => item.failed || item.review)
     ?? jobs[0];
   const target = job ?? fallback;
-  const subtitle = !managed && error && target && !loading && !hasText && !hasSubtitle?.(target) ? subtitleFor?.(target) : undefined;
+  const subtitle = showFallback && error && target && !loading && !hasText && !hasSubtitle?.(target) ? subtitleFor?.(target) : undefined;
   const { paused, pausing, active, manual, waitingForResume } = speechTrackState(job);
   const stage = job ? nextStage(job) : "transcribe";
   const counts = job && stageProgress(job, stage);
@@ -142,7 +143,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
 
   const tone = blocked ? "blocked" : paused ? "paused" : active ? "running" : failed || review ? "warning" : "idle";
   let headline = "语音处理完成";
-  if (blocked && externalSpeech) headline = stage === "align" ? "字级对齐不可用"
+  if (blocked && missingSpeech) headline = stage === "align" ? "字级对齐不可用"
     : stage === "transcribe" ? "自动转写不可用" : "语音组件不可用";
   else if (blocked) headline = "语音处理未能启动";
   else if (pausing) headline = "正在暂停";
@@ -260,7 +261,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         {waitingForResume > 0 &&
           <p>已排队 {waitingForResume} 个后台片段，继续处理后开始。</p>}
         {paused && <p>{pausing ? "当前片段处理完后暂停。" : "后台处理已暂停。可以编辑、试听或手动对齐选中内容。"}</p>}
-        {blocked && externalSpeech && <p>可在应用内安装语音模型，或检查已有语音配置。</p>}
+        {blocked && missingSpeech && <p>可在应用内安装语音模型，或检查已有语音配置。</p>}
         {blocked && <p>{error}</p>}
         {failed && paused && !blocked && <p>重试失败片段后，继续处理时才会执行。</p>}
         <div className="speech-panel-actions">
@@ -269,7 +270,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         </div>
         {timingPath && <PerformanceDetails visible={visible} path={timingPath} />}
     </div>
-    {blocked && target && onControl && error?.includes("语音组件") && (managed || externalSpeech) && <ComponentManager key={trackKey(target)} suggest={!loading && !hasSubtitle?.(target) && (!hasText || !!externalSpeech)} onSubtitle={externalSpeech ? subtitle : subtitleFor?.(target)} onReady={() => void run(failed ? "retry_failed" : "enqueue")} />}
+    {blocked && target && onControl && error?.includes("语音组件") && managed && <ComponentManager key={trackKey(target)} suggest={!loading && !hasSubtitle?.(target) && (!hasText || !!missingSpeech)} onSubtitle={missingSpeech ? subtitle : subtitleFor?.(target)} onReady={() => void run(failed ? "retry_failed" : "enqueue")} />}
     {blocked && subtitle && <button type="button" className="speech-progress-action" onClick={subtitle}>选择已有字幕</button>}
     {primary && target && onControl && <button className="speech-progress-action" type="button"
       data-action={primary.op} disabled={pausing || !!busy}

@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import { hostCapabilities, shortcut } from "./hostCapabilities";
 
 test("桌面能力同时取决于桥接和系统，移动宿主不启用桌面入口", () => {
-  expect(hostCapabilities(true, "Win32")).toMatchObject({ desktop: true, appUpdates: false, managedSpeech: false, storageCleanup: true, trash: true });
-  expect(hostCapabilities(true, "MacIntel")).toMatchObject({ desktop: true, appUpdates: true, managedSpeech: true, storageCleanup: true, trash: true });
+  expect(hostCapabilities(true, "Win32")).toMatchObject({ desktop: true, appUpdates: false, managedSpeech: true, referenceModels: false, storageCleanup: true, trash: true });
+  expect(hostCapabilities(true, "MacIntel")).toMatchObject({ desktop: true, appUpdates: true, managedSpeech: true, referenceModels: true, storageCleanup: true, trash: true });
   expect(hostCapabilities(false, "Win32")).toMatchObject({ desktop: false, trash: false, storageCleanup: false });
   expect(hostCapabilities(true, "Linux x86_64").trash).toBe(false);
   expect(hostCapabilities(true, "Windows NT 10.0")).toMatchObject({ trash: true, storageUninstall: false, foreground: false });

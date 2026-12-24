@@ -529,7 +529,8 @@ it("新建工程保留素材与缓存选项，取消和错误都不激活，成�
   expect(calls("active_project")).toEqual([{ path: null }, { path: fileA }]);
 });
 
-it("首页失败的改名和删除不修改列表，删除必须沿用原令牌，另存成功才登记新路径", async () => {
+it.each(["Win32", "MacIntel"])("%s 首页失败的改名和删除不修改列表，删除必须沿用原令牌，另存成功才登记新路径", async platform => {
+  vi.stubGlobal("navigator", { platform, userAgent: platform });
   setRecent(linked(fileB, "旧工程", 1));
   await openHome();
   const id = "source-project:" + fileB;
@@ -545,8 +546,14 @@ it("首页失败的改名和删除不修改列表，删除必须沿用原令牌�
   await act(async () => currentHome().onManage?.(id, "save-as"));
   expect(calls("project_save_as")).toEqual([{ path: fileB, output: "/synthetic/测试另存.podedit" }]);
   expect(readNames()).toEqual(["测试另存", "旧工程"]);
+  expect(currentHome().onPreviewDelete).toBeTypeOf("function");
+  replies.manage = () => { throw new Error("回收失败"); };
+  await act(async () => { await expect(currentHome().onManage?.(id, "delete", "stale")).rejects.toThrow("回收失败"); });
+  expect(readNames()).toEqual(["测试另存", "旧工程"]);
+  expect(calls("project_delete")).toEqual([{ path: fileB, token: "stale" }]);
+  replies.manage = () => {};
   await act(async () => currentHome().onManage?.(id, "delete", "synthetic-receipt"));
-  expect(calls("project_delete")).toEqual([{ path: fileB, token: "synthetic-receipt" }]);
+  expect(calls("project_delete")).toEqual([{ path: fileB, token: "stale" }, { path: fileB, token: "synthetic-receipt" }]);
   expect(readNames()).toEqual(["测试另存"]);
 });
 
