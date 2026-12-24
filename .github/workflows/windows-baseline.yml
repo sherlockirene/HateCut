@@ -256,18 +256,32 @@ jobs:
         run: |
           '{"bundle":{"resources":{"target/windows-media/PodcastMedia/":"PodcastMedia/"}}}' | Set-Content windows-bundle.json
           pnpm exec tauri bundle --bundles nsis --ci --config windows-bundle.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sensevoice.tar.bz2
+          key: windows-asr-${{ hashFiles('scripts/native-speech/inputs.lock.json') }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Prepare optional local CPU transcription and verify model loading
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Path windows-dist/speech/native-speech -Force
+          Copy-Item scripts/setup_windows_asr.py,scripts/configure-speech.py,scripts/speech-worker.py,scripts/sensevoice_provider.py windows-dist/speech
+          Copy-Item scripts/native-speech/inputs.lock.json windows-dist/speech/native-speech
+          Copy-Item docs/windows-speech.md windows-dist/speech
+          python -X utf8 windows-dist/speech/setup_windows_asr.py --archive "$env:RUNNER_TEMP/sensevoice.tar.bz2" --root "$env:RUNNER_TEMP/本地 模型" --output "$env:RUNNER_TEMP/asr.json"
       - name: Install, exercise packaged binaries and uninstall
         timeout-minutes: 5
         run: |
           $packages = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
           if ($packages.Count -ne 1) { throw 'Expected one NSIS installer' }
           ./scripts/test-windows-installer.ps1 -Installer $packages[0].FullName
-          New-Item -ItemType Directory -Path windows-dist
           Copy-Item $packages[0].FullName windows-dist
           Copy-Item src-tauri/target/windows-media/*.tar.xz windows-dist
           Copy-Item src-tauri/target/windows-media/PodcastMedia/build-media-windows.sh windows-dist
-          Get-FileHash windows-dist/* -Algorithm SHA256 | ForEach-Object {
-            "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)"
+          Get-ChildItem windows-dist -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLower())  $([IO.Path]::GetRelativePath((Resolve-Path windows-dist).Path, $_.Path).Replace('\','/'))"
           } | Set-Content windows-dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

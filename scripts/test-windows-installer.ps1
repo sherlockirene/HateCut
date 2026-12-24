@@ -12,6 +12,8 @@ $desktop = $null
 try {
   python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
   if ($LASTEXITCODE) { throw 'Installed edit regression failed' }
+  python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$env:RUNNER_TEMP/asr.json" "$root/PodcastMedia/ffmpeg.exe"
+  if ($LASTEXITCODE) { throw 'Installed CPU transcription failed' }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $demo = "$root\intro-demo\recording.flac"
   & "$root\podcastctl.exe" --help

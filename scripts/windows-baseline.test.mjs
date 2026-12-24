@@ -76,3 +76,11 @@ test("Windows 安装后用随包 CLI 回归缺模型剪辑和示例工程", () =
   expect(workflow).toContain("restore_uses_saved_boundaries_after_transcript_replacement");
   expect(read("./test-windows-installer.ps1")).toContain("test_windows_edit.py");
 });
+
+test("Windows 安装后使用独立配置的真实 CPU 模型转写示例", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const workflow = read("../.github/workflows/windows-baseline.yml");
+  expect(workflow).toContain("setup_windows_asr.py");
+  expect(workflow).toContain("native-speech/inputs.lock.json");
+  expect(read("./test-windows-installer.ps1")).toContain("test_windows_asr.py");
+});

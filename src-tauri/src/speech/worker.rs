@@ -12,6 +12,8 @@ use std::{
 
 #[derive(Deserialize, Clone, PartialEq)]
 pub(crate) struct Profiles {
+    #[serde(skip)]
+    pub asr_only: bool,
     pub transcribe: Profile,
     pub vad: Option<Profile>,
     pub align: Profile,
@@ -73,6 +75,7 @@ impl Profiles {
             }
         };
         Self {
+            asr_only: false,
             transcribe: profile("transcribe", "SenseVoiceSmall", route.sensevoice),
             align: profile("align", "fa-zh", route.align),
             vad: route.vad.map(|d| profile("vad", "Silero VAD", Some(d))),
@@ -235,6 +238,11 @@ impl Worker {
             None
         };
         let mut command = Command::new(&profile.program);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW for the stdio worker.
+        }
         if crate::components::dev_borrow::ENABLED {
             for (name, _) in
                 std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("DYLD_"))

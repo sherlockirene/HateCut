@@ -275,7 +275,9 @@ impl Store {
                     let asset = crate::timeline::find_asset(&state.current.assets, &chunk.asset)?;
                     Self::queue_asr_punctuation(tx, asset, chunk, &published)?;
                 }
-                enqueue_refinement(tx, &alignment_chunk, published)?;
+                if !profiles.asr_only {
+                    enqueue_refinement(tx, &alignment_chunk, published)?;
+                }
             }
             let error = if conflicts > 0 {
                 Some("转写接缝时间重叠且文字不同，已保留原有文稿和待核对结果。")

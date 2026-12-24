@@ -210,6 +210,32 @@ impl Profiles {
     }
 
     pub(super) fn from_config(data: &[u8], checked: bool) -> Result<Self> {
+        // Only an explicit transcription-only configuration can omit alignment.
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct AsrOnly {
+            asr_only: bool,
+            transcribe: Profile,
+        }
+        if !checked
+            && let Ok(config) = serde_json::from_slice::<AsrOnly>(data)
+            && config.asr_only
+        {
+            return Ok(Self {
+                asr_only: true,
+                transcribe: config.transcribe,
+                align: Profile {
+                    missing: true,
+                    program: PathBuf::new(),
+                    identity: None,
+                    args: Vec::new(),
+                    model: "未配置字级对齐".into(),
+                    max_input_ms: None,
+                },
+                vad: None,
+                punctuate: None,
+            });
+        }
         let mut profiles: Self = serde_json::from_slice(data).map_err(|e| {
             if checked {
                 unavailable("Python 语音配置格式无效。")

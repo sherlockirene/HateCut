@@ -102,6 +102,9 @@ impl Store {
         }
         let mut added_asr = false;
         if !annotate && asset.aligned_streams.contains(&stream) {
+            if Profiles::load().is_ok_and(|p| p.asr_only) {
+                return Ok(());
+            }
             let doc = Self::read_track_document(&tx, id, stream)?;
             let mut group = Vec::<Word>::new();
             let mut first = 0;

@@ -306,7 +306,7 @@ pub(super) fn supersede_transcription(tx: &Connection, asset: &str, stream: usiz
 impl Store {
     pub(crate) fn speech_handoff_models() -> Result<()> {
         let profiles = Profiles::load()?;
-        if profiles.transcribe.missing || profiles.align.missing {
+        if profiles.transcribe.missing || (profiles.align.missing && !profiles.asr_only) {
             return Err(Error::new(
                 "SPEECH_MODELS_MISSING",
                 "请先安装转写和字级对齐模型。",
