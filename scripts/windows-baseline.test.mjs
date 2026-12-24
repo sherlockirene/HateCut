@@ -108,3 +108,12 @@ test("原生字级对齐复用同一套推理与时间边界计算，安装时�
   expect(read("./native-speech/build-windows-speech.ps1")).toContain("neutral-speech.lock.json");
   expect(read("./test_windows_asr.py")).toContain("restore_delete");
 });
+
+test("后台媒体处理、模型进程和 CLI 自检共享无窗口启动策略", () => {
+  const source = file => readFileSync(new URL("../src-tauri/src/" + file, import.meta.url), "utf8");
+  for (const file of ["media/ffmpeg.rs", "audio/pcm_cache.rs", "speech/worker.rs", "components/windows.rs", "agent.rs"]) {
+    expect(source(file), file).not.toMatch(/Command::new\(|\.creation_flags\(/);
+  }
+  expect(source("media/ffmpeg.rs")).toContain("map(crate::background_command)");
+  expect(source("audio/pcm_cache.rs")).toContain('ffmpeg::commands("ffmpeg")');
+});

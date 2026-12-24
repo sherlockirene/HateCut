@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
 };
@@ -243,12 +243,7 @@ impl Worker {
         } else {
             None
         };
-        let mut command = Command::new(&profile.program);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000); // CREATE_NO_WINDOW for the stdio worker.
-        }
+        let mut command = crate::background_command(&profile.program);
         if crate::components::dev_borrow::ENABLED {
             for (name, _) in
                 std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("DYLD_"))

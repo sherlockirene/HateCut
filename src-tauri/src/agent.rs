@@ -408,7 +408,10 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         }
         write_file(&path, |file| file.write_all(content.as_bytes()))?;
     }
-    let version = Command::new(&cli).arg("--version").output().map_err(io)?;
+    let version = crate::background_command(&cli)
+        .arg("--version")
+        .output()
+        .map_err(io)?;
     if !version.status.success()
         || String::from_utf8_lossy(&version.stdout).trim()
             != concat!("podcastctl ", env!("CARGO_PKG_VERSION"))

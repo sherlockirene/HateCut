@@ -24,6 +24,19 @@ pub use audio::{pcm_cache, playback};
 use desktop::{live_commands, mkv_upload, multitrack_commands, project_commands};
 use tauri::Manager;
 
+/// Background console tools only. Keep each caller's stdio and lifecycle policy.
+pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let command = std::process::Command::new(program);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = command;
+        command.creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0);
+        command
+    };
+    command
+}
+
 /// Display name shared by the desktop and CLI. Not a storage or executable ID.
 pub fn product_name() -> String {
     #[derive(serde::Deserialize)]

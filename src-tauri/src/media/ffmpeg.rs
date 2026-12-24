@@ -27,7 +27,7 @@ fn windows_tool(tool: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<P
 }
 
 #[cfg(windows)]
-pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> {
+fn executables(tool: &str) -> impl Iterator<Item = PathBuf> {
     let bundled = std::env::current_exe()
         .ok()
         .map(|exe| exe.with_file_name("PodcastMedia"));
@@ -40,7 +40,7 @@ pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> + '_ {
+fn executables(tool: &str) -> impl Iterator<Item = PathBuf> + '_ {
     let system_paths = [
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
@@ -57,6 +57,10 @@ pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> + '_ {
         .chain(std::iter::once(PathBuf::from(tool)))
 }
 
+pub(crate) fn commands(tool: &str) -> impl Iterator<Item = Command> + '_ {
+    executables(tool).map(crate::background_command)
+}
+
 fn tool_missing(tool: &str) -> Error {
     Error::new(
         "MEDIA_TOOL_MISSING",
@@ -66,8 +70,8 @@ fn tool_missing(tool: &str) -> Error {
 
 pub(crate) fn run(tool: &str, args: &[&std::ffi::OsStr]) -> Result<Output> {
     let _usage = crate::components::usage_guard()?;
-    for executable in executables(tool) {
-        match Command::new(executable).args(args).output() {
+    for mut command in commands(tool) {
+        match command.args(args).output() {
             Ok(output) if output.status.success() => return Ok(output),
             Ok(output) => {
                 let details = String::from_utf8_lossy(&output.stderr);
@@ -96,8 +100,8 @@ pub(crate) fn encode_pcm(
 ) -> Result<()> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
     let _usage = crate::components::usage_guard()?;
-    for executable in executables("ffmpeg") {
-        let mut child = match Command::new(executable)
+    for mut command in commands("ffmpeg") {
+        let mut child = match command
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -139,8 +143,8 @@ pub(crate) fn decode_pcm<T>(
 ) -> Result<T> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
     let _usage = crate::components::usage_guard()?;
-    for executable in executables("ffmpeg") {
-        let mut child = match Command::new(executable)
+    for mut command in commands("ffmpeg") {
+        let mut child = match command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -226,6 +230,30 @@ pub(crate) fn extract_audio(input: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn background_process_has_no_console_and_keeps_pipes() {
+        const KEY: &str = "HATECUT_TEST_CONSOLE_CHILD";
+        if std::env::var_os(KEY).is_some() {
+            // SAFETY: GetConsoleWindow takes no arguments and returns a borrowed handle.
+            assert!(unsafe { windows::Win32::System::Console::GetConsoleWindow() }.is_invalid());
+            println!("stdout-ready");
+            eprintln!("stderr-ready");
+            return;
+        }
+        let output = crate::background_command(std::env::current_exe().unwrap())
+            .env(KEY, "1")
+            .args([
+                "background_process_has_no_console_and_keeps_pipes",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("stdout-ready"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("stderr-ready"));
+    }
 
     #[test]
     fn windows_tools_require_one_complete_absolute_directory() {

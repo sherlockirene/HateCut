@@ -11,11 +11,9 @@ const LOCK: &str = include_str!("../../../scripts/native-speech/neutral-speech.l
 
 #[cfg(windows)]
 pub(super) fn curl(dest: &Path) -> Result<Command> {
-    use std::os::windows::process::CommandExt;
     let root = std::env::var_os("SystemRoot").ok_or_else(source_error)?;
-    let mut cmd = Command::new(PathBuf::from(root).join("System32/curl.exe"));
-    cmd.creation_flags(0x08000000)
-        .current_dir(dest.parent().ok_or_else(invalid)?);
+    let mut cmd = crate::background_command(PathBuf::from(root).join("System32/curl.exe"));
+    cmd.current_dir(dest.parent().ok_or_else(invalid)?);
     Ok(cmd)
 }
 
@@ -138,12 +136,7 @@ pub(super) fn usage() -> Result<Option<File>> {
 
 fn probe(worker: &Path, path: &Path) -> Result<()> {
     for mode in ["--check", "--check-align", "--check-punctuate"] {
-        let mut command = Command::new(worker);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
+        let mut command = crate::background_command(worker);
         if !command
             .arg(mode)
             .arg(path)

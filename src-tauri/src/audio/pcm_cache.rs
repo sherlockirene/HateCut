@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::process::Command;
 mod cache_files;
 mod coverage;
 mod flight;
@@ -28,7 +30,7 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     thread,
     time::{Duration, SystemTime},
 };
@@ -861,8 +863,8 @@ impl<'a> StreamingPcm<'a> {
     ) -> Result<Decoder> {
         let diagnostic = tempfile::tempfile().map_err(io_error)?;
         let usage = crate::components::usage_guard()?;
-        for executable in crate::media::ffmpeg::executables("ffmpeg") {
-            match Command::new(executable)
+        for mut command in crate::media::ffmpeg::commands("ffmpeg") {
+            match command
                 .args(&args)
                 .stdin(Stdio::null())
                 .stdout(if pipe { Stdio::piped() } else { Stdio::null() })

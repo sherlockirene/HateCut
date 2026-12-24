@@ -188,3 +188,7 @@ Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scr
 ### 工程回收边界
 
 首页与 CLI 经 `project/deletion.rs` 共用目录归属、后台任务停机、占用检查和确认令牌。macOS 沿用 NSFileManager。Windows 的 `project/deletion/recycle.rs` 只接受本地固定盘的目标，复核卷和文件标识，关闭本次独占连接后再次检查。Shell 回调只接受回收操作，无法确认已回收时返回 PROJECT_TRASH。不会调用永久删除命令。
+
+### 后台控制台进程
+
+`background_command` 在 Windows 为媒体工具、语音进程、下载器和 CLI 版本检查统一设置 CREATE_NO_WINDOW。媒体命令由 `media/ffmpeg.rs` 枚举，`audio/pcm_cache.rs` 复用同一入口。各调用方继续管理管道、错误、取消和等待。用户主动打开的资源管理器及文本编辑器保留原启动方式。
