@@ -208,8 +208,8 @@ jobs:
       - name: Open shipped Mandarin demo and verify edit boundaries
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib shipped_mandarin_demo_has_all_cues_and_expected_edit_boundaries
-      - name: Test pinned model manifests, interrupted repair and usage locks
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- components::windows updates::windows_
+      - name: Test model repair, usage locks and signed update channels
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- components::windows updates::release_tests
       - name: Check Windows component and update isolation
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_distribution_cli

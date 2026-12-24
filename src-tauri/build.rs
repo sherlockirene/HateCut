@@ -23,6 +23,18 @@ fn repository(slug: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
+fn updater_public_key() -> String {
+    let key = setting("HATECUT_UPDATER_PUBLIC_KEY");
+    assert!(
+        (64..=2048).contains(&key.len())
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)),
+        "missing public update key"
+    );
+    key
+}
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(hatecut_internal)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_preview)");
@@ -44,14 +56,7 @@ fn main() {
         assert_eq!(setting("GITHUB_REPOSITORY"), "sherlockirene/HateCut");
         assert_eq!(setting("GITHUB_ACTIONS"), "true");
         updates = "sherlockirene/HateCut".into();
-        key = setting("HATECUT_UPDATER_PUBLIC_KEY");
-        assert!(
-            (64..=2048).contains(&key.len())
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)),
-            "missing public update key"
-        );
+        key = updater_public_key();
     } else if setting("HATECUT_RELEASE_BUILD") == "1" {
         let channel = setting("HATECUT_RELEASE_CHANNEL");
         let internal = channel == "internal";
@@ -166,14 +171,7 @@ fn main() {
                             .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
                 );
             }
-            key = setting("HATECUT_UPDATER_PUBLIC_KEY");
-            assert!(
-                (64..=2048).contains(&key.len())
-                    && key
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)),
-                "missing public update key"
-            );
+            key = updater_public_key();
         }
     }
     println!("cargo:rustc-env=HATECUT_CLIENT_KEY={key}");
