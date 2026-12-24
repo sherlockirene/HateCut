@@ -154,3 +154,17 @@ test("Windows 稳态采样、线程中位数与长录音压力测试接入安装
   expect(read("./test-windows-installer.ps1").includes("webViewCpuMs")).toBe(true);
   expect(read("../.github/workflows/windows-baseline.yml").includes("shared_speech_seek_matches_continuous_pcm")).toBe(true);
 });
+
+test("仅显式手动评测运行长音频和资源采样，默认验证独立 CLI 和交接", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const workflow = read("../.github/workflows/windows-baseline.yml");
+  expect(workflow.includes("github.event_name == 'workflow_dispatch' && inputs.performance")).toBe(true);
+  const smoke = read("./test-windows-installer.ps1");
+  expect(smoke).toMatch(/if \(\$Performance\) \{\s+python .*benchmark-windows-speech/);
+  expect(smoke).toMatch(/if \(\$Performance\) \{[^}]*Measure-DesktopIdle/);
+  expect(smoke).toContain("agent install");
+  expect(smoke).toContain("desktop.delivery");
+  expect(smoke).toContain("speech handoff --project-id");
+  expect(smoke).toContain("$track.transcription.done -and $track.alignment.done -and $track.punctuation.done");
+  expect(smoke).toContain("speech-*.hatecut-speech-request");
+});

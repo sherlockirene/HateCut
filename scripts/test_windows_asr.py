@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 
-def check(cli, source, config, ffmpeg):
+def check(cli, source, config, ffmpeg, agent=None):
     with tempfile.TemporaryDirectory(prefix="本地 转写 ") as tmp:
         folder = Path(tmp)
         audio = folder / "欢迎 收听.wav"
@@ -40,7 +40,10 @@ def check(cli, source, config, ffmpeg):
             assert len(replies) == 2 and all("error" in row for row in replies), replies
 
         def run(*args):
-            proc = subprocess.run(command + list(args), env=env, stdout=subprocess.PIPE,
+            # Keep project intake headless. Exercise the connected CLI for all
+            # other commands, including model discovery, transcription and edits.
+            binary = cli if args[:2] == ("project", "from-audio") else agent or cli
+            proc = subprocess.run([binary, *command[1:], *args], env=env, stdout=subprocess.PIPE,
                                   timeout=120, cwd=folder)
             result = json.loads(proc.stdout)
             assert proc.returncode == 0 and result["ok"], result
@@ -56,7 +59,7 @@ def check(cli, source, config, ffmpeg):
         invalid = folder / "incomplete.json"
         invalid.write_text(json.dumps({"transcribe": profiles.get("transcribe", {"program": cli, "model": "incomplete"})}),
                            encoding="utf-8")
-        failed = subprocess.run(command + ["speech", "run"], cwd=folder, stdout=subprocess.PIPE,
+        failed = subprocess.run([agent or cli, *command[1:], "speech", "run"], cwd=folder, stdout=subprocess.PIPE,
                                 env=dict(env, PODCAST_SPEECH_CONFIG=str(invalid)), timeout=30)
         assert failed.returncode == 1 and json.loads(failed.stdout)["error"]["code"] == "SPEECH_CONFIG"
         if os.name != "nt":
