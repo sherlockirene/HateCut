@@ -500,6 +500,12 @@ fn move_locked(
         // SQLite opens the database without delete sharing. Finish the
         // exclusive transaction before Shell moves it and repeat validation.
         locked._db.close().map_err(|_| busy())?;
+        // Windows cannot rename a directory with open child handles. Keep
+        // the maintenance reservation, but close our own guard files after
+        // the exclusive checks. A file-only move still needs the cache lock.
+        if locked.preview.directory {
+            drop(locked._locks);
+        }
         locked.database.verify()?;
         locked.target.verify()?;
         if sidecars(&locked.database.path).iter().any(|p| p.exists()) {

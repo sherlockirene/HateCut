@@ -455,3 +455,25 @@ fn home_audio_real_desktop_queue_and_wave_stop_before_clear_and_resume() {
     }
     fs::write(env::var_os("PODCAST_AUDIO_LEAVE_TEST").unwrap(), "ok").unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn folder_move_releases_only_our_completed_maintenance_handles() {
+    let (_tmp, db, bin) = fixture();
+    let (guard, _) = generated_fixture(&db);
+    let speech = db.with_extension("speech.lock");
+    fs::write(&speech, []).unwrap();
+    let preview = plan(&db);
+    assert!(preview.directory);
+    apply(&db, &preview.token, |stamp| {
+        for path in [&guard, &speech] {
+            let file = File::open(path).unwrap();
+            file.try_lock()
+                .expect("maintenance lock still held during folder move");
+        }
+        fs::rename(&stamp.path, &bin).map_err(io)
+    })
+    .unwrap();
+    assert!(bin.join("访谈.podedit").is_file());
+    assert!(!db.exists());
+}
