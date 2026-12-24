@@ -126,7 +126,7 @@ pub(crate) fn profiles() -> Result<Option<Profiles>> {
     };
     let files = manifest()?;
     if !complete(&path, &files[..3]) {
-        return Err(invalid());
+        return Ok(None);
     }
     Ok(Some(native_profiles(worker, &path, &files)))
 }
@@ -220,11 +220,122 @@ fn probe(worker: &Path, path: &Path, files: &[Entry]) -> Result<()> {
     Ok(())
 }
 
-fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Result<()> {
+fn offline_directory(input: &str) -> Result<PathBuf> {
+    let path = Path::new(input);
+    if !path.is_absolute() {
+        return Err(source_error());
+    }
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
+        use ::windows::{Win32::Storage::FileSystem::GetDriveTypeW, core::HSTRING};
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = dunce::simplified(path).components().next() else {
+            return Err(source_error());
+        };
+        let Prefix::Disk(letter) = prefix.kind() else {
+            return Err(source_error());
+        };
+        let root = HSTRING::from(format!("{}:\\", char::from(letter)));
+        // SAFETY: root is a live, null-terminated drive root.
+        if !matches!(
+            unsafe { GetDriveTypeW(&root) },
+            DRIVE_FIXED | DRIVE_REMOVABLE
+        ) {
+            return Err(source_error());
+        }
+    }
+    check(path)?;
+    if !path.is_dir() {
+        return Err(source_error());
+    }
+    Ok(path.into())
+}
+
+fn copy_payload(source: &Path, dest: &Path, e: &Entry) -> Result<()> {
+    check_model_file(source)?;
+    let reader = crate::storage::open_regular(source, File::options().read(true))
+        .map_err(|_| source_error())?;
+    if reader.metadata().map_err(io)?.len() != e.size {
+        return Err(invalid());
+    }
+    let mut target = File::create_new(dest).map_err(io)?;
+    let copied = std::io::copy(&mut reader.take(e.size + 1), &mut target).map_err(io)?;
+    drop(target);
+    if copied != e.size || digest(dest)? != e.sha256 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn check_generation(path: &Path) -> Result<()> {
+    for entry in fs::read_dir(path).map_err(io)? {
+        let file = entry.map_err(io)?.path();
+        if !file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|s| FILES.contains(&s))
+        {
+            return Err(invalid());
+        }
+        check_model_file(&file)?;
+    }
+    Ok(())
+}
+
+// Keep unrelated models intact while switching a two-file recognizer atomically.
+fn retain_other_models(old: &Path, stage: &Path, targets: &[Entry]) -> Result<()> {
+    check_generation(old)?;
+    for name in FILES {
+        let src = old.join(name);
+        if !targets.iter().any(|e| e.name == name) && src.try_exists().map_err(io)? {
+            fs::copy(src, stage.join(name)).map_err(io)?;
+        }
+    }
+    Ok(())
+}
+
+fn activate_generation(dir: &Path, stage: tempfile::TempDir, old: Option<&Path>) -> Result<()> {
+    if let Some(path) = old {
+        check_generation(path)?;
+    }
+    let leaf = stage
+        .path()
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(invalid)?;
+    atomic(&pointer(dir, SLOT), leaf.as_bytes())?;
+    let _ = stage.keep();
+    if let Some(path) = old {
+        clean(path)?;
+    }
+    Ok(())
+}
+
+fn remove_core(dir: &Path, old: &Path, targets: &[Entry]) -> Result<()> {
+    let stage = tempfile::Builder::new()
+        .prefix("win-speech-")
+        .tempdir_in(dir)
+        .map_err(io)?;
+    retain_other_models(old, stage.path(), targets)?;
+    if fs::read_dir(stage.path()).map_err(io)?.next().is_none() {
+        fs::remove_file(pointer(dir, SLOT)).map_err(io)?;
+        return clean(old);
+    }
+    activate_generation(dir, stage, Some(old))
+}
+
+fn install(
+    dir: &Path,
+    worker: &Path,
+    files: &[Entry],
+    old: Option<&Path>,
+    offline: Option<&Path>,
+) -> Result<()> {
     let mut transfer = Transfer {
         dir,
         id: SLOT,
-        source: SOURCE,
+        source: offline.and_then(Path::to_str).unwrap_or(SOURCE),
         done: 0,
         total: files.iter().map(|e| e.packed).sum(),
         batch: false,
@@ -232,6 +343,7 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
     let stage = transfer.stage_dir()?;
     let lock: Value = serde_json::from_str(LOCK).map_err(io)?;
     for e in files {
+        check_pause(dir, SLOT, false)?;
         if let Some(previous) = old {
             let original = previous.join(&e.name);
             if size(&original) == e.size && digest(&original)? == e.sha256 {
@@ -243,6 +355,12 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
                 transfer.done += e.packed;
                 continue;
             }
+        }
+        if let Some(source) = offline {
+            transfer.progress(0)?;
+            copy_payload(&source.join(&e.name), &stage.path().join(&e.name), e)?;
+            transfer.done += e.packed;
+            continue;
         }
         let part = part_path(dir, SLOT, e, None);
         check_model_file(&part)?;
@@ -274,32 +392,34 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
     probe(worker, stage.path(), files)?;
     check_pause(dir, SLOT, false)?;
     let _use = lease(dir, true)?;
-    if let [e] = files {
-        let path = old.ok_or_else(invalid)?;
+    if let [e] = files
+        && let Some(path) = old
+    {
         let target = path.join(&e.name);
         check(&target)?;
         fs::rename(stage.path().join(&e.name), target).map_err(io)?;
-        let _ = fs::remove_file(part_path(dir, SLOT, e, None));
+        if offline.is_none() {
+            let _ = fs::remove_file(part_path(dir, SLOT, e, None));
+        }
         return Ok(());
     }
-    let leaf = stage
-        .path()
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(invalid)?;
-    atomic(&pointer(dir, SLOT), leaf.as_bytes())?;
-    let _ = stage.keep();
-    for e in files {
-        let _ = fs::remove_file(part_path(dir, SLOT, e, None));
+    if files.len() < FILES.len()
+        && let Some(previous) = old
+    {
+        retain_other_models(previous, stage.path(), files)?;
     }
-    if let Some(path) = old {
-        clean(path)?;
+    activate_generation(dir, stage, old)?;
+    for e in files {
+        if offline.is_none() {
+            let _ = fs::remove_file(part_path(dir, SLOT, e, None));
+        }
     }
     Ok(())
 }
 
 // Never recursively delete unexpected files in the user's data directory.
 fn clean(path: &Path) -> Result<()> {
+    check_generation(path)?;
     for name in FILES {
         let file = path.join(name);
         check(&file)?;
@@ -313,25 +433,34 @@ fn clean(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>> {
+pub(super) fn action(
+    worker: &Path,
+    op: &str,
+    id: &str,
+    input: Option<&str>,
+) -> Result<Option<Value>> {
+    let offline = input.map(offline_directory).transpose()?;
     if op == "pause" && id == "setup" {
         let dir = directory()?;
         fs::create_dir_all(&dir).map_err(io)?;
         let pause = dir.join(format!("{SLOT}.pause"));
         check(&pause)?;
         atomic(&pause, b"")?;
-        return action(worker, "list", "");
+        return action(worker, "list", "", None);
     }
-    let optional = match id {
-        "punctuate" => Some(3),
-        "vad" => Some(4),
+    let optional = matches!(id, "vad" | "punctuate");
+    let range = match id {
+        "sensevoice" => Some(0..2),
+        "align" => Some(2..3),
+        "punctuate" => Some(3..4),
+        "vad" => Some(4..5),
         _ => None,
     };
     if !matches!(
         op,
         "list" | "catalog" | "profiles" | "install" | "setup" | "repair" | "remove"
     ) || !(id == "speech"
-        || (optional.is_some() && matches!(op, "install" | "repair" | "remove"))
+        || (range.is_some() && matches!(op, "install" | "repair" | "remove"))
         || (id.is_empty() && matches!(op, "list" | "catalog" | "profiles" | "setup")))
     {
         return Ok(None);
@@ -358,11 +487,18 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
             fs::remove_file(pause).map_err(io)?;
         }
         let old = selected(&dir)?;
-        let targets = optional.map_or(files.as_slice(), |i| &files[i..=i]);
-        if optional.is_some()
-            && op != "remove"
-            && !old.as_ref().is_some_and(|p| complete(p, &files[..3]))
-        {
+        if let (Some(source), Some(active)) = (&offline, &old) {
+            let source = source.canonicalize().map_err(io)?;
+            let active = active.canonicalize().map_err(io)?;
+            if source
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&active.to_string_lossy())
+            {
+                return Err(source_error());
+            }
+        }
+        let targets = range.clone().map_or(files.as_slice(), |i| &files[i]);
+        if optional && op != "remove" && !old.as_ref().is_some_and(|p| complete(p, &files[..3])) {
             return Err(Error::new(
                 "COMPONENT_DEPENDENCY",
                 "请先安装转写与字级对齐模型。",
@@ -371,8 +507,10 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         if op == "remove" {
             let _use = lease(&dir, true)?;
             if let Some(path) = old {
-                if let Some(i) = optional {
-                    let file = path.join(&files[i].name);
+                if matches!(id, "sensevoice" | "align") {
+                    remove_core(&dir, &path, targets)?;
+                } else if optional {
+                    let file = path.join(&targets[0].name);
                     if file.exists() {
                         fs::remove_file(file).map_err(io)?;
                     }
@@ -389,7 +527,7 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
                 }
             }
         } else {
-            let result = install(&dir, worker, targets, old.as_deref());
+            let result = install(&dir, worker, targets, old.as_deref(), offline.as_deref());
             let _ = fs::remove_file(&progress);
             result?;
         }
@@ -408,30 +546,32 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
     let bytes = |name: &str| path.as_ref().map_or(0, |p| size(&p.join(name)));
     let row = |id: &str, entries: &[Entry]| {
         let optional = matches!(id, "vad" | "punctuate");
-        let blocked = if !optional {
-            Some("随转写与字级对齐一起管理")
-        } else if custom {
-            Some("当前使用自定义配置")
-        } else if !installed {
-            Some("请先安装转写与字级对齐模型")
-        } else {
-            None
-        };
+        let base_ready = installed;
         let installed = if id == "vad" {
             vad
         } else {
             path.as_ref().is_some_and(|p| complete(p, entries))
         };
+        let blocked = if id == "speech" {
+            None
+        } else if custom {
+            Some("当前使用自定义配置")
+        } else if optional && !base_ready && !installed {
+            Some("请先安装转写与字级对齐模型")
+        } else {
+            None
+        };
         let actions: &[&str] = if blocked.is_some() {
             &[]
+        } else if installed && optional && !base_ready {
+            &["remove"]
         } else if installed {
             &["repair", "remove"]
         } else {
             &["install"]
         };
-        let repair = path.is_some()
-            && !installed
-            && (!optional || entries.iter().any(|e| bytes(&e.name) > 0));
+
+        let repair = path.is_some() && !installed && entries.iter().any(|e| bytes(&e.name) > 0);
         let urls: Vec<_> = entries
             .iter()
             .map(|e| {
@@ -450,7 +590,7 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         "available":{"version":"0.1.0","urls":urls,"download":packed,"bytes":size,"required":size+packed}})
     };
     Ok(Some(
-        json!({"source":"","override":custom,"hasSpeechPreference":false,
+        json!({"source":input.unwrap_or(""),"override":custom,"hasSpeechPreference":false,
         "items":[row("speech",&files)],
         "models":[row("sensevoice",&files[..2]),row("align",&files[2..3]),row("vad",&files[4..]),row("punctuate",&files[3..4])],
         "windowsSpeech":{"installed":installed,"vadReady":vad,"needsRepair":path.is_some() && !installed,
@@ -494,7 +634,7 @@ mod tests {
         let part = part_path(&dir, SLOT, &files[0], None);
         fs::write(&part, b"partial").unwrap();
         atomic(&dir.join(format!("{SLOT}.pause")), b"").unwrap();
-        let error = install(&dir, &dir, &files, None).unwrap_err();
+        let error = install(&dir, &dir, &files, None, None).unwrap_err();
         assert_eq!(error.code, "COMPONENT_PAUSED");
         assert_eq!(fs::read(part).unwrap(), b"partial");
         assert!(selected(&dir).unwrap().is_none());
@@ -537,7 +677,7 @@ mod tests {
             .set_len(files[0].packed)
             .unwrap();
         assert_eq!(
-            install(&dir, Path::new("missing"), &files, Some(&path))
+            install(&dir, Path::new("missing"), &files, Some(&path), None)
                 .unwrap_err()
                 .code,
             "COMPONENT_INVALID"
@@ -576,5 +716,60 @@ mod compatibility {
         fs::hard_link(root.join("user"), dir.join("tokens.txt")).unwrap();
         assert!(selected(&root).is_err());
         assert_eq!(fs::read(root.join("user")).unwrap(), b"original");
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+    #[test]
+    fn local_payload_requires_exact_bytes_and_never_consumes_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let dir = root.join("离线 模型");
+        fs::create_dir(&dir).unwrap();
+        let input = dir.join("tokens.txt");
+        let dest = root.join("out");
+        fs::write(&input, b"abc").unwrap();
+        let e = Entry {
+            name: "tokens.txt".into(),
+            size: 3,
+            packed: 3,
+            sha256: digest(&input).unwrap(),
+        };
+        assert!(offline_directory("https://example.invalid").is_err());
+        assert!(offline_directory("../models").is_err());
+        assert_eq!(offline_directory(dir.to_str().unwrap()).unwrap(), dir);
+        copy_payload(&input, &dest, &e).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"abc");
+        fs::remove_file(&dest).unwrap();
+        fs::write(&input, b"bad").unwrap();
+        assert!(copy_payload(&input, &dest, &e).is_err());
+        assert_eq!(fs::read(&input).unwrap(), b"bad");
+        assert!(copy_payload(&dir.join("missing"), &root.join("missing"), &e).is_err());
+    }
+
+    #[test]
+    fn individual_removal_preserves_alignment_and_unknown_files_block_switch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let old = dir.join("win-speech-old");
+        fs::create_dir(&old).unwrap();
+        atomic(&pointer(&dir, SLOT), b"win-speech-old").unwrap();
+        for name in FILES {
+            fs::write(old.join(name), name).unwrap();
+        }
+        let files = manifest().unwrap();
+        fs::write(old.join("user"), b"keep").unwrap();
+        assert!(remove_core(&dir, &old, &files[..2]).is_err());
+        assert_eq!(selected(&dir).unwrap().unwrap(), old);
+        fs::remove_file(old.join("user")).unwrap();
+        remove_core(&dir, &old, &files[..2]).unwrap();
+        let next = selected(&dir).unwrap().unwrap();
+        assert!(!next.join("tokens.txt").exists());
+        assert!(!next.join("model.int8.onnx").exists());
+        for name in &FILES[2..] {
+            assert_eq!(fs::read_to_string(next.join(name)).unwrap(), *name);
+        }
     }
 }

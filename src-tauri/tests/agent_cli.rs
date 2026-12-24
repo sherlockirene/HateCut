@@ -37,6 +37,9 @@ fn help_progressively_discloses_agent_commands_without_a_project() {
         text(&["components", "install", "--help"])
             .contains("install|repair|remove --id vad|punctuate")
     );
+    let install = text(&["components", "install", "--help"]);
+    assert!(install.contains("install|repair|remove --id sensevoice|align"));
+    assert!(install.contains("--input DIRECTORY"));
     assert!(components.contains("apple-coreml") && components.contains("onnx-cpu"));
 }
 

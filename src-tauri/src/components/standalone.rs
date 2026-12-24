@@ -7,9 +7,9 @@ const REASON: &str = "Windows 暂无配套组件包。可继续使用独立 FFmp
 
 pub(super) fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
     if cfg!(windows)
-        && input.is_none()
+        && (input.is_none() || matches!(op, "setup" | "install" | "repair" | "catalog"))
         && let Some(worker) = super::windows::worker()
-        && let Some(reply) = super::windows::action(&worker, op, id)?
+        && let Some(reply) = super::windows::action(&worker, op, id, input)?
     {
         return Ok(reply);
     }

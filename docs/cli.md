@@ -173,7 +173,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
-Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。指定外部安装源或操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
+Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。离线安装只支持本地目录，指定网络地址返回 `COMPONENT_SOURCE`。操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
 
 Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
 
@@ -634,7 +634,9 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 - `podcastctl components list` 返回 windowsSpeech，含 installed、needsRepair、download（字节）和 progress（received、total、phase）。override 表示自定义配置优先。profiles 中 nativeReady 表示转写和对齐就绪且未被覆盖。models 中的 punctuate 表示智能标点。
 - `podcastctl components setup --id speech` 或 `components install --id speech` 下载、校验并试加载转写、对齐、语音检测和标点模型。已有自定义配置时返回 PROFILE_OVERRIDE。
-- `podcastctl components repair --id speech` 检查并替换缺损文件，`components remove --id speech` 移除受管模型和下载残片。操作或模型使用冲突返回 COMPONENT_BUSY，校验失败返回 COMPONENT_INVALID。均不接受 --input。
+- `podcastctl components repair --id speech` 检查并替换缺损文件，`components remove --id speech` 移除受管模型和下载残片。操作或模型使用冲突返回 COMPONENT_BUSY，校验失败返回 COMPONENT_INVALID。移除不接受 --input。
+- `components install|repair|remove --id sensevoice` 或 `--id align` 可单独维护转写或对齐，任一缺失时保留另一项，暂停受管转写。
+- Windows 的 setup、install、repair 可加 `--input DIRECTORY`。例如 `podcastctl components install --id align --input "D:\离线 模型"`。只读取所需的原始模型，复用已校验的安装文件。目录缺失或不受支持返回 COMPONENT_SOURCE，文件不匹配返回 COMPONENT_INVALID，不回退到联网下载。见[离线文件列表](windows-speech.md)。
 
 - 基础转写和对齐文件就绪时 `windowsSpeech.installed` 为 true，`windowsSpeech.vadReady` 表示检测模型通过校验。`components profiles` 的 `vadReady` 同时要求基础模型可用且未被自定义配置覆盖。
 - `components install|repair|remove --id vad` 或 `--id punctuate` 单独维护语音检测或标点。缺失基础包时安装或修复返回 `COMPONENT_DEPENDENCY`。先调用 `components list` 查看各模型的 `actions`、`dependencies`、`actionBlocked`。单项暂停也使用 `components pause --id setup`，恢复时重复原命令。整组修复会补齐两项，旧版不安装检测模型时保留弱能量分段。
