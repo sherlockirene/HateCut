@@ -6,6 +6,25 @@ function Invoke-Setup([string]$File, [string[]]$Options) {
   $process = Start-Process -FilePath $File -ArgumentList $Options -Wait -PassThru
   if ($process.ExitCode -ne 0) { throw "$File exited with $($process.ExitCode)" }
 }
+# Snapshot descendants, including WebView2. Do not count unrelated browser processes.
+function Get-DesktopTree([int]$RootId) {
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize)
+  $nodes = @{}
+  foreach ($item in $all) {
+    if ($item.ProcessId -eq $RootId) { $nodes[$RootId] = $item }
+  }
+  if (!$nodes.Count) { throw 'Desktop process missing' }
+  do {
+    $before = $nodes.Count
+    foreach ($item in $all) {
+      $parent = $nodes[[int]$item.ParentProcessId]
+      if ($parent -and $parent.CreationDate -le $item.CreationDate) {
+        $nodes[[int]$item.ProcessId] = $item
+      }
+    }
+  } while ($nodes.Count -gt $before)
+  return $nodes
+}
 Invoke-Setup $Installer @('/S', "/D=$root")
 $originalPath = $env:PATH
 $desktop = $null
@@ -59,16 +78,34 @@ try {
   }
   if ($i -eq 60) { throw 'Installed desktop did not respond' }
   $startup.Stop()
+  $first = Get-DesktopTree $desktop.Id
   $cpu = $desktop.TotalProcessorTime
   $idle = [Diagnostics.Stopwatch]::StartNew()
   Start-Sleep -Seconds 5
   $desktop.Refresh()
   if ($desktop.HasExited -or !$desktop.Responding) { throw 'Desktop stopped responding while idle' }
+  $idle.Stop()
+  $mainCpu = $desktop.TotalProcessorTime - $cpu
+  $last = Get-DesktopTree $desktop.Id
+  $ticks = 0L
+  $bytes = 0L
+  foreach ($key in $last.Keys) {
+    $item = $last[$key]
+    $bytes += [long]$item.WorkingSetSize
+    $ticks += [long]$item.KernelModeTime + [long]$item.UserModeTime
+    $prior = $first[$key]
+    if ($prior -and $prior.CreationDate -eq $item.CreationDate) {
+      $ticks -= [long]$prior.KernelModeTime + [long]$prior.UserModeTime
+    }
+  }
   $metrics = Get-Content -Raw $report | ConvertFrom-Json -AsHashtable
   $metrics.desktop = @{
     startupMs = $startup.ElapsedMilliseconds
     idleMs = $idle.ElapsedMilliseconds
-    cpuMs = [math]::Round(($desktop.TotalProcessorTime - $cpu).TotalMilliseconds)
+    cpuMs = [math]::Round($mainCpu.TotalMilliseconds)
+    treeCpuMs = [math]::Round($ticks / 10000, 1)
+    treeWorkingMiB = [math]::Round($bytes / 1MB, 1)
+    treeProcesses = $last.Count
     workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
   }
   $metrics | ConvertTo-Json -Depth 5 | Set-Content $report -Encoding utf8

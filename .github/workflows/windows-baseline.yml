@@ -309,8 +309,15 @@ jobs:
               "| $phase | $($m.wallMs) | $($m.cpuMs) | $($m.peakMiBToDate) | $($m.childStarts) | $($m.remaining) |"
             }
             ''
+            foreach ($key in 'speech','threads1','threads2','threads4','long') {
+              $row = $data[$key]
+              if (!$row) { continue }
+              "- $key · $($row.seconds)s · RTF $($row.rtf) · ASR/对齐 $($row.threads.transcribe)/$($row.threads.align) 线程 · 媒体启动 $($row.media | ConvertTo-Json -Compress) · 模型加载 $($row.modelLoads | ConvertTo-Json -Compress) · 未归类 $($row.unclassified) · PCM 请求重叠 $($row.pcmOverlapMs) ms"
+            }
+            ''
             if ($data.desktop) {
               $d = $data.desktop
+              "桌面进程树末次采样 $($d.treeProcesses) 个进程，CPU $($d.treeCpuMs) ms，工作集合计 $($d.treeWorkingMiB) MiB。"
               "桌面首次响应 $($d.startupMs) ms。主进程空闲 $($d.idleMs) ms 内消耗 CPU $($d.cpuMs) ms，工作集 $($d.workingMiB) MiB。"
             }
           ) >> $env:GITHUB_STEP_SUMMARY

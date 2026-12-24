@@ -134,3 +134,12 @@ test("安装版评测和功能验收从 Windows 原生环境解析 System32", ()
     expect(source, script).toContain('Path(os.environ["SYSTEMROOT"]) / "System32"');
   }
 });
+
+test("Windows 长录音与线程对照检查模型复用和进程释放", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const bench = read("./benchmark-windows-speech.py");
+  expect(bench.includes("seconds=300")).toBe(true);
+  expect(bench.includes("for threads in (1, 2, 4)")).toBe(true);
+  expect(bench.includes("modelLoads")).toBe(true);
+  expect(read("./test-windows-installer.ps1").includes("treeWorkingMiB")).toBe(true);
+});
