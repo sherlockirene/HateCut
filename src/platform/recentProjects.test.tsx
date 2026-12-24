@@ -676,7 +676,15 @@ it.each([
   expect(calls("project_start_prepared")).toEqual([]);
 });
 
-it("首页 Codex 前台开关经原生读写，关闭后重载仍不恢复默认", async () => {
+it("Windows 首页隐藏 Codex 前台开关且不读取该设置", async () => {
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Windows NT 10.0" });
+  await openHome();
+  expect(currentHome().foreground).toBeUndefined();
+  expect(calls("codex_foreground")).toEqual([]);
+});
+
+it("macOS 首页 Codex 前台开关经原生读写，关闭后重载仍不恢复默认", async () => {
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Macintosh" });
   await openHome();
   expect(currentHome().foreground?.enabled).toBe(true);
   expect(await html()).toContain("Codex 操作时将 HateCut 带到前台");
