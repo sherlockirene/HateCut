@@ -117,3 +117,13 @@ test("后台媒体处理、模型进程和 CLI 自检共享无窗口启动策略
   expect(source("media/ffmpeg.rs")).toContain("map(crate::background_command)");
   expect(source("audio/pcm_cache.rs")).toContain('ffmpeg::commands("ffmpeg")');
 });
+
+test("Windows 安装验收在移除模型之前运行性能基线，报告与安装包分开", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const smoke = read("./test-windows-installer.ps1");
+  expect(smoke).toMatch(/Invoke-SpeechComponent repair[\s\S]*benchmark-windows-speech.py[\s\S]*Invoke-SpeechComponent remove/);
+  const workflow = read("../.github/workflows/windows-baseline.yml");
+  expect(workflow).toContain("speech_cache_reuses_decoder_output");
+  expect(workflow).toContain("windows-performance.json");
+  expect(workflow).toContain("GITHUB_STEP_SUMMARY");
+});

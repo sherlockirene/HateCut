@@ -34,6 +34,9 @@ try {
   if (!(Invoke-SpeechComponent repair).installed) { throw 'Model verification failed' }
   python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" --managed "$root/PodcastMedia/ffmpeg.exe"
   if ($LASTEXITCODE) { throw 'Managed model edit regression failed' }
+  $report = Join-Path $env:RUNNER_TEMP 'windows-performance.json'
+  python -X utf8 "$PSScriptRoot/benchmark-windows-speech.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$root/PodcastMedia/ffmpeg.exe" $report
+  if ($LASTEXITCODE) { throw 'Installed speech and PCM baseline failed' }
   if ((Invoke-SpeechComponent remove).installed -or (Invoke-SpeechComponent list).installed) {
     throw 'Managed model removal failed'
   }
@@ -46,6 +49,7 @@ try {
   & "$root\PodcastMedia\ffmpeg.exe" -v error -i $demo -t 1 -f wav "$root\decode.wav"
   if ($LASTEXITCODE -or (Get-Item "$root\decode.wav").Length -le 80) { throw 'Decode failed' }
   Remove-Item "$root\decode.wav"
+  $startup = [Diagnostics.Stopwatch]::StartNew()
   $desktop = Start-Process -FilePath "$root\podcast-desktop.exe" -PassThru
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
@@ -54,14 +58,31 @@ try {
     if ($desktop.MainWindowHandle -ne 0 -and $desktop.Responding) { break }
   }
   if ($i -eq 60) { throw 'Installed desktop did not respond' }
+  $startup.Stop()
+  $cpu = $desktop.TotalProcessorTime
+  $idle = [Diagnostics.Stopwatch]::StartNew()
+  Start-Sleep -Seconds 5
+  $desktop.Refresh()
+  if ($desktop.HasExited -or !$desktop.Responding) { throw 'Desktop stopped responding while idle' }
+  $metrics = Get-Content -Raw $report | ConvertFrom-Json -AsHashtable
+  $metrics.desktop = @{
+    startupMs = $startup.ElapsedMilliseconds
+    idleMs = $idle.ElapsedMilliseconds
+    cpuMs = [math]::Round(($desktop.TotalProcessorTime - $cpu).TotalMilliseconds)
+    workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
+  }
+  $metrics | ConvertTo-Json -Depth 5 | Set-Content $report -Encoding utf8
 } finally {
   $env:PATH = $originalPath
   if ($desktop -and !$desktop.HasExited) {
     $null = $desktop.CloseMainWindow()
     if (!$desktop.WaitForExit(5000)) { $desktop.Kill($true); $desktop.WaitForExit() }
   }
+  $helpers = @(Get-Process -Name 'ffmpeg','ffprobe','podcast-speech','podcastctl' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) })
   Invoke-Setup "$root\uninstall.exe" @('/S', "_?=$root")
 }
+if ($helpers.Count) { throw "Installed helpers still running after exit: $($helpers.ProcessName)" }
 foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe','PodcastSpeech\podcast-speech.exe','PodcastSpeech\onnxruntime.dll') {
   if (Test-Path "$root\$file") { throw "Uninstall left $file" }
 }

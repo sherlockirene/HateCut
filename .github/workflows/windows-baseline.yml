@@ -163,6 +163,11 @@ jobs:
       - name: Test tool selection and MKV extraction
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib media::ffmpeg
+      - name: Check decoder reuse across speech, playback and cancellation
+        run: >-
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol
+          --lib -- speech_cache_reuses_decoder_output cancellation_and_source_changes_leave_no_partial_blocks_or_locks
+          --nocapture --test-threads=1
       - name: Verify Windows project recovery boundaries, cache cleanup and locked files
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- windows_project_cache_requires_preview project::deletion:: --test-threads=1
@@ -286,6 +291,36 @@ jobs:
           Get-ChildItem windows-dist -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
             "$($_.Hash.ToLower())  $([IO.Path]::GetRelativePath((Resolve-Path windows-dist).Path, $_.Path).Replace('\','/'))"
           } | Set-Content windows-dist/SHA256SUMS
+      - name: Publish installed Windows performance baseline
+        if: always()
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'windows-performance.json'
+          if (!(Test-Path $path)) { return }
+          $data = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
+          @(
+            '### Windows x64 · 60 秒录音'
+            "语音队列 RTF $($data.speech.rtf) · 逻辑处理器 $env:NUMBER_OF_PROCESSORS"
+            ''
+            '| 阶段 | 墙钟 ms | CPU ms | 累计峰值 MiB | CLI 子进程启动 | 残留 |'
+            '|---|---:|---:|---:|---:|---:|'
+            foreach ($phase in $data.Keys) {
+              if ($phase -eq 'desktop') { continue }
+              $m = $data[$phase]
+              "| $phase | $($m.wallMs) | $($m.cpuMs) | $($m.peakMiBToDate) | $($m.childStarts) | $($m.remaining) |"
+            }
+            ''
+            if ($data.desktop) {
+              $d = $data.desktop
+              "桌面首次响应 $($d.startupMs) ms。主进程空闲 $($d.idleMs) ms 内消耗 CPU $($d.cpuMs) ms，工作集 $($d.workingMiB) MiB。"
+            }
+          ) >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-performance-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-performance.json
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HateCut-windows-x64-unsigned-${{ github.sha }}

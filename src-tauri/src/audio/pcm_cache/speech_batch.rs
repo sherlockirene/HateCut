@@ -237,6 +237,42 @@ mod tests {
     }
 
     #[test]
+    fn speech_cache_reuses_decoder_output() {
+        use crate::perf::{scope, tests::trial};
+        use std::sync::{Arc, atomic::Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let asset = fixture(root);
+        let profile = Arc::new(trial());
+        let _guard = scope::enter(profile.clone(), false);
+        let launches = || profile.count.launches.load(Ordering::Relaxed);
+        // Straddle two cache blocks, then reopen the track as independent readers.
+        let start = 4 * RATE - RATE / 2;
+        let mut first = vec![0; (RATE * FRAME_BYTES) as usize];
+        StreamingPcm::new(root, &asset, 0)
+            .unwrap()
+            .read_speech(start, &mut first, || false)
+            .unwrap();
+        let cold = launches();
+        assert!(cold > 0 && first.iter().any(|&byte| byte != 0));
+        let mut warm = vec![0; first.len()];
+        StreamingPcm::new(root, &asset, 0)
+            .unwrap()
+            .read_speech(start, &mut warm, || false)
+            .unwrap();
+        assert_eq!(first, warm);
+        assert_eq!(launches(), cold, "repeated speech read decoded again");
+        warm.fill(0);
+        StreamingPcm::new(root, &asset, 0)
+            .unwrap()
+            .read(start, &mut warm, || false, |_| {})
+            .unwrap();
+        assert_eq!(first, warm);
+        assert_eq!(launches(), cold, "playback decoded cached speech again");
+        println!("PCM decoder launches: cold={cold}, repeat=0, playback=0");
+    }
+
+    #[test]
     fn playback_prefetch_is_visible_during_a_cut_without_another_read() {
         use std::time::Instant;
         let dir = tempfile::tempdir().unwrap();
