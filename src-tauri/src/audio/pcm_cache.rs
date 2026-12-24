@@ -241,7 +241,6 @@ fn decode_args(asset: &Asset, stream: usize, frames: u64, path: &Path) -> Vec<st
     )
 }
 
-#[cfg(windows)]
 fn trace_range(range: Range, anchor: u64) {
     if std::env::var_os("HATECUT_BENCH_THREADS").is_some() {
         eprintln!(
@@ -259,7 +258,6 @@ fn sequential_args(
     range: Range,
     path: &Path,
 ) -> Vec<std::ffi::OsString> {
-    #[cfg(windows)]
     trace_range(range, 0);
     let Range { start, end: frames } = range;
     let trim = if start == 0 {
@@ -310,7 +308,6 @@ fn seek_decode_args<'a>(
     let mut outputs = Vec::<std::ffi::OsString>::new();
     for (index, (range, path)) in blocks.into_iter().enumerate() {
         let anchor = range.start.saturating_sub(SEEK_PREROLL);
-        #[cfg(windows)]
         trace_range(range, anchor);
         let start = range.start - anchor;
         let end = range.end - anchor;
@@ -896,7 +893,6 @@ impl<'a> StreamingPcm<'a> {
                 .spawn()
             {
                 Ok(child) => {
-                    #[cfg(windows)]
                     crate::media::ffmpeg::trace_start(if pipe { "pcm_pipe" } else { "pcm_file" });
                     crate::perf::scope::launched();
                     return Ok(Decoder {

@@ -1,5 +1,6 @@
 // macOS JSON-lines adapter. Each process owns one loaded model.
 #include "sensevoice.h"
+#include "benchmark.h"
 #include "punctuation.h"
 #ifdef PODCAST_PIPELINE_TRACE
 #include <sys/resource.h>
@@ -150,6 +151,10 @@ int main(int argc, char **argv) {
   if (chdir(argv[2]))
     return 2;
   string mode = argv[1];
+#if !defined(PODCAST_ASR_TRACE) && !defined(PODCAST_PIPELINE_TRACE)
+  speech_bench::Trial trial;
+  const int threads = trial.threads(4);
+#endif
   const SherpaOnnxOfflineRecognizer *r = nullptr;
   const SherpaOnnxOfflinePunctuation *p = nullptr;
 #ifndef PODCAST_ASR_TRACE
@@ -157,6 +162,9 @@ int main(int argc, char **argv) {
 #endif
   if (mode == "transcribe") {
     auto c = sensevoice::config();
+#if !defined(PODCAST_ASR_TRACE) && !defined(PODCAST_PIPELINE_TRACE)
+    c.model_config.num_threads = threads;
+#endif
 #ifdef PODCAST_PIPELINE_TRACE
     c.model_config.num_threads = argv[4][0] - '0';
     configured = c.model_config.num_threads;
@@ -183,11 +191,16 @@ int main(int argc, char **argv) {
     if (mode == "align")
       intraOp = argv[3][0] - '0';
     configured = intraOp;
+#else
+    if (mode == "align") intraOp = threads;
 #endif
     session = make_unique<speech_onnx::Session>((mode + ".onnx").c_str(), intraOp);
 #endif
   }
 
+#if !defined(PODCAST_ASR_TRACE) && !defined(PODCAST_PIPELINE_TRACE)
+  if (mode != "vad") trial.loaded(mode.c_str(), p ? 1 : threads);
+#endif
   string line;
   while (getline(cin, line)) {
     @autoreleasepool {

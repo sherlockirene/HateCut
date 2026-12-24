@@ -103,6 +103,7 @@ test("原生字级对齐复用同一套推理与时间边界计算，安装时�
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   for (const file of ["worker.mm", "windows-worker.cpp"]) {
     expect(read("./native-speech/" + file)).toContain('#include "alignment.h"');
+    expect(read("./native-speech/" + file)).toContain('#include "benchmark.h"');
   }
   expect(read("./native-speech/setup-windows-asr.ps1")).toContain("--check-align");
   expect(read("./native-speech/build-windows-speech.ps1")).toContain("neutral-speech.lock.json");

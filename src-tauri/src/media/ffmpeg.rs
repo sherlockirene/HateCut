@@ -61,7 +61,6 @@ pub(crate) fn commands(tool: &str) -> impl Iterator<Item = Command> + '_ {
     executables(tool).map(crate::background_command)
 }
 
-#[cfg(windows)]
 pub(crate) fn trace_start(kind: &str) {
     if std::env::var_os("HATECUT_BENCH_THREADS").is_some() {
         eprintln!("HC_MEDIA {kind}");
@@ -80,7 +79,6 @@ pub(crate) fn run(tool: &str, args: &[&std::ffi::OsStr]) -> Result<Output> {
     for mut command in commands(tool) {
         match command.args(args).output() {
             Ok(output) if output.status.success() => {
-                #[cfg(windows)]
                 trace_start(tool);
                 return Ok(output);
             }
@@ -123,7 +121,6 @@ pub(crate) fn encode_pcm(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(io_error(error)),
         };
-        #[cfg(windows)]
         trace_start("encode");
         let mut stdin = child.stdin.take().unwrap();
         let result = write_pcm(&mut stdin);
@@ -168,7 +165,6 @@ pub(crate) fn decode_pcm<T>(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(io_error(error)),
         };
-        #[cfg(windows)]
         trace_start("decode");
         let mut pipe = child.stdout.take().unwrap();
         let result = read_pcm(&mut pipe);

@@ -13,6 +13,10 @@ import threading
 from statistics import median
 
 
+if sys.platform == "darwin":
+    import resource
+
+
 class Accounting(c.Structure):
     _fields_ = [(key, c.c_int64) for key in ("user", "kernel", "last_user", "last_kernel")] + [
         (key, c.c_uint32) for key in ("faults", "processes", "active", "terminated")]
@@ -149,10 +153,16 @@ def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
     def run(phase, *args):
         initial_images = tree.images.copy() if tree else None
         before = tree.snapshot() if tree else None
+        if sys.platform == "darwin":
+            usage = resource.getrusage(resource.RUSAGE_CHILDREN)
         start = time.perf_counter()
         proc = subprocess.run(command + list(args), cwd=folder, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=900 if seconds >= 1800 else 300)
         row = report[phase] = {"wallMs": round(1000 * (time.perf_counter() - start), 1)}
+        if sys.platform == "darwin":
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            row["cpuMs"] = round(1000 * (after.ru_utime + after.ru_stime - usage.ru_utime - usage.ru_stime), 1)
+            row["childMaxRssMiBToDate"] = round(after.ru_maxrss / 2**20, 1)
         if tree:
             row.update(tree.finish(before))
             # Keep CLI launches separate from Job childStarts.
@@ -181,7 +191,7 @@ def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
         speech["seconds"] = seconds
         speech["rtf"] = round(speech["wallMs"] / (seconds * 1000), 4)
         assert speech["modelLoads"] == dict(transcribe=1, align=1, punctuate=1), speech
-        if tree:
+        if tree or sys.platform == "darwin":
             assert speech["pcmRequestedMs"] > 0
             assert speech["pcmPrefixMs"] <= 2000 * speech["media"].get("pcm_pipe", 0), speech
         if threads:

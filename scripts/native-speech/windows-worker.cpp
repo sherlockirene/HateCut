@@ -4,9 +4,7 @@
 #include "alignment.h"
 #include "json.hpp"
 #include <algorithm>
-#include <chrono>
-#include <cstdlib>
-#include <cstdio>
+#include "benchmark.h"
 #include <thread>
 #include <filesystem>
 #include <fstream>
@@ -94,11 +92,8 @@ int main(int argc, char **argv) {
   if (error) return 2;
   // ASR and alignment can overlap in the shared Rust pipeline.
   unsigned cores = std::thread::hardware_concurrency();
-  int threads = cores ? std::clamp(int(cores / 2), 1, 4) : 4;
-  const char *bench = std::getenv("HATECUT_BENCH_THREADS");
-  if (bench && std::string(bench).size() == 1 && (*bench == '1' || *bench == '2' || *bench == '4'))
-    threads = *bench - '0';
-  const auto start = std::chrono::steady_clock::now();
+  speech_bench::Trial trial;
+  int threads = trial.threads(cores ? std::clamp(int(cores / 2), 1, 4) : 4);
   auto config = sensevoice::config();
   config.model_config.num_threads = threads;
   std::unique_ptr<speech_onnx::Session> align;
@@ -107,14 +102,8 @@ int main(int argc, char **argv) {
   auto p = punctuation ? SherpaOnnxCreateOfflinePunctuation(&pc) : nullptr;
   auto r = alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
   if (!r && !align && !p) return 2;
-  if (bench) {
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - start).count();
-    const char *lane = punctuation ? "punctuate" : alignment ? "align" : "transcribe";
-    std::fprintf(stderr, "HC_MODEL %s %d %lld\n", lane, punctuation ? 1 : threads,
-                 static_cast<long long>(ms));
-    std::fflush(stderr);
-  }
+  trial.loaded(punctuation ? "punctuate" : alignment ? "align" : "transcribe",
+               punctuation ? 1 : threads);
   std::string line;
   while (!check && std::getline(std::cin, line)) {
     try {
