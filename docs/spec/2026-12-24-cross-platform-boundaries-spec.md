@@ -68,3 +68,7 @@ cargo check --manifest-path src-tauri/Cargo.toml --locked --tests
 A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执行格式检查、相关模块与 CLI 合同测试，macOS 在前端构建后运行 bash scripts/test-contributor.sh。Windows CI 必须真实运行对应合成素材测试，记录失败命令和产物差异。第一阶段结束时仍将 Windows 标为开发目标，直到干净机器完成安装、转写、设备试听、导出、更新与卸载验证。
 
 相关规格：[媒体运行依赖](2026-12-12-media-runtime-spec.md)、[存储与卸载](2026-12-12-storage-spec.md)、[PCM 缓存](2026-12-15-pcm-storage-boundary-spec.md)、[转写后端](2026-12-17-coreml-speech-provider-spec.md)。
+
+### A 后续 · Windows 可执行文件与运行验收
+
+[6258a95 复验](https://github.com/sherlockirene/HateCut/actions/runs/51500075862) 已通过。下一轮沿用 Windows x64 runner 和 Tauri 内嵌前端，链接调试版桌面与 CLI，验证 CLI 帮助、工程目录保护及跨进程编辑与撤销。复用 project_folder_cli、collaboration 和 PowerShell 进程 API，无需新增依赖。桌面只启动一个实例，要求找到可响应的主窗口并持续存活，超时或提前退出均失败，结束后只清理本次进程。独立报告桌面和 CLI 失败。此轮不验证页面内容、音频设备、安装包或签名。

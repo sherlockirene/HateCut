@@ -20,3 +20,14 @@ test("Windows 编译将未使用变量和死代码视为错误，并使用 Node 
     expect(workflow).toMatch(new RegExp(`${action}@[a-f0-9]{40} # v${major}\\.`));
   }
 });
+
+test("Windows 链接内嵌前端并实际运行桌面窗口和工程回归", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("cargo build --manifest-path src-tauri/Cargo.toml --locked --bins --features tauri/custom-protocol");
+  expect(workflow).toContain("podcastctl.exe --help");
+  expect(workflow).toContain("--test collaboration --test project_folder_cli");
+  expect(workflow).toContain("Start-Process -FilePath .\\src-tauri\\target\\debug\\podcast-desktop.exe");
+  expect(workflow).toContain("$desktop.MainWindowHandle");
+  expect(workflow).toContain("$desktop.Responding");
+  expect(workflow).toContain("finally {");
+});

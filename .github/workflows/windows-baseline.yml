@@ -24,6 +24,7 @@ jobs:
         id: install
       - run: pnpm exec tsc
       - run: pnpm exec vite build
+        id: frontend
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       # Collect Rust diagnostics even when the frontend fails.
       - name: Verify pinned Rust host
@@ -38,3 +39,42 @@ jobs:
       - name: Check test targets
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo check --manifest-path src-tauri/Cargo.toml --locked --tests
+      - name: Link Windows desktop and CLI with embedded frontend
+        id: binaries
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' && steps.rust.outcome == 'success' }}
+        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --bins --features tauri/custom-protocol
+      - name: Run CLI help
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: .\src-tauri\target\debug\podcastctl.exe --help
+      - name: Verify desktop window responds
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $desktop = Start-Process -FilePath .\src-tauri\target\debug\podcast-desktop.exe -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            $ready = 0
+            do {
+              Start-Sleep -Seconds 1
+              $desktop.Refresh()
+              if ($desktop.HasExited) { throw "Desktop exited early: $($desktop.ExitCode)" }
+              if ($desktop.MainWindowHandle -ne 0 -and $desktop.Responding) {
+                $ready++
+              } else {
+                $ready = 0
+              }
+            } until ($ready -ge 5 -or [DateTime]::UtcNow -ge $deadline)
+            if ($ready -lt 5) { throw 'No consistently responsive main window within 60 seconds' }
+            Write-Host "Responsive window: $($desktop.MainWindowTitle)"
+          } finally {
+            if (!$desktop.HasExited) {
+              $null = $desktop.CloseMainWindow()
+              if (!$desktop.WaitForExit(5000)) { $desktop.Kill($true) }
+            }
+            $desktop.Dispose()
+          }
+      - name: Run project safeguards and cross-process editing tests
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        timeout-minutes: 15
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --no-fail-fast --test collaboration --test project_folder_cli
