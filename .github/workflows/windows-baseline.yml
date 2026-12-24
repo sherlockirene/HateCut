@@ -254,20 +254,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Identify installer inputs excluding only smoke scripts
+        id: inputs
+        shell: bash
+        run: |
+          tree=$(git ls-files --stage -z -- . \
+            ':(exclude)scripts/test-windows-installer.ps1' ':(exclude)scripts/test-windows-step.ps1' \
+            ':(exclude)scripts/test_windows_asr.py' ':(exclude)scripts/test_windows_edit.py' \
+            ':(exclude)scripts/windows-step.ps1' | git hash-object --stdin)
+          echo "key=nsis-retry-v1-$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: retry
+        if: github.event_name == 'push'
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: src-tauri/target/release/bundle/nsis/*.exe
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.retry.outputs.cache-hit != 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.retry.outputs.cache-hit != 'true'
         id: node
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.retry.outputs.cache-hit != 'true'
         id: rust_cache
         with:
           workspaces: src-tauri
           key: release
       - run: pnpm install --frozen-lockfile
+        if: steps.retry.outputs.cache-hit != 'true'
       - run: pnpm exec vite build
-      - run: |
+        if: steps.retry.outputs.cache-hit != 'true'
+      - name: Compile release binaries
+        if: steps.retry.outputs.cache-hit != 'true'
+        run: |
           $timer = [Diagnostics.Stopwatch]::StartNew()
           cargo build --manifest-path src-tauri/Cargo.toml --locked --release --bins --features tauri/custom-protocol
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -280,8 +302,11 @@ jobs:
           name: windows-media
           path: src-tauri/target/windows-media
       - name: Build native Windows SenseVoice worker
+        if: steps.retry.outputs.cache-hit != 'true'
         run: ./scripts/native-speech/build-windows-speech.ps1
       - name: Bundle current-user installer
+        id: bundle
+        if: steps.retry.outputs.cache-hit != 'true'
         run: |
           '{"bundle":{"resources":{"target/windows-media/PodcastMedia/":"PodcastMedia/","target/PodcastSpeech/":"PodcastSpeech/"}}}' | Set-Content windows-bundle.json
           pnpm exec tauri bundle --bundles nsis --ci --config windows-bundle.json
@@ -312,6 +337,12 @@ jobs:
           Get-ChildItem windows-dist -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
             "$($_.Hash.ToLower())  $([IO.Path]::GetRelativePath((Resolve-Path windows-dist).Path, $_.Path).Replace('\','/'))"
           } | Set-Content windows-dist/SHA256SUMS
+      - name: Keep installer for an exact-input retry after smoke failure
+        if: failure() && steps.bundle.outcome == 'success' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: src-tauri/target/release/bundle/nsis/*.exe
       - name: Publish installed Windows performance baseline
         if: always() && github.event_name == 'workflow_dispatch' && inputs.performance
         run: |

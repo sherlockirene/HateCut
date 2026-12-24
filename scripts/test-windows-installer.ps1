@@ -165,6 +165,10 @@ try {
   $startup.Stop()
   $hot = Invoke-Step 'hot delivery' 45 $agent project from-audio --input $demo --output $isolated --name '运行中' --no-speech | ConvertFrom-Json
   if ($hot.result.desktop.delivery -ne 'received') { throw "Hot delivery failed: $($hot | ConvertTo-Json -Compress)" }
+  $instances = @(Get-TestDesktop)
+  if ($instances.Count -ne 1 -or $instances[0].Id -ne $desktop.Id -or $desktop.HasExited) {
+    throw 'Hot delivery did not reuse the original desktop process'
+  }
   $handoff = Invoke-Step 'speech handoff' 30 $agent --project $pending.result.path speech handoff --project-id $pending.result.projectId | ConvertFrom-Json
   if (!$handoff.ok) { throw 'Speech handoff failed' }
   $wait.Restart()

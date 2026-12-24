@@ -187,3 +187,24 @@ test("安装验收限制外部进程等待并标明冷启动、热交接和清�
   expect(workflow).toContain("test-windows-step.ps1");
   expect(workflow).toContain("inputs.performance && 40 || 12");
 });
+
+test("冷启动输出须关闭，热交接复用同一桌面进程", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("windows_pipe_launcher");
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toMatch(/hot delivery[^]*?\$instances\.Count -ne 1[^]*?\$instances\[0\]\.Id -ne \$desktop\.Id/);
+});
+
+test("安装验收失败时保存内测包，仅精确命中才跳过重新打包", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  const release = workflow.split("\n  installer:")[1];
+  expect(release).toContain("actions/cache/restore@");
+  expect(release).toContain("failure() && steps.bundle.outcome == 'success'");
+  expect(release).toContain("actions/cache/save@");
+  expect(release).not.toContain("restore-keys:");
+  expect(release).toMatch(/cache-hit != 'true'\s+run: \|\s+\$timer/);
+  expect(release).toMatch(/name: Install, exercise packaged binaries and uninstall\s+timeout-minutes:/);
+  const excluded = [...release.matchAll(/:\(exclude\)([^'"]+)/g)].map(match => match[1]);
+  expect(excluded.sort()).toEqual(["scripts/test-windows-installer.ps1", "scripts/test-windows-step.ps1",
+    "scripts/test_windows_asr.py", "scripts/test_windows_edit.py", "scripts/windows-step.ps1"].sort());
+});
