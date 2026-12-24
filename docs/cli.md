@@ -628,13 +628,16 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 连续两次文字删除时，若第二次选区与已有文字删除边界属于同一原音实例，且中间没有其他发音单元，则合并内部无字幕间隔。批量请求与逐次删除使用同一文字边界规则。已保存工程只读加载，不自动移除已保留音频。桌面完整试听按 48 kHz 时钟分段调度，CLI 单次渲染窗口上限仍为 20 秒。
 
-### Windows G4 语音模型管理
+### Windows 语音模型管理
 
 - Windows 安装版支持 `podcastctl components pause --id setup`。下载任务返回 COMPONENT_PAUSED 后，再次执行 setup 或 repair 续传。models[].available 返回每项的下载来源、大小和版本，整组原子启用。
 
 - `podcastctl components list` 返回 windowsSpeech，含 installed、needsRepair、download（字节）和 progress（received、total、phase）。override 表示自定义配置优先。profiles 中 nativeReady 表示转写和对齐就绪且未被覆盖。models 中的 punctuate 表示智能标点。
-- `podcastctl components setup --id speech` 或 `components install --id speech` 下载、校验并试加载转写、对齐和标点模型。已有自定义配置时返回 PROFILE_OVERRIDE。
+- `podcastctl components setup --id speech` 或 `components install --id speech` 下载、校验并试加载转写、对齐、语音检测和标点模型。已有自定义配置时返回 PROFILE_OVERRIDE。
 - `podcastctl components repair --id speech` 检查并替换缺损文件，`components remove --id speech` 移除受管模型和下载残片。操作或模型使用冲突返回 COMPONENT_BUSY，校验失败返回 COMPONENT_INVALID。均不接受 --input。
+
+- 基础转写和对齐文件就绪时 `windowsSpeech.installed` 为 true，`windowsSpeech.vadReady` 表示检测模型通过校验。`components profiles` 的 `vadReady` 同时要求基础模型可用且未被自定义配置覆盖。
+- `components install|repair|remove --id vad` 或 `--id punctuate` 单独维护语音检测或标点。缺失基础包时安装或修复返回 `COMPONENT_DEPENDENCY`。先调用 `components list` 查看各模型的 `actions`、`dependencies`、`actionBlocked`。单项暂停也使用 `components pause --id setup`，恢复时重复原命令。整组修复会补齐两项，旧版不安装检测模型时保留弱能量分段。
 
 ### Windows 原生转写与字级对齐
 

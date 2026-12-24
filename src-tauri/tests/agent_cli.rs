@@ -33,6 +33,10 @@ fn help_progressively_discloses_agent_commands_without_a_project() {
     assert!(text(&["speech", "run", "--help"]).contains("Windows 安装版支持受管模型"));
     assert!(text(&["agent", "install", "--help"]).contains("重新连接"));
     let components = text(&["components", "select", "--help"]);
+    assert!(
+        text(&["components", "install", "--help"])
+            .contains("install|repair|remove --id vad|punctuate")
+    );
     assert!(components.contains("apple-coreml") && components.contains("onnx-cpu"));
 }
 

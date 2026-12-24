@@ -672,13 +672,16 @@ mod tests {
             }
             assert!(!enabled(&Profiles::from_native(r)));
         }
+        let mut renamed = trial.route.clone();
+        renamed.program = Some("podcast-speech.exe".into());
+        assert!(enabled(&Profiles::from_native(renamed)));
         // A custom config cannot make itself managed by claiming a file name.
-        for exe in ["python3", "podcast-speech"] {
+        for exe in ["python3", "podcast-speech", "podcast-speech.exe"] {
             let item = serde_json::json!({"program":exe,"model":"test"});
-            let p: Profiles = serde_json::from_value(serde_json::json!({
-                "transcribe":item,"align":item,"vad":item,
-            }))
-            .unwrap();
+            let config = serde_json::json!({
+                "transcribe":item,"align":item,"vad":item,"native_route":true,
+            });
+            let p: Profiles = serde_json::from_value(config).unwrap();
             assert!(!enabled(&p));
         }
         let _old = scope::enter(Arc::new(trial), false);

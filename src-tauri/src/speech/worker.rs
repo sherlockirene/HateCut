@@ -14,6 +14,10 @@ use std::{
 pub(crate) struct Profiles {
     #[serde(skip)]
     pub asr_only: bool,
+    // Only internal native routes can opt in. Custom Python profiles also
+    // carry timing identities, but cannot declare this capability via JSON.
+    #[serde(skip)]
+    native_route: bool,
     pub transcribe: Profile,
     pub vad: Option<Profile>,
     pub align: Profile,
@@ -42,13 +46,13 @@ impl Profile {
 
 impl Profiles {
     pub(crate) fn managed_native(&self) -> bool {
-        self.transcribe.identity.is_some()
+        self.native_route
+            && self.transcribe.identity.is_some()
+            && self.align.identity.is_some()
             && self
-                .transcribe
-                .program
-                .file_name()
-                .is_some_and(|n| n == "podcast-speech" || n == "podcast-coreml-asr")
-            && self.vad.is_some()
+                .vad
+                .as_ref()
+                .is_some_and(|v| v.identity.is_some() && !v.missing)
             && !self.align.missing
             && !self.transcribe.missing
     }
@@ -76,6 +80,7 @@ impl Profiles {
         };
         Self {
             asr_only: false,
+            native_route: true,
             transcribe: profile("transcribe", "SenseVoiceSmall", route.sensevoice),
             align: profile("align", "fa-zh", route.align),
             vad: route.vad.map(|d| profile("vad", "Silero VAD", Some(d))),
@@ -434,6 +439,16 @@ impl Drop for Worker {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_fingerprints_do_not_grant_native_capabilities() {
+        let stage = serde_json::json!({"program":"python3","model":"custom"});
+        let data =
+            serde_json::json!({"transcribe":stage,"align":stage,"vad":stage,"native_route":true});
+        let profiles = Profiles::from_config(data.to_string().as_bytes(), false).unwrap();
+        assert!(profiles.transcribe.identity.is_some());
+        assert!(!profiles.managed_native());
+    }
 
     #[test]
     fn speech_performance_records_only_matching_successful_replies() {

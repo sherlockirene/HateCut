@@ -6,7 +6,13 @@ use crate::{speech::Profiles, storage::check};
 pub(super) const SOURCE: &str =
     "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
 const SLOT: &str = "win-speech";
-const FILES: [&str; 4] = ["model.int8.onnx", "tokens.txt", "align.onnx", "punc.onnx"];
+const FILES: [&str; 5] = [
+    "model.int8.onnx",
+    "tokens.txt",
+    "align.onnx",
+    "punc.onnx",
+    "vad.onnx",
+];
 const LOCK: &str = include_str!("../../../scripts/native-speech/neutral-speech.lock.json");
 
 #[cfg(windows)]
@@ -63,6 +69,12 @@ fn manifest() -> Result<Vec<Entry>> {
                 .iter()
                 .find(|e| e.name == *name)
                 .cloned()
+                .map(|mut entry| {
+                    if entry.name == "vad.onnx" {
+                        entry.packed = entry.size;
+                    }
+                    entry
+                })
                 .ok_or_else(invalid)
         })
         .collect()
@@ -97,18 +109,41 @@ pub(crate) fn profiles() -> Result<Option<Profiles>> {
     if !complete(&path, &files[..3]) {
         return Err(invalid());
     }
-    let profile = |op: &str, name: &str, e: &Entry| {
-        json!({
-            "program":worker,"args":[op,path],"model":format!("{name} ONNX / {}",e.sha256)
-        })
-    };
-    serde_json::from_value(json!({
-        "transcribe":profile("transcribe","SenseVoiceSmall",&files[0]),
-        "align":profile("align","fa-zh",&files[2]),
-        "punctuate":complete(&path,&files[3..]).then(||profile("punctuate","CT-Transformer",&files[3]))
-    }))
-    .map(Some)
-    .map_err(io)
+    Ok(Some(native_profiles(worker, &path, &files)))
+}
+
+fn vad_ready(path: &Path, e: &Entry) -> bool {
+    let model = path.join(&e.name);
+    size(&model) == e.size && digest(&model).is_ok_and(|d| d == e.sha256)
+}
+
+fn native_profiles(worker: PathBuf, path: &Path, files: &[Entry]) -> Profiles {
+    let vad = vad_ready(path, &files[4]);
+    let punctuation = complete(path, &files[3..4]);
+    let mut profiles = Profiles::from_native(profiles::Route {
+        runtime: path.into(),
+        program: Some(worker),
+        sensevoice: Some(path.into()),
+        align: Some(path.into()),
+        vad: vad.then(|| path.into()),
+        punctuate: punctuation.then(|| path.into()),
+        identity: format!(
+            "Windows ONNX · {} · {} · vad={vad} · punctuation={punctuation}",
+            &files[0].sha256[..12],
+            &files[2].sha256[..12]
+        )
+        .into(),
+    });
+    // Retain existing model identities across upgrades and optional changes.
+    profiles.transcribe.model = format!("SenseVoiceSmall ONNX / {}", files[0].sha256);
+    profiles.align.model = format!("fa-zh ONNX / {}", files[2].sha256);
+    if let Some(p) = &mut profiles.punctuate {
+        p.model = format!("CT-Transformer ONNX / {}", files[3].sha256);
+    }
+    if let Some(v) = &mut profiles.vad {
+        v.model = format!("Silero VAD v6 ONNX / {}", files[4].sha256);
+    }
+    profiles
 }
 
 fn lease(dir: &Path, exclusive: bool) -> Result<File> {
@@ -138,8 +173,16 @@ pub(super) fn usage() -> Result<Option<File>> {
     lease(&dir, false).map(Some)
 }
 
-fn probe(worker: &Path, path: &Path) -> Result<()> {
-    for mode in ["--check", "--check-align", "--check-punctuate"] {
+fn probe(worker: &Path, path: &Path, files: &[Entry]) -> Result<()> {
+    for entry in files {
+        let mode = match entry.name.as_str() {
+            "model.int8.onnx" => "--check",
+            "align.onnx" => "--check-align",
+            "punc.onnx" => "--check-punctuate",
+            "vad.onnx" => "--check-vad",
+            "tokens.txt" => continue,
+            _ => return Err(invalid()),
+        };
         let mut command = crate::background_command(worker);
         if !command
             .arg(mode)
@@ -182,13 +225,18 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
                 continue;
             }
         }
-        let name = asset_name(e);
         let part = part_path(dir, SLOT, e, None);
         check(&part)?;
         if size(&part) > e.packed {
             fs::remove_file(&part).map_err(io)?;
         }
         transfer.progress(0)?;
+        if e.name == "vad.onnx" {
+            transfer.fetch_payload("speech", e, None)?;
+            transfer.stage_vad(&part, stage.path(), e)?;
+            continue;
+        }
+        let name = asset_name(e);
         transfer.fetch(&name, &part, e.packed, true)?;
         transfer.stage(e.packed, "verify")?;
         if digest(&part)?
@@ -204,9 +252,17 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
     }
     check_pause(dir, SLOT, false)?;
     transfer.stage(0, "load")?;
-    probe(worker, stage.path())?;
+    probe(worker, stage.path(), files)?;
     check_pause(dir, SLOT, false)?;
     let _use = lease(dir, true)?;
+    if let [e] = files {
+        let path = old.ok_or_else(invalid)?;
+        let target = path.join(&e.name);
+        check(&target)?;
+        fs::rename(stage.path().join(&e.name), target).map_err(io)?;
+        let _ = fs::remove_file(part_path(dir, SLOT, e, None));
+        return Ok(());
+    }
     let leaf = stage
         .path()
         .file_name()
@@ -247,10 +303,16 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         atomic(&pause, b"")?;
         return action(worker, "list", "");
     }
+    let optional = match id {
+        "punctuate" => Some(3),
+        "vad" => Some(4),
+        _ => None,
+    };
     if !matches!(
         op,
         "list" | "catalog" | "profiles" | "install" | "setup" | "repair" | "remove"
     ) || !(id == "speech"
+        || (optional.is_some() && matches!(op, "install" | "repair" | "remove"))
         || (id.is_empty() && matches!(op, "list" | "catalog" | "profiles" | "setup")))
     {
         return Ok(None);
@@ -277,13 +339,30 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
             fs::remove_file(pause).map_err(io)?;
         }
         let old = selected(&dir)?;
+        let targets = optional.map_or(files.as_slice(), |i| &files[i..=i]);
+        if optional.is_some()
+            && op != "remove"
+            && !old.as_ref().is_some_and(|p| complete(p, &files[..3]))
+        {
+            return Err(Error::new(
+                "COMPONENT_DEPENDENCY",
+                "请先安装转写与字级对齐模型。",
+            ));
+        }
         if op == "remove" {
             let _use = lease(&dir, true)?;
             if let Some(path) = old {
-                clean(&path)?;
-                fs::remove_file(pointer(&dir, SLOT)).map_err(io)?;
+                if let Some(i) = optional {
+                    let file = path.join(&files[i].name);
+                    if file.exists() {
+                        fs::remove_file(file).map_err(io)?;
+                    }
+                } else {
+                    clean(&path)?;
+                    fs::remove_file(pointer(&dir, SLOT)).map_err(io)?;
+                }
             }
-            for e in &files {
+            for e in targets {
                 let part = part_path(&dir, SLOT, e, None);
                 check(&part)?;
                 if part.exists() {
@@ -291,17 +370,17 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
                 }
             }
         } else {
-            let result = install(&dir, worker, &files, old.as_deref());
+            let result = install(&dir, worker, targets, old.as_deref());
             let _ = fs::remove_file(&progress);
             result?;
         }
     }
     let path = selected(&dir)?;
-    let installed = path.as_ref().is_some_and(|p| complete(p, &files));
+    let installed = path.as_ref().is_some_and(|p| complete(p, &files[..3]));
+    let vad = path.as_ref().is_some_and(|p| vad_ready(p, &files[4]));
     if op == "profiles" {
-        let installed = path.as_ref().is_some_and(|p| complete(p, &files[..3]));
         return Ok(Some(
-            json!({"profiles":[],"nativeReady":installed && !custom,"asrReady":installed && !custom,"coremlSupported":false,"onnxInstalled":installed,"override":custom}),
+            json!({"profiles":[],"vadReady":vad && installed && !custom,"nativeReady":installed && !custom,"asrReady":installed && !custom,"coremlSupported":false,"onnxInstalled":installed,"override":custom}),
         ));
     }
     let progress = fs::read(progress)
@@ -309,22 +388,53 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
     let bytes = |name: &str| path.as_ref().map_or(0, |p| size(&p.join(name)));
     let row = |id: &str, entries: &[Entry]| {
-        let installed = path.as_ref().is_some_and(|p| complete(p, entries));
+        let optional = matches!(id, "vad" | "punctuate");
+        let blocked = if !optional {
+            Some("随转写与字级对齐一起管理")
+        } else if custom {
+            Some("当前使用自定义配置")
+        } else if !installed {
+            Some("请先安装转写与字级对齐模型")
+        } else {
+            None
+        };
+        let installed = if id == "vad" {
+            vad
+        } else {
+            path.as_ref().is_some_and(|p| complete(p, entries))
+        };
+        let actions: &[&str] = if blocked.is_some() {
+            &[]
+        } else if installed {
+            &["repair", "remove"]
+        } else {
+            &["install"]
+        };
+        let repair = path.is_some()
+            && !installed
+            && (!optional || entries.iter().any(|e| bytes(&e.name) > 0));
         let urls: Vec<_> = entries
             .iter()
-            .map(|e| format!("{SOURCE}/{}", asset_name(e)))
+            .map(|e| {
+                if e.name == "vad.onnx" {
+                    format!("{}/silero_vad_v6.onnx", models::VAD_BASE)
+                } else {
+                    format!("{SOURCE}/{}", asset_name(e))
+                }
+            })
             .collect();
         let packed = entries.iter().map(|e| e.packed).sum::<u64>();
         let size = entries.iter().map(|e| e.size).sum::<u64>();
         json!({"id":id,"installed":installed,"bytes":entries.iter().map(|e|bytes(&e.name)).sum::<u64>(),
-        "needsRepair":path.is_some() && !installed,"version":installed.then_some("0.1.0"),
+        "actions":actions,"dependencies":if optional {vec!["speech"]} else {vec![]},"actionBlocked":blocked,
+        "needsRepair":repair,"version":installed.then_some("0.1.0"),
         "available":{"version":"0.1.0","urls":urls,"download":packed,"bytes":size,"required":size+packed}})
     };
     Ok(Some(
         json!({"source":"","override":custom,"hasSpeechPreference":false,
         "items":[row("speech",&files)],
-        "models":[row("sensevoice",&files[..2]),row("align",&files[2..3]),row("punctuate",&files[3..])],
-        "windowsSpeech":{"installed":installed,"needsRepair":path.is_some() && !installed,
+        "models":[row("sensevoice",&files[..2]),row("align",&files[2..3]),row("vad",&files[4..]),row("punctuate",&files[3..4])],
+        "windowsSpeech":{"installed":installed,"vadReady":vad,"needsRepair":path.is_some() && !installed,
         "download":files.iter().map(|e|e.packed).sum::<u64>(),"progress":progress}}),
     ))
 }
@@ -332,6 +442,30 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_directory_keeps_punctuation_without_vad_and_rejects_bad_detector() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
+        let mut files = manifest().unwrap();
+        for e in &mut files {
+            e.size = 4;
+            fs::write(path.join(&e.name), b"data").unwrap();
+        }
+        let detector = path.join("vad.onnx");
+        files[4].sha256 = digest(&detector).unwrap();
+        let load = || native_profiles("podcast-speech.exe".into(), path, &files);
+        assert!(load().managed_native());
+        let before = load().transcribe.model;
+        fs::write(&detector, b"oops").unwrap();
+        assert!(load().vad.is_none());
+        fs::remove_file(detector).unwrap();
+        assert!(load().punctuate.is_some());
+        assert!(!load().managed_native());
+        assert_eq!(load().transcribe.model, before);
+        fs::remove_file(path.join("punc.onnx")).unwrap();
+        assert!(load().punctuate.is_none());
+    }
 
     #[test]
     fn pause_preserves_download_and_prevents_activation() {
@@ -351,9 +485,17 @@ mod tests {
     fn only_pinned_model_data_and_no_executables() {
         let files = manifest().unwrap();
         let lock: Value = serde_json::from_str(LOCK).unwrap();
-        assert_eq!(files.len(), 4);
+        assert_eq!(files.len(), 5);
         assert_eq!(files[3].name, "punc.onnx");
         for e in files {
+            if e.name == "vad.onnx" {
+                assert_eq!(e.packed, e.size);
+                assert_eq!(
+                    e.sha256,
+                    "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+                );
+                continue;
+            }
             let asset = asset_name(&e);
             let packed = &lock["retainProduction"][asset];
             assert_eq!(packed["size"], e.packed);

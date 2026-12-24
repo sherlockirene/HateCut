@@ -12,7 +12,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   update verify --input DIRECTORY        验证本地签名更新包
   update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows 禁用，不联网）
   update download --output FILE [--input LOOPBACK_URL]  下载并验证升级包
-  components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 安装版用 --id speech 下载转写、对齐和标点模型，不接受 --input；Mac 默认安装语音和标点
+  components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 安装版用 --id speech 下载转写、对齐、语音检测和标点模型，不接受 --input；Mac 默认安装语音和标点
   components catalog [--input DIRECTORY_OR_URL]  检查签名、版本与下载大小
   components repair [--id ID] [--input DIRECTORY_OR_URL]  校验并修复模型
   components list                         查看本机模型与组件和逐项进度
@@ -21,6 +21,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   components activate --id apple-coreml|onnx-cpu  校验并启用已安装的转写模型，不自动下载
   components inspect|install|update --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech [--input DIRECTORY_OR_URL]
   components pause|remove --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech
+  components install|repair|remove --id vad|punctuate  Windows 安装版可单独管理语音检测和标点
   components pause --id setup             暂停在线批量安装
   media probe --input MEDIA               list every audio stream and its timing
   project current                        查找桌面已打开的工程，无需路径

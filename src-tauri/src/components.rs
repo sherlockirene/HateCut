@@ -443,7 +443,11 @@ impl Transfer<'_> {
             return Err(invalid());
         }
         let dest = part_path(self.dir, self.id, entry, remote);
-        if github::component_source(self.source) && group == "speech" && entry.name == "vad.onnx" {
+        if (github::component_source(self.source)
+            || (cfg!(windows) && self.source == windows::SOURCE))
+            && group == "speech"
+            && entry.name == "vad.onnx"
+        {
             return Transfer {
                 source: models::VAD_BASE,
                 ..*self
@@ -472,6 +476,17 @@ impl Transfer<'_> {
             entry.packed,
             true,
         )
+    }
+
+    fn stage_vad(&mut self, part: &Path, path: &Path, e: &Entry) -> Result<()> {
+        self.stage(e.size, "verify")?;
+        if size(part) != e.size || digest(part)? != e.sha256 {
+            let _ = fs::remove_file(part);
+            return Err(invalid());
+        }
+        fs::copy(part, path.join(&e.name)).map_err(io)?;
+        self.done += e.size;
+        Ok(())
     }
 
     fn stage_dir(&self) -> Result<tempfile::TempDir> {
@@ -576,13 +591,7 @@ impl Transfer<'_> {
                 if !downloaded {
                     self.fetch_payload(group, e, remote)?;
                 }
-                self.stage(e.size, "verify")?;
-                if size(&part) != e.size || digest(&part)? != e.sha256 {
-                    let _ = fs::remove_file(&part);
-                    return Err(invalid());
-                }
-                fs::copy(&part, path.join(&e.name)).map_err(io)?;
-                self.done += e.size;
+                self.stage_vad(&part, path, e)?;
                 self.progress(0)?;
                 continue;
             }

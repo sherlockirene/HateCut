@@ -223,6 +223,7 @@ impl Profiles {
         {
             return Ok(Self {
                 asr_only: true,
+                native_route: false,
                 transcribe: config.transcribe,
                 align: Profile {
                     missing: true,
