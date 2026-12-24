@@ -19,11 +19,21 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri $lock.url -OutFile "$dir/model.download"
     Move-Item -LiteralPath "$dir/model.download" -Destination $Archive
   }
-  if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $lock.sha256) {
+  # Windows tar can lose Unicode in both -C and -f arguments. Let PowerShell
+  # set the working directory and verify the exact copy we will extract.
+  $localArchive = Join-Path $dir 'model.tar.bz2'
+  Copy-Item -LiteralPath $Archive -Destination $localArchive
+  if ((Get-FileHash -LiteralPath $localArchive -Algorithm SHA256).Hash -ne $lock.sha256) {
     throw "Model checksum mismatch: $Archive"
   }
-  tar.exe -xf $Archive -C $dir --strip-components 1 '*/model.int8.onnx' '*/tokens.txt'
-  if ($LASTEXITCODE) { throw 'Model extraction failed' }
+  Push-Location -LiteralPath $dir
+  try {
+    tar.exe -xf model.tar.bz2 --strip-components 1 '*/model.int8.onnx' '*/tokens.txt'
+    if ($LASTEXITCODE) { throw 'Model extraction failed' }
+  } finally {
+    Pop-Location
+  }
+  Remove-Item -LiteralPath $localArchive
   & $worker --check $dir
   if ($LASTEXITCODE -ne 0) { throw 'Model loading failed' }
   $config = @{asrOnly=$true; transcribe=@{program=$worker; args=@('transcribe',$dir); model="SenseVoiceSmall INT8 / sherpa-onnx 1.13.4 / $($lock.sha256)"}}

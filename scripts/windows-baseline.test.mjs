@@ -90,3 +90,11 @@ test("Windows 安装后使用独立配置的真实 CPU 模型转写示例", () =
   expect(workflow).toContain("native-speech/inputs.lock.json");
   expect(read("./test-windows-installer.ps1")).toContain("test_windows_asr.py");
 });
+
+test("Windows 模型归档和解压目录可同时包含中文和空格", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const setup = read("./native-speech/setup-windows-asr.ps1");
+  expect(setup).toMatch(/Copy-Item -LiteralPath \$Archive[\s\S]*Get-FileHash[\s\S]*Push-Location -LiteralPath \$dir[\s\S]*tar\.exe -xf model\.tar\.bz2[\s\S]*finally[\s\S]*Pop-Location/);
+  expect(setup).not.toMatch(/tar\.exe .*\$(Archive|dir)/);
+  expect(read("./test-windows-installer.ps1")).toContain("语音 归档.tar.bz2");
+});
