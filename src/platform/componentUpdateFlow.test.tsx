@@ -246,7 +246,7 @@ it("Windows 后台下载跨页面显示进度，重新打开不会重复安装",
   vi.useFakeTimers();
   try {
     const task = deferred<unknown>();
-    const local = { models: [], windowsSpeech: { installed: false, download: 100 }, override: false };
+    const local = { models: ["sensevoice", "align"].map(id => ({ id, installed: false, bytes: 0 })), windowsSpeech: { installed: false, download: 100 }, override: false };
     fixture.invoke.mockResolvedValueOnce(local).mockReturnValueOnce(task.promise)
       .mockResolvedValue({ ...local, windowsSpeech: { ...local.windowsSpeech, progress: { received: 37, total: 100 } } });
     await panel.render(<ComponentManager />);
@@ -260,7 +260,30 @@ it("Windows 后台下载跨页面显示进度，重新打开不会重复安装",
     await press("查看下载进度 37%");
     await act(async () => task.resolve({ ...local, windowsSpeech: { installed: true, download: 100 } }));
     expect(visible).toContain("查看下载进度 37%");
+    expect(visible).toContain("模型与工具");
+    expect(visible).toContain("暂停全部");
+    expect(visible).toContain("字级对齐");
+    expect(visible).not.toContain("Apple 芯片");
     expect(panel.element.allText).toContain("已安装");
     expect(requests().filter(([, args]) => args.op === "setup")).toHaveLength(1);
   } finally { vi.useRealTimers(); }
+});
+
+it("Windows 在新页面暂停后仍可继续原下载", async () => {
+  const task = deferred<unknown>();
+  const local = { models: [], windowsSpeech: { installed: false, download: 100, progress: { received: 20, total: 100 } } };
+  fixture.invoke.mockResolvedValueOnce(local).mockReturnValueOnce(task.promise)
+    .mockResolvedValueOnce(local).mockResolvedValueOnce({ ...local, windowsSpeech: { installed: true, download: 100 } });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  await press("下载并安装");
+  await panel.render(null);
+  await panel.render(<ComponentManager />);
+  await press("查看下载进度 20%");
+  await press("暂停全部");
+  expect(requests()[2][1]).toMatchObject({ op: "pause", id: "setup" });
+  await act(async () => task.reject({ code: "COMPONENT_PAUSED" }));
+  expect(panel.element.allText).toContain("已暂停");
+  await press("继续");
+  expect(panel.element.allText).toContain("语音模型已安装");
 });

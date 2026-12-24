@@ -190,8 +190,10 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
         transfer.unpack(&part, &stage.path().join(&e.name), e)?;
         transfer.done += e.packed;
     }
+    check_pause(dir, SLOT, false)?;
     transfer.stage(0, "load")?;
     probe(worker, stage.path())?;
+    check_pause(dir, SLOT, false)?;
     let _use = lease(dir, true)?;
     let leaf = stage
         .path()
@@ -225,6 +227,14 @@ fn clean(path: &Path) -> Result<()> {
 }
 
 pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>> {
+    if op == "pause" && id == "setup" {
+        let dir = directory()?;
+        fs::create_dir_all(&dir).map_err(io)?;
+        let pause = dir.join(format!("{SLOT}.pause"));
+        check(&pause)?;
+        atomic(&pause, b"")?;
+        return action(worker, "list", "");
+    }
     if !matches!(
         op,
         "list" | "catalog" | "profiles" | "install" | "setup" | "repair" | "remove"
@@ -249,6 +259,11 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         fs::create_dir_all(&dir).map_err(io)?;
         check(&dir.join("lock"))?;
         let _lock = operation_lock(&dir)?;
+        let pause = dir.join(format!("{SLOT}.pause"));
+        check(&pause)?;
+        if pause.exists() {
+            fs::remove_file(pause).map_err(io)?;
+        }
         let old = selected(&dir)?;
         if op == "remove" {
             let _use = lease(&dir, true)?;
@@ -280,11 +295,21 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         .ok()
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
     let bytes = |name: &str| path.as_ref().map_or(0, |p| size(&p.join(name)));
-    let row = |id: &str, n: u64| json!({"id":id,"installed":installed,"bytes":n,"needsRepair":path.is_some() && !installed});
+    let row = |id: &str, entries: &[Entry]| {
+        let urls: Vec<_> = entries
+            .iter()
+            .map(|e| format!("{SOURCE}/speech-production-0.1.0-speech-{}.gz", e.name))
+            .collect();
+        let packed = entries.iter().map(|e| e.packed).sum::<u64>();
+        let size = entries.iter().map(|e| e.size).sum::<u64>();
+        json!({"id":id,"installed":installed,"bytes":entries.iter().map(|e|bytes(&e.name)).sum::<u64>(),
+        "needsRepair":path.is_some() && !installed,"version":installed.then_some("0.1.0"),
+        "available":{"version":"0.1.0","urls":urls,"download":packed,"bytes":size,"required":size+packed}})
+    };
     Ok(Some(
         json!({"source":"","override":custom,"hasSpeechPreference":false,
-        "items":[row("speech",FILES.iter().map(|n|bytes(n)).sum())],
-        "models":[row("sensevoice",bytes(FILES[0])+bytes(FILES[1])),row("align",bytes(FILES[2]))],
+        "items":[row("speech",&files)],
+        "models":[row("sensevoice",&files[..2]),row("align",&files[2..])],
         "windowsSpeech":{"installed":installed,"needsRepair":path.is_some() && !installed,
         "download":files.iter().map(|e|e.packed).sum::<u64>(),"progress":progress}}),
     ))
@@ -293,6 +318,20 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pause_preserves_download_and_prevents_activation() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().canonicalize().unwrap();
+        let files = manifest().unwrap();
+        let part = part_path(&dir, SLOT, &files[0], None);
+        fs::write(&part, b"partial").unwrap();
+        atomic(&dir.join(format!("{SLOT}.pause")), b"").unwrap();
+        let error = install(&dir, &dir, &files, None).unwrap_err();
+        assert_eq!(error.code, "COMPONENT_PAUSED");
+        assert_eq!(fs::read(part).unwrap(), b"partial");
+        assert!(selected(&dir).unwrap().is_none());
+    }
 
     #[test]
     fn only_pinned_model_data_and_no_executables() {

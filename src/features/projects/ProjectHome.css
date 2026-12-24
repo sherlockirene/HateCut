@@ -303,3 +303,11 @@ dialog.storage-dialog summary { overflow-wrap: anywhere; }
 @media (forced-colors: active), (prefers-contrast: more) {
   .project-home .codex-ready-message { background: none; color: var(--text-primary); }
 }
+
+.project-toolbar-tools > button.component-open[data-downloading] {
+  width: auto;
+  padding-inline: 7px;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}

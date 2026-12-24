@@ -18,6 +18,15 @@ try {
   function Invoke-SpeechComponent([string]$Operation) {
     $reply = & "$root/podcastctl.exe" components $Operation --id speech | ConvertFrom-Json
     if ($LASTEXITCODE -or !$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
+    if ($Operation -eq 'list') {
+      $models = @($reply.result.models)
+      if ($models.Count -ne 2 -or ($models.id -join ',') -ne 'sensevoice,align') { throw 'Unexpected model list' }
+      foreach ($model in $models) {
+        if (!$model.available.version -or !$model.available.urls -or $model.available.download -le 0) {
+          throw "Missing model details for $($model.id)"
+        }
+      }
+    }
     return $reply.result.windowsSpeech
   }
   if ((Invoke-SpeechComponent list).installed) { throw 'Expected clean model store' }

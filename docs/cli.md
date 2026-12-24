@@ -625,6 +625,8 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 ### Windows G4 语音模型管理
 
+- Windows 安装版支持 `podcastctl components pause --id setup`。下载任务返回 COMPONENT_PAUSED 后，再次执行 setup 或 repair 续传。models[].available 返回每项的下载来源、大小和版本，整组原子启用。
+
 - `podcastctl components list` 返回 windowsSpeech，含 installed、needsRepair、download（字节）和 progress（received、total、phase）。override 表示自定义配置优先。profiles 中 nativeReady 表示两套受管模型就绪且未被覆盖。
 - `podcastctl components setup --id speech` 或 `components install --id speech` 下载、校验并试加载转写和对齐模型。已有自定义配置时返回 PROFILE_OVERRIDE。
 - `podcastctl components repair --id speech` 检查并替换缺损文件，`components remove --id speech` 移除受管模型和下载残片。操作或模型使用冲突返回 COMPONENT_BUSY，校验失败返回 COMPONENT_INVALID。均不接受 --input。

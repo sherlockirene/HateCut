@@ -11,7 +11,7 @@
 | CPAL、Rubato、rtrb | 设备输出、后台采样率转换、有界单生产者单消费者缓冲 |
 | 本地语音模型适配层 | 语音检测、转写和给定文本强制对齐。模型通过真实素材和分发测试选型 |
 
-Windows 桌面和 CLI 在 `components/standalone.rs` 返回受管组件不可用状态，用户自配转写仍沿用 JSON Lines 适配器。应用更新由 `updates.rs` 单独判断，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
+Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，存在时由 `components/windows.rs` 管理转写与对齐模型，否则返回不可用状态。用户自配转写仍沿用 JSON Lines 适配器。首页与工程页通过 `useSpeechDownload.ts` 订阅同一安装任务，复用 ComponentManager 的模型列表和详情。应用更新由 `updates.rs` 单独判断，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
 
 ## 目录与依赖规范
 
