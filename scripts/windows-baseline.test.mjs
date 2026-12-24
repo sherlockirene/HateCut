@@ -53,3 +53,18 @@ test("Windows 验证分发隔离与无模型任务恢复", () => {
   expect(workflow).toContain("--test windows_distribution_cli");
   expect(workflow).toContain("windows_missing_models_preserve_queue_and_document");
 });
+
+test("内测包使用独立媒体构建，安装验证通过后才上传", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const workflow = read("../.github/workflows/windows-baseline.yml");
+  expect(workflow).toContain("Swatinem/rust-cache@");
+  expect(workflow).toContain("cache: pnpm");
+  expect(workflow).toContain("build-media-windows.sh");
+  const release = workflow.split("\n  installer:")[1];
+  expect(release).not.toContain("GyanD");
+  expect(release).toMatch(/--release[\s\S]*tauri bundle --bundles nsis[\s\S]*test-windows-installer.ps1[\s\S]*upload-artifact/);
+  const smoke = read("./test-windows-installer.ps1");
+  for (const step of ["'/S'", "media probe", "MainWindowHandle", "Responding", "uninstall.exe", "Test-Path"]) {
+    expect(smoke).toContain(step);
+  }
+});

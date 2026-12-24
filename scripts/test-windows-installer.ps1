@@ -1,0 +1,40 @@
+param([Parameter(Mandatory)][string]$Installer)
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $env:RUNNER_TEMP "HateCut test $PID"
+if (Test-Path $root) { throw 'Expected a clean install directory' }
+function Invoke-Setup([string]$File, [string[]]$Options) {
+  $process = Start-Process -FilePath $File -ArgumentList $Options -Wait -PassThru
+  if ($process.ExitCode -ne 0) { throw "$File exited with $($process.ExitCode)" }
+}
+Invoke-Setup $Installer @('/S', "/D=$root")
+$originalPath = $env:PATH
+$desktop = $null
+try {
+  $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+  $demo = "$root\intro-demo\recording.flac"
+  & "$root\podcastctl.exe" --help
+  if ($LASTEXITCODE) { throw 'Installed CLI failed' }
+  & "$root\podcastctl.exe" media probe --input $demo
+  if ($LASTEXITCODE) { throw 'Bundled media probe failed' }
+  & "$root\PodcastMedia\ffmpeg.exe" -v error -i $demo -t 1 -f wav "$root\decode.wav"
+  if ($LASTEXITCODE -or (Get-Item "$root\decode.wav").Length -le 80) { throw 'Decode failed' }
+  Remove-Item "$root\decode.wav"
+  $desktop = Start-Process -FilePath "$root\podcast-desktop.exe" -PassThru
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Seconds 1
+    $desktop.Refresh()
+    if ($desktop.HasExited) { throw 'Desktop exited early' }
+    if ($desktop.MainWindowHandle -ne 0 -and $desktop.Responding) { break }
+  }
+  if ($i -eq 60) { throw 'Installed desktop did not respond' }
+} finally {
+  $env:PATH = $originalPath
+  if ($desktop -and !$desktop.HasExited) {
+    $null = $desktop.CloseMainWindow()
+    if (!$desktop.WaitForExit(5000)) { $desktop.Kill($true); $desktop.WaitForExit() }
+  }
+  Invoke-Setup "$root\uninstall.exe" @('/S', "_?=$root")
+}
+foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe') {
+  if (Test-Path "$root\$file") { throw "Uninstall left $file" }
+}

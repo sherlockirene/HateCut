@@ -94,3 +94,9 @@ CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkg
 ### E · 按宿主能力展示操作
 
 [D 阶段](https://github.com/sherlockirene/HateCut/actions/runs/51511276086) 通过 28 项 Rust 测试。复用现有 React Context、组件管理对话框、项目菜单、存储清单和字幕导入回调，无需新 UI 依赖。Tauri 桥接和宿主系统共同决定桌面入口，系统标识仅作展示判断，Rust 继续执行权限校验。Windows 保留只读存储、独立 FFmpeg 使用说明、字幕导入和自配语音重试，隐藏不支持的操作。后端返回 COMPONENT_PLATFORM 时停止查询下载源。浏览器本地项目仍可清缓存和删除。按键提示随键盘平台切换，不更改按键处理。验收覆盖 Mac、Windows、移动宿主和浏览器、组件不可用与再次打开恢复。
+
+## F 阶段 Windows x64 内测安装包
+
+沿用 Tauri 自带 NSIS 和现有 CLI，按当前用户安装。仅上传 Actions 内测产物和 SHA256，不签名、不发布更新。随包提供独立编译的 LGPL FFmpeg 与 ffprobe、许可和构建说明，源码与安装包一起下载。测试用 Essentials 不得进入安装包。
+
+在独立 Windows runner 静默安装到含空格的目录，清除 PATH 中的媒体工具后验证 CLI 帮助、示例探测、实际解码及桌面窗口响应，静默卸载并检查程序文件已移除。保留 A–E 回归，分开缓存调试与发布依赖、媒体编译结果和测试下载；同分支只保留最新任务。后续在实体机验收升级与文件关联。
