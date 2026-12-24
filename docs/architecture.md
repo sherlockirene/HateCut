@@ -197,3 +197,5 @@ Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scr
 ### Windows 安装版与用户 CLI
 
 `agent/windows_bundle.rs` 记录并核验安装目录、桌面程序、CLI 和原生语音依赖。用户 CLI 通过 `components/windows.rs` 复用安装版语音程序，通过 `agent/speech_handoff.rs` 冷启动桌面。已有实例沿用共享收件箱。媒体工具名由 `media/ffmpeg.rs` 统一提供。全量播放缓存沿用 `audio/pcm_cache/retained.rs` 的预留与补齐逻辑，Windows 通过 GetDiskFreeSpaceExW 检查目标卷的可用空间。
+
+Windows 冷启动由 `agent/speech_handoff/windows_launch.rs` 负责，只向已校验的桌面程序传递请求文件，禁止继承调用方句柄。已有桌面进程继续使用共享收件箱。

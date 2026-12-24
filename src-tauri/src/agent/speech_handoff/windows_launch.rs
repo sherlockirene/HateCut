@@ -1,14 +1,61 @@
-use std::path::Path;
+use std::{os::windows::ffi::OsStrExt, path::Path};
+use windows::{
+    Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
+    },
+    core::{HSTRING, PWSTR},
+};
 
 pub(super) fn spawn(desktop: &Path, request: &Path) -> bool {
-    std::process::Command::new(desktop)
-        .arg(request)
-        .current_dir(desktop.parent().unwrap())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_ok()
+    let Some(directory) = desktop.parent() else {
+        return false;
+    };
+    // Both arguments are files, never directories or arbitrary CLI switches.
+    // Quote separately, preserve non-Unicode paths, and never invoke a shell.
+    let mut line = Vec::new();
+    for path in [desktop, request] {
+        let units = path.as_os_str().encode_wide();
+        if path.file_name().is_none() || units.clone().any(|c| c == 0 || c == 34) {
+            return false;
+        }
+        if !line.is_empty() {
+            line.push(b' ' as u16);
+        }
+        line.push(b'"' as u16);
+        line.extend(units);
+        line.push(b'"' as u16);
+    }
+    line.push(0);
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut child = PROCESS_INFORMATION::default();
+    // SAFETY: the mutable command line is NUL-terminated and all buffers live
+    // through the call. Never inherit CLI handles, including the caller's
+    // original pipes even when the standard streams have been redirected.
+    unsafe {
+        if let Err(error) = CreateProcessW(
+            &HSTRING::from(desktop),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            &HSTRING::from(directory),
+            &startup,
+            &mut child,
+        ) {
+            eprintln!("Windows desktop launch failed: {error}");
+            return false;
+        }
+        // Release our two handles without waiting for the desktop to exit.
+        let _ = CloseHandle(child.hThread);
+        let _ = CloseHandle(child.hProcess);
+    }
+    true
 }
 
 #[cfg(test)]
