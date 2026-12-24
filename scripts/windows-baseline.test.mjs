@@ -215,3 +215,8 @@ test("Windows 安装包验证重复安装、断点确认清理和卸载后用户
   expect(smoke).toMatch(/storage downloads .*ConvertFrom-Json[\s\S]*storage downloads --apply --id \$preview.result.token/);
   expect(smoke).toMatch(/Invoke-Step 'uninstall'[\s\S]*Get-FileHash -LiteralPath \$preserved/);
 });
+
+test("在隔离目录验收转写和对齐逐项移除、离线恢复后再执行受管转写", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toMatch(/foreach \(\$modelId in 'sensevoice', 'align'\)[\s\S]*components remove --id \$modelId[\s\S]*components install --id \$modelId --input \$offline[\s\S]*'managed transcription'/);
+});

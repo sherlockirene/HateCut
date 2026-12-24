@@ -131,6 +131,21 @@ try {
   if (!$clean.result.applied -or (Test-Path $part) -or !(Test-Path $unknown) -or !(Invoke-SpeechComponent list).installed) {
     throw 'Download cleanup affected unexpected files'
   }
+  $offline = (New-Item -ItemType Directory -Path "$isolated/离线 模型").FullName
+  $leaf = Get-Content -LiteralPath "$speechDir/win-speech.active" -Raw
+  if ($leaf -notmatch '^win-speech-[a-zA-Z0-9-]+$') { throw 'Unexpected generation' }
+  foreach ($name in 'model.int8.onnx', 'tokens.txt', 'align.onnx') {
+    Copy-Item -LiteralPath "$speechDir/$leaf/$name" -Destination $offline
+  }
+  foreach ($modelId in 'sensevoice', 'align') {
+    $partial = Invoke-Step "remove $modelId" 45 "$root/podcastctl.exe" components remove --id $modelId | ConvertFrom-Json
+    $others = @($partial.result.models | Where-Object { $_.id -ne $modelId -and $_.installed })
+    if ($partial.result.windowsSpeech.installed -or $others.Count -ne 3) { throw "Removal affected other models: $modelId" }
+    $local = Invoke-Step "offline restore $modelId" 90 "$root/podcastctl.exe" components install --id $modelId --input $offline | ConvertFrom-Json
+    if (!$local.result.windowsSpeech.installed -or @($local.result.models | Where-Object installed).Count -ne 4) {
+      throw "Incomplete offline restore: $modelId"
+    }
+  }
   $withoutVad = Invoke-Step 'remove detector' 30 "$root/podcastctl.exe" components remove --id vad | ConvertFrom-Json
   if (!$withoutVad.result.windowsSpeech.installed -or $withoutVad.result.windowsSpeech.vadReady -or
       !($withoutVad.result.models | Where-Object id -eq 'punctuate').installed) { throw 'Detector removal affected existing models' }
