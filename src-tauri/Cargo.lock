@@ -3106,6 +3106,7 @@ dependencies = [
  "block2",
  "cpal",
  "dirs",
+ "dunce",
  "flate2",
  "libc",
  "minisign-verify",
@@ -3132,6 +3133,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "windows",
+ "windows-core",
  "wry",
 ]
 

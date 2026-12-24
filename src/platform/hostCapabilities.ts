@@ -10,14 +10,16 @@ export function hostCapabilities(native: boolean, host = system()) {
   const mobile = /Android|iPhone|iPad|iPod|Mobile\//i.test(host);
   const desktop = native && !mobile;
   const mac = desktop && /Macintosh|MacIntel|Mac OS X/i.test(host);
+  const windows = desktop && /Win32|Win64|Windows NT/i.test(host);
   return {
     desktop,
     appUpdates: mac,
     foreground: mac,
     managedSpeech: mac,
     storageUninstall: mac,
-    storageCleanup: mac || (desktop && /Win32|Win64|Windows NT/i.test(host)),
-    trash: mac,
+    storageCleanup: mac || windows,
+    trash: mac || windows,
+    trashName: windows ? "回收站" : "废纸篓",
   };
 }
 

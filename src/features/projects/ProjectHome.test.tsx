@@ -97,3 +97,17 @@ test("只读宿主保留最近项目移除、另存和定位，浏览器数据�
   expect(menu(false, "a")).toContain("删除项目");
   expect(menu(false, "a-cache")).toContain("清空缓存");
 });
+
+test("Windows 与 macOS 复用删除范围和确认步骤，保留路径原文", async () => {
+  const { deletePrompt } = await import("./ProjectHome");
+  for (const directory of [true, false]) {
+    const target = "D:/访谈/废纸篓样本" + (directory ? "" : "/节目.podedit");
+    const preview = { directory, target, token: "confirmed" };
+    const mac = deletePrompt("节目", preview);
+    const win = deletePrompt("节目", preview, "回收站");
+    expect(win.label).toBe(mac.label.replace("废纸篓", "回收站"));
+    expect(win.description).toContain(target);
+    expect(win.description).toContain("回收站");
+    expect(win.description).toContain(directory ? "其他内容都会一起移动" : "保留所在文件夹");
+  }
+});

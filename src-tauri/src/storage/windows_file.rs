@@ -9,8 +9,8 @@ use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Identity {
-    volume: u32,
-    index: u64,
+    pub volume: u32,
+    pub index: u64,
     pub links: u32,
     size: u64,
     written: (u32, u32),

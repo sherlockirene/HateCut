@@ -44,17 +44,17 @@ export { projectError };
 
 const stopAudio = "确认后将先停止本项目的后台音频处理。";
 
-export function deletePrompt(name: string, preview?: DeletePreview) {
+export function deletePrompt(name: string, preview?: DeletePreview, trashName = "废纸篓") {
   if (!preview) return {
     label: "删除项目文件",
     description: `将永久删除「${name}」的项目文件、剪辑记录和缓存。原素材和导出文件会保留。`,
   };
   return preview.directory ? {
-    label: "将文件夹移到废纸篓",
-    description: stopAudio + `「${name}」的整个项目文件夹将移到废纸篓：${preview.target}。其中的原始录音、导出文件和其他内容都会一起移动。文件夹外的素材不受影响。`,
+    label: `将文件夹移到${trashName}`,
+    description: stopAudio + `「${name}」的整个项目文件夹将移到${trashName}：${preview.target}。其中的原始录音、导出文件和其他内容都会一起移动。文件夹外的素材不受影响。`,
   } : {
-    label: "将项目文件移到废纸篓",
-    description: stopAudio + `无法确认是专属项目目录。仅将 ${preview.target} 移到废纸篓并清理可重建的缓存，保留所在文件夹和其他文件。`,
+    label: `将项目文件移到${trashName}`,
+    description: stopAudio + `无法确认是专属项目目录。仅将 ${preview.target} 移到${trashName}并清理可重建的缓存，保留所在文件夹和其他文件。`,
   };
 }
 
@@ -153,7 +153,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
   }
 
   const clearingCache = confirmation?.action === "clear";
-  const deletion = deletePrompt(confirmation?.project.name ?? "", confirmation?.preview);
+  const deletion = deletePrompt(confirmation?.project.name ?? "", confirmation?.preview, host?.trashName);
   const confirmLabel = clearingCache ? "清空缓存" : deletion.label;
   const selectedCacheBytes = confirmation?.project.cacheBytes;
   const cacheUsage = selectedCacheBytes === undefined ? "" : `（当前占用 ${formatCacheBytes(selectedCacheBytes)}）`;

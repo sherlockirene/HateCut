@@ -20,6 +20,11 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[cfg(windows)]
+mod recycle;
+#[cfg(windows)]
+use recycle::trash;
+
 #[derive(Serialize)]
 pub struct DeletePreview {
     pub directory: bool,
@@ -30,7 +35,11 @@ pub struct DeletePreview {
 fn unsafe_path() -> Error {
     Error::new(
         "PROJECT_PATH",
-        "项目路径异常或含重定向，未删除。请在访达中检查原项目。",
+        if cfg!(windows) {
+            "项目路径异常或含重定向，未删除。请在文件资源管理器中检查原项目。"
+        } else {
+            "项目路径异常或含重定向，未删除。请在访达中检查原项目。"
+        },
     )
 }
 fn stale() -> Error {
@@ -289,6 +298,10 @@ fn inventory(root: &Path, project: &Path, digest: &mut Sha256, live: bool) -> Re
                 continue;
             }
             let m = fs::symlink_metadata(&p).map_err(io)?;
+            #[cfg(windows)]
+            if storage::redirected(&m) {
+                return Ok(false);
+            }
             #[cfg(unix)]
             if m.dev() != device {
                 return Ok(false);
@@ -425,6 +438,11 @@ fn prepare(input: &Path, applying: bool, live: Option<Live<'_>>) -> Result<Pendi
     if id != agent::identity(&path)? || root_id != agent::identity(folder)? {
         return Err(stale());
     }
+    #[cfg(windows)]
+    {
+        hash.update(database.file_key());
+        hash.update(folder_stamp.file_key());
+    }
     hash.update([u8::from(directory)]);
     if !directory && live.is_none() {
         for stamp in &files {
@@ -477,6 +495,17 @@ fn move_locked(
     }
     locked.database.verify()?;
     locked.target.verify()?;
+    #[cfg(windows)]
+    {
+        // SQLite opens the database without delete sharing. Finish the
+        // exclusive transaction before Shell moves it and repeat validation.
+        locked._db.close().map_err(|_| busy())?;
+        locked.database.verify()?;
+        locked.target.verify()?;
+        if sidecars(&locked.database.path).iter().any(|p| p.exists()) {
+            return Err(busy());
+        }
+    }
     mover(&locked.target)?;
     if !locked.preview.directory {
         // If another process replaced a cache file, keep it. The selected project
@@ -508,7 +537,7 @@ fn trash(stamp: &Stamp) -> Result<()> {
         })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn trash(_: &Stamp) -> Result<()> {
     Err(Error::new("PROJECT_TRASH", "当前系统不支持移到废纸篓。"))
 }

@@ -27,6 +27,14 @@ pub(crate) struct Stamp {
 }
 
 impl Stamp {
+    #[cfg(windows)]
+    pub(crate) fn file_key(&self) -> [u8; 12] {
+        let mut key = [0; 12];
+        key[..4].copy_from_slice(&self.id.volume.to_le_bytes());
+        key[4..].copy_from_slice(&self.id.index.to_le_bytes());
+        key
+    }
+
     pub fn new(path: &Path) -> Result<Self> {
         let m = fs::symlink_metadata(path).map_err(failed)?;
         if redirected(&m) || (!m.is_file() && !m.is_dir()) {

@@ -464,6 +464,7 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 - `project package --output NEW_FOLDER` 复制工程及素材到一个新目录。源素材保持原位。
 - `project relink --input FOLDER` 按文件名、时长和音轨布局重新链接缺失素材。
 - `project ingest --input items.json` 接收 `[{"input":"/path/audio.mkv","subtitle":"/path/audio.srt","stream":0}]`，后两项可省略。默认引用源素材，追加 `--apply` 将新素材放在主序列末尾。原用法仍登记语音任务；明确只导入时加 `--no-speech`，不登记任务。TXT 保存为参考稿，定时文字由语音任务生成。
+- Windows 的 `project delete` 仅支持本地固定盘，通过系统回收站执行，回收失败返回错误，不回退到永久删除。
 - `project delete` 预览待回收的 `target` 完整路径、范围 `directory` 和确认 `token`。核实路径后执行 `project delete --apply --id TOKEN`，成功返回 `trashed: true`。两种删除命令成功后均通知正在运行的同渠道桌面清理该路径的最近记录，删除回执不保证列表已刷新。macOS 专属目录内的原始录音、导出及其他内容都会一起进入废纸篓；外部引用不受影响。无法确认目录归属时只回收工程文件并清理可重建的缓存。路径变化（PROJECT_CHANGED）须重新预览；正在处理（PROJECT_BUSY）须等待任务结束；系统拒绝回收（PROJECT_TRASH）不会改为永久删除。
 - `project delete-file --apply` 保留旧语义，永久删除所选工程文件和可清理缓存，不删除上级目录或外部素材。
 - `project rename --text NAME` 将显示名称保存到工程文件。

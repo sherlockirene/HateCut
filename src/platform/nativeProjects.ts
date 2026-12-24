@@ -23,7 +23,7 @@ export function previewDesktopDelete(path: string) {
 }
 
 export async function deleteDesktopProject(path: string, token?: string) {
-  if (!token) throw new Error("请先确认要移到废纸篓的项目。");
+  if (!token) throw new Error("请先确认要移除的项目和路径。");
   await invoke("project_delete", { path, token });
 }
 

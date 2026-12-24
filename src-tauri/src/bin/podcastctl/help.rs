@@ -29,7 +29,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   project files                           show generated cache and missing sources
   project save-as --output FILE.podedit
   project package --output NEW_FOLDER
-  project delete [--apply --id TOKEN]     预览项目回收路径；确认后将专属目录或单个工程移到废纸篓
+  project delete [--apply --id TOKEN]     预览项目回收路径；确认后将专属目录或单个工程移到废纸篓或 Windows 回收站
   project delete-file --apply             旧命令，永久删除单个项目文件，不删除所在文件夹
   project relink --input FOLDER
   project rename --text NAME
