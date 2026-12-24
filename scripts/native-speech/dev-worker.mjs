@@ -99,7 +99,7 @@ export function prepareDevSpeech({ home = homedir(), target, version, arch = pro
     const coreML = arch === "arm64" && existsSync(join(root, "sensevoice-coreml.active"));
     const key = sha(Buffer.concat([
       Buffer.from(JSON.stringify([version, runtime, sdk, inputs.ortHeader, libraries, coreML])),
-      ...["./worker.mm", "./sensevoice.h", "./alignment.h", "./asr-trace.h", "./compile-worker.mjs", "./bundle-app-worker.mjs", "./dev-worker.mjs"].map(path => readFileSync(new URL(path, import.meta.url))),
+      ...["./worker.mm", "./sensevoice.h", "./punctuation.h", "./alignment.h", "./asr-trace.h", "./compile-worker.mjs", "./bundle-app-worker.mjs", "./dev-worker.mjs"].map(path => readFileSync(new URL(path, import.meta.url))),
       ...(coreML ? ["Contract.swift", "Inference.swift", "main.swift"].map(file => readFileSync(new URL("./coreml/" + file, import.meta.url))) : []),
     ]));
     devDirectory(output, root);

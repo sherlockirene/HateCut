@@ -1,5 +1,6 @@
 // macOS JSON-lines adapter. Each process owns one loaded model.
 #include "sensevoice.h"
+#include "punctuation.h"
 #ifdef PODCAST_PIPELINE_TRACE
 #include <sys/resource.h>
 #endif
@@ -169,13 +170,10 @@ int main(int argc, char **argv) {
       return 2;
 #ifndef PODCAST_ASR_TRACE
   } else if (mode == "punctuate") {
-    SherpaOnnxOfflinePunctuationConfig c{};
-    c.model.ct_transformer = "punc.onnx";
-    c.model.num_threads = 1;
+    auto c = speech_punctuation::config();
 #ifdef PODCAST_PIPELINE_TRACE
     configured = c.model.num_threads;
 #endif
-    c.model.provider = "cpu";
     p = SherpaOnnxCreateOfflinePunctuation(&c);
     if (!p)
       return 2;
@@ -203,10 +201,9 @@ int main(int argc, char **argv) {
           [q[@"op"] isEqual:@(argv[1])]) {
         if (p && [q[@"text"] isKindOfClass:NSString.class]) {
           auto str =
-              SherpaOfflinePunctuationAddPunct(p, [q[@"text"] UTF8String]);
+              speech_punctuation::predict(p, [q[@"text"] UTF8String]);
           if (str) {
-            reply = @{@"text" : @(str)};
-            SherpaOfflinePunctuationFreeText(str);
+            reply = @{@"text" : @(str.get())};
           }
         } else if (!p && [q[@"audio"] isKindOfClass:NSString.class]) {
           ASR_TIME(trace.beginRequest());

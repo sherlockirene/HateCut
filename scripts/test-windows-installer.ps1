@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -or !$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
     if ($Operation -eq 'list') {
       $models = @($reply.result.models)
-      if ($models.Count -ne 2 -or ($models.id -join ',') -ne 'sensevoice,align') { throw 'Unexpected model list' }
+      if ($models.Count -ne 3 -or ($models.id -join ',') -ne 'sensevoice,align,punctuate') { throw 'Unexpected model list' }
       foreach ($model in $models) {
         if (!$model.available.version -or !$model.available.urls -or $model.available.download -le 0) {
           throw "Missing model details for $($model.id)"

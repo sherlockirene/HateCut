@@ -70,6 +70,10 @@ def check(cli, source, config, ffmpeg):
         words = run("timeline", "document")["words"]
         text = "".join(w["text"] for w in words)
         assert "欢迎" in text and "声音" in text, text
+        if managed or "punctuate" in profiles:
+            assert status["punctuation"]["done"] and not status["punctuation"]["failed"], status
+            assert any(mark in text for mark in "，。？！"), text
+            print("CT-Transformer:", text)
         full = managed or "align" in profiles
         if full:
             assert status["alignment"]["done"] and not status["alignment"]["review"], status

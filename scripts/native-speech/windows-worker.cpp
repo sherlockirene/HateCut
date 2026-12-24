@@ -1,5 +1,6 @@
 // JSON Lines adapter for the same local SenseVoice model as worker.mm.
 #include "sensevoice.h"
+#include "punctuation.h"
 #include "alignment.h"
 #include "json.hpp"
 #include <filesystem>
@@ -79,24 +80,37 @@ int main(int argc, char **argv) {
 #endif
   if (argc != 3) return 2;
   const fs::path mode(argv[1]);
-  bool check = mode == "--check" || mode == "--check-align";
+  bool punctuation = mode == "punctuate" || mode == "--check-punctuate";
+  bool check = mode == "--check-punctuate" || mode == "--check" || mode == "--check-align";
   bool alignment = mode == "align" || mode == "--check-align";
-  if (!check && !alignment && mode != "transcribe") return 2;
+  if (!check && !punctuation && !alignment && mode != "transcribe") return 2;
   std::error_code error;
   fs::current_path(argv[2], error);
   if (error) return 2;
   auto config = sensevoice::config();
   std::unique_ptr<speech_onnx::Session> align;
   if (alignment) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("align.onnx"), 4);
-  auto r = alignment ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
-  if (!r && !align) return 2;
+  auto pc = speech_punctuation::config();
+  auto p = punctuation ? SherpaOnnxCreateOfflinePunctuation(&pc) : nullptr;
+  auto r = alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
+  if (!r && !align && !p) return 2;
   std::string line;
   while (!check && std::getline(std::cin, line)) {
     try {
-      std::cout << infer(r, align.get(), json::parse(line)).dump() << std::endl;
+      auto q = json::parse(line);
+      if (p) {
+        if (q.at("op") != "punctuate") throw std::runtime_error("unsupported operation");
+        auto text = q.at("text").get<std::string>();
+        auto output = speech_punctuation::predict(p, text.c_str());
+        if (!output) throw std::runtime_error("punctuation failed");
+        std::cout << json{{"text", output.get()}}.dump() << std::endl;
+      } else {
+        std::cout << infer(r, align.get(), q).dump() << std::endl;
+      }
     } catch (const std::exception &) {
       std::cout << R"({"error":"Speech input or inference failed"})" << std::endl;
     }
   }
+  if (p) SherpaOnnxDestroyOfflinePunctuation(p);
   if (r) SherpaOnnxDestroyOfflineRecognizer(r);
 }

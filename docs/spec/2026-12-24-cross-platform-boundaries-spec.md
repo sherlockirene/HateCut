@@ -130,3 +130,7 @@ CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkg
 ## G4 · Windows 应用内管理模型
 
 复用 ComponentManager、已有 Tauri 与 CLI components 入口、Rust Transfer、SHA256、GZip、组件锁和本地推理进程。Windows 安装版从仓库已固定的生产依赖清单只取 SenseVoiceSmall、词表及 fa-zh。查看列表不联网，用户点击安装后自动下载、核验、试加载两模型，成功后启用并继续当前任务。显示下载进度、修复与确认移除。保留外部配置优先级、工程、独立 FFmpeg 和 macOS 管理流程；不允许从指定源安装 Windows 模型。验收覆盖离线列表、失败重试、已有配置、安装、实际剪辑、移除，Windows 不要求用户执行脚本。
+
+## H2 至 H4 · Windows 编辑与工程维护
+
+沿用 sherpa-onnx 的 CT-Transformer、生产锁文件、组件传输与 Rust 标点队列，不重写断句规则。旧的两模型安装仍能识别与对齐，用户确认修复后补齐标点。验收检查真实中文标点、按字剪辑和完整恢复。工程清理沿用 Maintenance、缓存文件白名单和 Stamp，Win32 文件句柄确认身份后仅清理可再生文件。共享的删除预览仍须检查占用、目录归属及令牌；回收站必须支持可恢复移动，禁止失败后永久删除。桌面按已实现能力开放入口，不扩大重置和卸载范围。

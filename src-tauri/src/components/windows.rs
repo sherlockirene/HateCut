@@ -1,4 +1,4 @@
-//! Only the three platform-independent weights are shared with the Mac release.
+//! Only platform-independent models are shared with the Mac release.
 //! The executable always comes from the current Windows installation.
 use super::*;
 use crate::{speech::Profiles, storage::check};
@@ -6,7 +6,7 @@ use crate::{speech::Profiles, storage::check};
 pub(super) const SOURCE: &str =
     "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
 const SLOT: &str = "win-speech";
-const FILES: [&str; 3] = ["model.int8.onnx", "tokens.txt", "align.onnx"];
+const FILES: [&str; 4] = ["model.int8.onnx", "tokens.txt", "align.onnx", "punc.onnx"];
 const LOCK: &str = include_str!("../../../scripts/native-speech/neutral-speech.lock.json");
 
 #[cfg(windows)]
@@ -33,12 +33,26 @@ fn directory() -> Result<PathBuf> {
     Ok(path)
 }
 
+fn asset_name(e: &Entry) -> String {
+    let group = if e.name == "punc.onnx" {
+        "punctuate"
+    } else {
+        "speech"
+    };
+    format!("speech-production-0.1.0-{group}-{}.gz", e.name)
+}
+
 fn manifest() -> Result<Vec<Entry>> {
     let lock: Value = serde_json::from_str(LOCK).map_err(io)?;
-    let package: Package = serde_json::from_value(
+    let mut package: Package = serde_json::from_value(
         lock["manifests"]["speech-production-0.1.1-arm64-speech.json"].clone(),
     )
     .map_err(io)?;
+    let punctuation: Package = serde_json::from_value(
+        lock["manifests"]["speech-production-0.1.1-arm64-punctuate.json"].clone(),
+    )
+    .map_err(io)?;
+    package.files.extend(punctuation.files);
     FILES
         .iter()
         .map(|name| {
@@ -78,7 +92,7 @@ pub(crate) fn profiles() -> Result<Option<Profiles>> {
         return Ok(None);
     };
     let files = manifest()?;
-    if !complete(&path, &files) {
+    if !complete(&path, &files[..3]) {
         return Err(invalid());
     }
     let profile = |op: &str, name: &str, e: &Entry| {
@@ -88,7 +102,8 @@ pub(crate) fn profiles() -> Result<Option<Profiles>> {
     };
     serde_json::from_value(json!({
         "transcribe":profile("transcribe","SenseVoiceSmall",&files[0]),
-        "align":profile("align","fa-zh",&files[2])
+        "align":profile("align","fa-zh",&files[2]),
+        "punctuate":complete(&path,&files[3..]).then(||profile("punctuate","CT-Transformer",&files[3]))
     }))
     .map(Some)
     .map_err(io)
@@ -122,7 +137,7 @@ pub(super) fn usage() -> Result<Option<File>> {
 }
 
 fn probe(worker: &Path, path: &Path) -> Result<()> {
-    for mode in ["--check", "--check-align"] {
+    for mode in ["--check", "--check-align", "--check-punctuate"] {
         let mut command = Command::new(worker);
         #[cfg(windows)]
         {
@@ -170,7 +185,7 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
                 continue;
             }
         }
-        let name = format!("speech-production-0.1.0-speech-{}.gz", e.name);
+        let name = asset_name(e);
         let part = part_path(dir, SLOT, e, None);
         check(&part)?;
         if size(&part) > e.packed {
@@ -287,6 +302,7 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
     let path = selected(&dir)?;
     let installed = path.as_ref().is_some_and(|p| complete(p, &files));
     if op == "profiles" {
+        let installed = path.as_ref().is_some_and(|p| complete(p, &files[..3]));
         return Ok(Some(
             json!({"profiles":[],"nativeReady":installed && !custom,"asrReady":installed && !custom,"coremlSupported":false,"onnxInstalled":installed,"override":custom}),
         ));
@@ -296,9 +312,10 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
     let bytes = |name: &str| path.as_ref().map_or(0, |p| size(&p.join(name)));
     let row = |id: &str, entries: &[Entry]| {
+        let installed = path.as_ref().is_some_and(|p| complete(p, entries));
         let urls: Vec<_> = entries
             .iter()
-            .map(|e| format!("{SOURCE}/speech-production-0.1.0-speech-{}.gz", e.name))
+            .map(|e| format!("{SOURCE}/{}", asset_name(e)))
             .collect();
         let packed = entries.iter().map(|e| e.packed).sum::<u64>();
         let size = entries.iter().map(|e| e.size).sum::<u64>();
@@ -309,7 +326,7 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
     Ok(Some(
         json!({"source":"","override":custom,"hasSpeechPreference":false,
         "items":[row("speech",&files)],
-        "models":[row("sensevoice",&files[..2]),row("align",&files[2..])],
+        "models":[row("sensevoice",&files[..2]),row("align",&files[2..3]),row("punctuate",&files[3..])],
         "windowsSpeech":{"installed":installed,"needsRepair":path.is_some() && !installed,
         "download":files.iter().map(|e|e.packed).sum::<u64>(),"progress":progress}}),
     ))
@@ -337,9 +354,10 @@ mod tests {
     fn only_pinned_model_data_and_no_executables() {
         let files = manifest().unwrap();
         let lock: Value = serde_json::from_str(LOCK).unwrap();
-        assert_eq!(files.len(), 3);
+        assert_eq!(files.len(), 4);
+        assert_eq!(files[3].name, "punc.onnx");
         for e in files {
-            let asset = format!("speech-production-0.1.0-speech-{}.gz", e.name);
+            let asset = asset_name(&e);
             let packed = &lock["retainProduction"][asset];
             assert_eq!(packed["size"], e.packed);
             assert_eq!(packed["sha256"].as_str().unwrap().len(), 64);

@@ -665,8 +665,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </div>
       {windows && <>
         {download && progress && <progress aria-label="模型下载进度" value={progress.received} max={progress.total} />}
-        <p>转写和字级对齐模型一起安装、校验和移除。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
-        {confirm === "sensevoice" && <p>仅移除应用管理的两项模型，保留工程、录音和文稿。
+        <p>转写、字级对齐和智能标点模型一起安装、校验和移除。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
+        {confirm === "sensevoice" && <p>仅移除应用管理的语音模型，保留工程、录音和文稿。
           <button type="button" onClick={() => setConfirm(undefined)}>取消</button></p>}
       </>}
       {borrowed && <p role={borrowed.issue ? "alert" : undefined}>{borrowed.issue ??

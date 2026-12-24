@@ -11,7 +11,7 @@
 | CPAL、Rubato、rtrb | 设备输出、后台采样率转换、有界单生产者单消费者缓冲 |
 | 本地语音模型适配层 | 语音检测、转写和给定文本强制对齐。模型通过真实素材和分发测试选型 |
 
-Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，存在时由 `components/windows.rs` 管理转写与对齐模型，否则返回不可用状态。用户自配转写仍沿用 JSON Lines 适配器。首页与工程页通过 `useSpeechDownload.ts` 订阅同一安装任务，复用 ComponentManager 的模型列表和详情。应用更新由 `updates.rs` 单独判断，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
+Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，存在时由 `components/windows.rs` 管理转写、对齐和标点模型，否则返回不可用状态。用户自配转写仍沿用 JSON Lines 适配器。首页与工程页通过 `useSpeechDownload.ts` 订阅同一安装任务，复用 ComponentManager 的模型列表和详情。应用更新由 `updates.rs` 单独判断，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
 
 ## 目录与依赖规范
 
@@ -183,4 +183,4 @@ Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事�
 
 ### Windows 原生语音入口
 
-Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scripts/native-speech/sensevoice.h 共享 sherpa-onnx 配置、解码和时间分组。alignment.h 共享 ONNX Runtime 会话、张量推理和 fa-zh 字界计算。worker.mm 保留 macOS Foundation、诊断和语音活动检测入口，windows-worker.cpp 适配宽路径和 UTF-8 数据。build-windows-speech.ps1 以 MSVC 构建并将原生运行库和许可证放入 PodcastSpeech，安装版优先保留已有显式配置。没有自定义配置时，components/windows.rs 读取受管模型，复用 components.rs 的下载、暂存、互斥锁、原子指针和 components/payload.rs 的限长解压及摘要校验。ComponentManager 与 CLI 使用同一组件服务，setup-windows-asr.ps1 保留为旧版兼容入口。测试脚本的 Python 环境不进入应用。[Windows 配置说明](windows-speech.md)
+Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scripts/native-speech/sensevoice.h 共享 sherpa-onnx 配置、解码和时间分组。punctuation.h 共享 CT-Transformer 配置和标点预测。alignment.h 共享 ONNX Runtime 会话、张量推理和 fa-zh 字界计算。worker.mm 保留 macOS Foundation、诊断和语音活动检测入口，windows-worker.cpp 适配宽路径和 UTF-8 数据。build-windows-speech.ps1 以 MSVC 构建并将原生运行库和许可证放入 PodcastSpeech，安装版优先保留已有显式配置。没有自定义配置时，components/windows.rs 读取受管模型，复用 components.rs 的下载、暂存、互斥锁、原子指针和 components/payload.rs 的限长解压及摘要校验。ComponentManager 与 CLI 使用同一组件服务，setup-windows-asr.ps1 保留为旧版兼容入口。测试脚本的 Python 环境不进入应用。[Windows 配置说明](windows-speech.md)
