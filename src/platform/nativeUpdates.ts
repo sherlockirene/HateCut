@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type AppUpdateInfo = {
-  channel?: "disabled";
+  channel?: "disabled" | "windows";
   current: string;
   version: string;
   available: boolean;

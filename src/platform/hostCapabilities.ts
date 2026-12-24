@@ -13,7 +13,7 @@ export function hostCapabilities(native: boolean, host = system()) {
   const windows = desktop && windowsKeyboard(host);
   return {
     desktop,
-    appUpdates: mac,
+    appUpdates: mac || windows,
     foreground: mac || windows,
     managedSpeech: mac || windows,
     referenceModels: mac,

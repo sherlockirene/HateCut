@@ -32,3 +32,13 @@ test("无渠道时不把当前版本误报成已是最新，也不提示重试",
   expect(html).toContain("当前版本 " + appVersion);
   expect(html).not.toMatch(/已是最新|下载更新|重试/);
 });
+
+test("安装提示只说明当前平台的信任机制", () => {
+  const render = (channel?: "windows") => renderToStaticMarkup(<Alert.Root open><Alert.Content forceMount>
+    <UpdateContent stage="ready" progress={100} onAction={() => {}}
+      info={{ channel, version: "1.2.0", current: "1.1.0", available: true, automatic: true, changes: [] }} />
+  </Alert.Content></Alert.Root>);
+  expect(render("windows")).toContain("未知发布者");
+  expect(render("windows")).not.toContain("Apple");
+  expect(render()).toContain("Apple");
+});

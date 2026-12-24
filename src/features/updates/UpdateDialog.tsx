@@ -38,7 +38,9 @@ export function UpdateContent({ stage, info, progress, error, onAction }: {
     {stage === "downloading" && <div className="update-meter">
       <progress max="100" value={progress} aria-label="更新下载进度" /><span>{progress}%</span>
     </div>}
-    {stage === "ready" && <p className="update-hint">版本 {info?.version} · 此版本未经 Apple 公证，重启后可能需要在「隐私与安全性」中允许打开。</p>}
+    {stage === "ready" && <p className="update-hint">版本 {info?.version} · {info?.channel === "windows"
+      ? "已验证 Tauri 更新签名。Windows 可能提示未知发布者。"
+      : "此版本未经 Apple 公证，重启后可能需要在「隐私与安全性」中允许打开。"}</p>}
     <div className="confirmation-dialog-actions">
       <Alert.Cancel className="confirmation-dialog-cancel" disabled={locked(stage)}>
         {stage === "current" || stage === "disabled" ? "完成" : stage === "checking" ? "取消" : stage === "downloading" ? "后台下载" : locked(stage) ? "请稍候…" : "稍后"}
