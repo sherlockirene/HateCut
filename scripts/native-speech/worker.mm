@@ -4,7 +4,7 @@
 #include <sys/resource.h>
 #endif
 #ifndef PODCAST_ASR_TRACE
-#include "ort.h"
+#include "alignment.h"
 #endif
 #import <Foundation/Foundation.h>
 #include <algorithm>
@@ -17,13 +17,7 @@ using namespace std;
 #include "asr-trace.h"
 #else
 #define ASR_TIME(expr) do {} while (0)
-static auto o = OrtGetApiBase()->GetApi(ORT_API_VERSION);
-static void ok(OrtStatus *s) {
-  if (s) {
-    fprintf(stderr, "%s\n", o->GetErrorMessage(s));
-    exit(1);
-  }
-}
+using speech_onnx::o;
 #endif
 static NSDictionary *segment(NSString *text, int start, int end) {
   return @{@"text" : text, @"startMs" : @(start), @"endMs" : @(end)};
@@ -105,31 +99,9 @@ static NSDictionary *intervals(float *y, size_t len, NSArray *units, int n,
       [items addObject:@{@"startMs" : @(begin * 32), @"endMs" : @(n / 16)}];
     return @{@"spans" : items};
   }
-  int count = (int)units.count;
-  float total = accumulate(y, y + len, 0.f);
-  if (!(total > 0) || count == 0)
-    return @{@"items" : @[]};
-  float scale = (count + 1) / total, sum = 0;
-  vector<int> f;
-  // Match FunASR CIF threshold and -1.5 frame offset.
-  for (int i = 0; i < len; i++) {
-    sum += y[i] * scale;
-    if (sum >= .9999f) {
-      f.push_back(i * 20 - 30);
-      sum -= .9999f;
-    }
-  }
-  if (f.size() != count + 1)
-    return @{@"items" : @[]};
-  for (int i = 1; i < f.size(); i++) {
-    int b = f[i - 1], e = min(b + 240, f[i]);
-    if (i + 1 == f.size() && e == f[i])
-      e = (int(len) * 20 - f[i] > 100) ? (int(len) * 20 + f[i]) / 2
-                                       : int(len) * 20;
-    if (e <= max(0, b))
-      return @{@"items" : @[]};
-    [items addObject:segment(units[i - 1], max(0, b), e)];
-  }
+  NSUInteger index = 0;
+  for (auto [begin, end] : speech_onnx::boundaries(y, len, (int)units.count))
+    [items addObject:segment(units[index++], begin, end)];
   return @{@"items" : items};
 }
 #endif
@@ -180,10 +152,7 @@ int main(int argc, char **argv) {
   const SherpaOnnxOfflineRecognizer *r = nullptr;
   const SherpaOnnxOfflinePunctuation *p = nullptr;
 #ifndef PODCAST_ASR_TRACE
-  OrtEnv *env;
-  OrtSessionOptions *opts;
-  OrtSession *session;
-  OrtMemoryInfo *mem;
+  unique_ptr<speech_onnx::Session> session;
 #endif
   if (mode == "transcribe") {
     auto c = sensevoice::config();
@@ -211,17 +180,13 @@ int main(int argc, char **argv) {
     if (!p)
       return 2;
   } else {
-    ok(o->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "podcast", &env));
-    ok(o->CreateSessionOptions(&opts));
     int intraOp = mode == "vad" ? 1 : 4;
 #ifdef PODCAST_PIPELINE_TRACE
     if (mode == "align")
       intraOp = argv[3][0] - '0';
     configured = intraOp;
 #endif
-    ok(o->SetIntraOpNumThreads(opts, intraOp));
-    ok(o->CreateSession(env, (mode + ".onnx").c_str(), opts, &session));
-    ok(o->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &mem));
+    session = make_unique<speech_onnx::Session>((mode + ".onnx").c_str(), intraOp);
 #endif
   }
 
@@ -257,14 +222,7 @@ int main(int argc, char **argv) {
             else {
               bool vad = mode == "vad";
               int frames = n / 512 + 1;
-              vector<float> x(w->samples, w->samples + n), h(128), c(128);
-              OrtValue *in[3] = {}, *out = nullptr;
-              auto tensor = [&](int i, vector<float> &v,
-                                vector<int64_t> shape) {
-                ok(o->CreateTensorWithDataAsOrtValue(
-                    mem, v.data(), v.size() * 4, shape.data(), shape.size(),
-                    ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in[i]));
-              };
+              vector<float> x(w->samples, w->samples + n);
               if (vad) {
                 x.assign(frames * 576, 0);
                 for (int i = 0; i < frames; i++)
@@ -274,33 +232,9 @@ int main(int argc, char **argv) {
                       x[i * 576 + j] = w->samples[k];
                   }
                 fill(x.begin() + (frames - 1) * 576 + 512, x.end(), 0);
-                tensor(0, x, {frames, 576});
-                tensor(1, h, {1, 1, 128});
-                tensor(2, c, {1, 1, 128});
-              } else
-                tensor(0, x, {n});
-              const char *names[] = {vad ? "input" : "audio", "h", "c"};
-              OrtAllocator *alloc;
-              ok(o->GetAllocatorWithDefaultOptions(&alloc));
-              char *name;
-              ok(o->SessionGetOutputName(session, 0, alloc, &name));
-              const char *output = name;
-              ok(o->Run(session, nullptr, names, in, vad ? 3 : 1, &output, 1,
-                        &out));
-              float *y;
-              ok(o->GetTensorMutableData(out, (void **)&y));
-              OrtTensorTypeAndShapeInfo *info;
-              ok(o->GetTensorTypeAndShape(out, &info));
-              size_t len;
-              ok(o->GetTensorShapeElementCount(info, &len));
-
-              reply = intervals(y, len, q[@"units"], n, vad);
-              for (auto v : in)
-                if (v)
-                  o->ReleaseValue(v);
-              o->ReleaseValue(out);
-              o->ReleaseTensorTypeAndShapeInfo(info);
-              alloc->Free(alloc, name);
+              }
+              auto values = session->run(x, vad);
+              reply = intervals(values.data(), values.size(), q[@"units"], n, vad);
             }
 #endif
           }

@@ -1,5 +1,6 @@
 # Installed beside podcast-speech.exe. No Python or administrator rights required.
-param([string]$Root = "$env:LOCALAPPDATA\HateCut\speech", [string]$Output, [string]$Archive)
+param([string]$Root = "$env:LOCALAPPDATA\HateCut\speech", [string]$Output, [string]$Archive,
+      [string]$AlignArchive, [switch]$AsrOnly)
 $ErrorActionPreference = 'Stop'
 if (!$Output) {
   $base = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { $env:APPDATA }
@@ -37,6 +38,32 @@ try {
   & $worker --check $dir
   if ($LASTEXITCODE -ne 0) { throw 'Model loading failed' }
   $config = @{asrOnly=$true; transcribe=@{program=$worker; args=@('transcribe',$dir); model="SenseVoiceSmall INT8 / sherpa-onnx 1.13.4 / $($lock.sha256)"}}
+  if (!$AsrOnly) {
+    if (!$AlignArchive) { $AlignArchive = Join-Path $Root 'fa-zh-0.1.0.onnx.gz' }
+    if (!(Test-Path -LiteralPath $AlignArchive)) {
+      $ProgressPreference = 'SilentlyContinue'
+      Invoke-WebRequest -UseBasicParsing -Uri $lock.align.url -OutFile "$dir/align.download"
+      Move-Item -LiteralPath "$dir/align.download" -Destination $AlignArchive
+    }
+    if ((Get-FileHash -LiteralPath $AlignArchive -Algorithm SHA256).Hash -ne $lock.align.packed) {
+      throw "Alignment archive checksum mismatch: $AlignArchive"
+    }
+    $packed = [IO.File]::OpenRead((Resolve-Path -LiteralPath $AlignArchive).Path)
+    try {
+      $gzip = [IO.Compression.GZipStream]::new($packed, [IO.Compression.CompressionMode]::Decompress)
+      try {
+        $target = [IO.File]::Create("$dir/align.onnx")
+        try { $gzip.CopyTo($target) } finally { $target.Dispose() }
+      } finally { $gzip.Dispose() }
+    } finally { $packed.Dispose() }
+    if ((Get-FileHash -LiteralPath "$dir/align.onnx" -Algorithm SHA256).Hash -ne $lock.align.sha256) {
+      throw 'Alignment model checksum mismatch'
+    }
+    & $worker --check-align $dir
+    if ($LASTEXITCODE -ne 0) { throw 'Alignment model loading failed' }
+    $config.Remove('asrOnly')
+    $config.align = @{program=$worker; args=@('align',$dir); model="fa-zh ONNX / $($lock.align.sha256)"}
+  }
   $parent = Split-Path -Parent ([IO.Path]::GetFullPath($Output))
   New-Item -ItemType Directory -Path $parent -Force | Out-Null
   $temp = Join-Path $parent ([IO.Path]::GetRandomFileName())
@@ -50,4 +77,4 @@ try {
   Remove-Item -LiteralPath $dir -Force -Recurse
   throw
 }
-Write-Host "Native CPU transcription enabled. Restart HateCut. Config: $Output"
+Write-Host "Native CPU speech enabled. Restart HateCut. Config: $Output"

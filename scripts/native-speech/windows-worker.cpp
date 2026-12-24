@@ -1,5 +1,6 @@
 // JSON Lines adapter for the same local SenseVoice model as worker.mm.
 #include "sensevoice.h"
+#include "alignment.h"
 #include "json.hpp"
 #include <filesystem>
 #include <fstream>
@@ -10,8 +11,8 @@
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-static json transcribe(const SherpaOnnxOfflineRecognizer *r, const json &q) {
-  if (q.at("op") != "transcribe") throw std::runtime_error("unsupported operation");
+static json infer(const SherpaOnnxOfflineRecognizer *r, speech_onnx::Session *align, const json &q) {
+  if (q.at("op") != (align ? "align" : "transcribe")) throw std::runtime_error("unsupported operation");
   // Read via a wide path even when the current Windows code page is not UTF-8.
   auto path = fs::u8path(q.at("audio").get<std::string>());
   std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -22,6 +23,19 @@ static json transcribe(const SherpaOnnxOfflineRecognizer *r, const json &q) {
   std::unique_ptr<const SherpaOnnxWave, decltype(&SherpaOnnxFreeWave)> w(
       SherpaOnnxReadWaveFromBinaryData(bytes.data(), static_cast<int32_t>(size)), SherpaOnnxFreeWave);
   if (!w || w->sample_rate != 16000) throw std::runtime_error("expected 16 kHz PCM");
+  if (align) {
+    const auto &units = q.at("units");
+    if (!units.is_array()) throw std::runtime_error("expected units");
+    json items = json::array();
+    if (w->num_samples >= 400 && !units.empty()) {
+      std::vector<float> audio(w->samples, w->samples + w->num_samples);
+      auto y = align->run(audio);
+      size_t i = 0;
+      for (auto [start, end] : speech_onnx::boundaries(y.data(), y.size(), static_cast<int>(units.size())))
+        items.push_back({{"text", units.at(i++)}, {"startMs", start}, {"endMs", end}});
+    }
+    return {{"items", items}};
+  }
   auto raw = sensevoice::decode(r, w.get(), [] {}, [] {});
   if (!raw) throw std::runtime_error("decode failed");
   auto result = json::parse(raw.get());
@@ -64,21 +78,25 @@ int wmain(int argc, wchar_t **argv) {
 int main(int argc, char **argv) {
 #endif
   if (argc != 3) return 2;
-  bool check = fs::path(argv[1]) == "--check";
-  if (!check && fs::path(argv[1]) != "transcribe") return 2;
+  const fs::path mode(argv[1]);
+  bool check = mode == "--check" || mode == "--check-align";
+  bool alignment = mode == "align" || mode == "--check-align";
+  if (!check && !alignment && mode != "transcribe") return 2;
   std::error_code error;
   fs::current_path(argv[2], error);
   if (error) return 2;
   auto config = sensevoice::config();
-  auto r = SherpaOnnxCreateOfflineRecognizer(&config);
-  if (!r) return 2;
+  std::unique_ptr<speech_onnx::Session> align;
+  if (alignment) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("align.onnx"), 4);
+  auto r = alignment ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
+  if (!r && !align) return 2;
   std::string line;
   while (!check && std::getline(std::cin, line)) {
     try {
-      std::cout << transcribe(r, json::parse(line)).dump() << std::endl;
+      std::cout << infer(r, align.get(), json::parse(line)).dump() << std::endl;
     } catch (const std::exception &) {
-      std::cout << R"({"error":"SenseVoice input or inference failed"})" << std::endl;
+      std::cout << R"({"error":"Speech input or inference failed"})" << std::endl;
     }
   }
-  SherpaOnnxDestroyOfflineRecognizer(r);
+  if (r) SherpaOnnxDestroyOfflineRecognizer(r);
 }

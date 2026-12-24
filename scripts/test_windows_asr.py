@@ -20,14 +20,17 @@ def check(cli, source, config, ffmpeg):
         default.parent.mkdir()
         default.write_bytes(Path(config).read_bytes())
 
+        profiles = json.loads(default.read_bytes())
         if os.name == "nt":
             native = Path(cli).parent / "PodcastSpeech" / "podcast-speech.exe"
-            assert Path(json.loads(default.read_bytes())["transcribe"]["program"]).samefile(native)
+            for mode in ("transcribe", "align"):
+                assert Path(profiles[mode]["program"]).samefile(native)
+                assert profiles[mode]["args"][0] == mode
             env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
             for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
                 env.pop(key, None)
 
-            model = json.loads(default.read_bytes())["transcribe"]["args"][1]
+            model = profiles["transcribe"]["args"][1]
             probe = subprocess.run([native, "transcribe", model], input=b'bad-json\n{"op":"align"}\n',
                                    env=env, stdout=subprocess.PIPE, timeout=60, check=True)
             replies = [json.loads(line) for line in probe.stdout.splitlines()]
@@ -44,7 +47,7 @@ def check(cli, source, config, ffmpeg):
         assert created["state"] == "queued", created
         command.extend(["--project", created["path"]])
         invalid = folder / "incomplete.json"
-        invalid.write_text(json.dumps({"transcribe": json.loads(default.read_bytes())["transcribe"]}),
+        invalid.write_text(json.dumps({"transcribe": profiles["transcribe"]}),
                            encoding="utf-8")
         failed = subprocess.run(command + ["speech", "run"], cwd=folder, stdout=subprocess.PIPE,
                                 env=dict(env, PODCAST_SPEECH_CONFIG=str(invalid)), timeout=30)
@@ -60,11 +63,67 @@ def check(cli, source, config, ffmpeg):
         words = run("timeline", "document")["words"]
         text = "".join(w["text"] for w in words)
         assert "欢迎" in text and "声音" in text, text
-        assert not any(w.get("characterTimed") for w in words)
+        full = "align" in profiles
+        if full:
+            assert status["alignment"]["done"] and not status["alignment"]["review"], status
+            assert all(w.get("characterTimed") for w in words[:6])
+        else:
+            assert not any(w.get("characterTimed") for w in words)
         run("speech", "prepare")
         assert run("speech", "status")[0] == status
         assert run("timeline", "document")["words"] == words
         print("SenseVoice CPU:", text)
+        if not full:
+            return
+
+        def edit(operation):
+            revision = str(run("timeline", "document")["revision"])
+            path = folder / "剪辑.json"
+            path.write_text(json.dumps(operation), encoding="utf-8")
+            run("timeline", "edit", "--base-revision", revision, "--input", path)
+
+        original = run("timeline", "read")["sampleCount"]
+        quote = "".join(w["text"] for w in words[2:6])
+        selection = folder / "选字.json"
+        selection.write_text(json.dumps({"quote": quote}), encoding="utf-8")
+        run("document", "delete-text", "--input", selection, "--apply")
+        doc = run("timeline", "document")
+        cut, = [t for t in doc["editTraces"] if t["kind"] == "delete"]
+        assert cut["text"] == quote and cut["canRestore"]
+        removed = run("timeline", "read")["sampleCount"]
+        assert original - removed == cut["audioFrames"] > 0
+        edit({"op": "restore_delete", "deleteId": cut["deleteId"], "selection": {"start": 1, "end": 3}})
+        partial = run("timeline", "document")
+        restored = run("timeline", "read")["sampleCount"]
+        assert removed < restored < original
+        assert "".join(w["text"] for w in partial["words"]) == text[:2] + text[3:5] + text[6:]
+        for actual, expected in zip(partial["words"][2:4], words[3:5]):
+            for field in ("sourceStartFrame", "sourceEndFrame"):
+                assert actual[field] == expected[field], (actual, expected)
+        rest = [t for t in partial["editTraces"] if t["kind"] == "delete"]
+        assert sorted(t["text"] for t in rest) == sorted([quote[0], quote[-1]])
+        for row in rest:
+            edit({"op": "restore_delete", "deleteId": row["deleteId"]})
+        assert run("timeline", "read")["sampleCount"] == original
+        assert "".join(w["text"] for w in run("timeline", "document")["words"]) == text
+        print("Aligned edit frames:", original, removed, restored, original)
+
+        # The shipped demo starts with sentence-level captions, not ASR words.
+        del command[1:]
+        other = run("project", "from-audio", "--input", audio, "--output", folder,
+                    "--name", "整句字幕", "--no-speech")
+        command.extend(["--project", other["path"]])
+        srt = folder / "整句.srt"
+        srt.write_text("1\n00:00:00,000 --> 00:00:09,000\n" + text + "\n", encoding="utf-8")
+        run("track", "import-srt", "--asset", "asset-1", "--stream", "0", "--input", srt)
+        assert not run("timeline", "document")["words"][0].get("characterTimed")
+        edit({"op": "delete_ranges", "ranges": [{"start": 0, "end": original}]})
+        trace, = [t for t in run("timeline", "document")["editTraces"] if t["kind"] == "delete"]
+        edit({"op": "restore_delete", "deleteId": trace["deleteId"], "selection": {"start": 2, "end": 6}})
+        part = run("timeline", "document")["words"]
+        assert "".join(w["text"] for w in part) == text[2:6], part
+        assert all(w.get("characterTimed") for w in part), part
+        print("On-demand alignment:", text[2:6])
 
 
 if __name__ == "__main__":

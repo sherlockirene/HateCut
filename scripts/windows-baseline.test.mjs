@@ -98,3 +98,13 @@ test("Windows 模型归档和解压目录可同时包含中文和空格", () => 
   expect(setup).not.toMatch(/tar\.exe .*\$(Archive|dir)/);
   expect(read("./test-windows-installer.ps1")).toContain("语音 归档.tar.bz2");
 });
+
+test("原生字级对齐复用同一套推理与时间边界计算，安装时验证模型", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  for (const file of ["worker.mm", "windows-worker.cpp"]) {
+    expect(read("./native-speech/" + file)).toContain('#include "alignment.h"');
+  }
+  expect(read("./native-speech/setup-windows-asr.ps1")).toContain("--check-align");
+  expect(read("./native-speech/build-windows-speech.ps1")).toContain("neutral-speech.lock.json");
+  expect(read("./test_windows_asr.py")).toContain("restore_delete");
+});

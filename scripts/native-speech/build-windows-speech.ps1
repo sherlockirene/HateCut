@@ -6,6 +6,8 @@ function Get-VerifiedFile($Url, $Path, $Digest) {
   if (!(Test-Path $Path)) { Invoke-WebRequest $Url -OutFile $Path -MaximumRetryCount 2 }
   if ((Get-FileHash $Path -Algorithm SHA256).Hash -ne $Digest) { throw "Checksum mismatch: $Path" }
 }
+$inputs = Get-Content "$PSScriptRoot/inputs.lock.json" -Raw | ConvertFrom-Json
+Get-VerifiedFile $inputs.ortHeader.url "$work/ort.h" $inputs.ortHeader.sha256
 $sherpa = 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4'
 $json = 'https://raw.githubusercontent.com/nlohmann/json/v3.12.0'
 $ort = 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.27.0'
@@ -23,7 +25,7 @@ if (!$vs) { throw 'MSVC x64 missing' }
 @"
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-cl /nologo /std:c++17 /utf-8 /EHsc /O2 /MD /DSHERPA_ONNX_BUILD_SHARED_LIBS /I"$work" "$PSScriptRoot\windows-worker.cpp" "$work\lib\sherpa-onnx-c-api.lib" /Fo"$work\worker.obj" /Fe"$out\podcast-speech.exe"
+cl /nologo /std:c++17 /utf-8 /EHsc /O2 /MD /DNOMINMAX /DSHERPA_ONNX_BUILD_SHARED_LIBS /I"$work" "$PSScriptRoot\windows-worker.cpp" "$work\lib\sherpa-onnx-c-api.lib" "$work\lib\onnxruntime.lib" /Fo"$work\worker.obj" /Fe"$out\podcast-speech.exe"
 "@ | Set-Content "$work/build.cmd" -Encoding ascii
 & "$work/build.cmd"
 if ($LASTEXITCODE) { throw 'Native ASR build failed' }
@@ -31,5 +33,16 @@ foreach ($dll in 'onnxruntime.dll','onnxruntime_providers_shared.dll','sherpa-on
   Copy-Item "$work/lib/$dll" $out
 }
 Copy-Item "$PSScriptRoot/setup-windows-asr.ps1" $out
-(Get-Content "$PSScriptRoot/inputs.lock.json" -Raw | ConvertFrom-Json).onHold.sensevoice |
-  Select-Object url,sha256 | ConvertTo-Json | Set-Content "$out/model.json" -Encoding utf8
+$lock = Get-Content "$PSScriptRoot/neutral-speech.lock.json" -Raw | ConvertFrom-Json
+$name = 'speech-production-0.1.0-speech-align.onnx.gz'
+$file = $lock.manifests.'speech-production-0.1.1-arm64-speech.json'.files | Where-Object name -eq 'align.onnx'
+if (!$file.sha256 -or !$lock.retainProduction.$name.sha256) { throw 'Missing alignment hashes' }
+@{
+  url = $inputs.onHold.sensevoice.url
+  sha256 = $inputs.onHold.sensevoice.sha256
+  align = @{
+    url = "https://github.com/$($lock.repository)/releases/download/$($lock.tag)/$name"
+    packed = $lock.retainProduction.$name.sha256
+    sha256 = $file.sha256
+  }
+} | ConvertTo-Json -Depth 4 | Set-Content "$out/model.json" -Encoding utf8
