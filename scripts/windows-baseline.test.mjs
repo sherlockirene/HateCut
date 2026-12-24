@@ -127,3 +127,10 @@ test("Windows 安装验收在移除模型之前运行性能基线，报告与安
   expect(workflow).toContain("windows-performance.json");
   expect(workflow).toContain("GITHUB_STEP_SUMMARY");
 });
+
+test("安装版评测和功能验收从 Windows 原生环境解析 System32", () => {
+  for (const script of ["benchmark-windows-speech.py", "test_windows_asr.py", "test_windows_edit.py"]) {
+    const source = readFileSync(new URL(script, import.meta.url), "utf8");
+    expect(source, script).toContain('Path(os.environ["SYSTEMROOT"]) / "System32"');
+  }
+});

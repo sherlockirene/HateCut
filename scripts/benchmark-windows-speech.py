@@ -67,7 +67,7 @@ def baseline(cli, recording, ffmpeg, folder, report):
     env = dict(os.environ, XDG_CONFIG_HOME=str(folder))
     if tree:
         env.pop("PODCAST_SPEECH_CONFIG", None)
-        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
 
     def run(phase, *args):
         before = tree.snapshot() if tree else None
