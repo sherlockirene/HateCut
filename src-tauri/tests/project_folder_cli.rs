@@ -23,6 +23,13 @@ fn new_project_is_saved_in_a_single_named_folder_without_overwriting() {
         "{receipt}"
     );
     assert!(path.is_file());
+    let canonical = path.canonicalize().unwrap();
+    for spelling in [&path, &canonical] {
+        assert_eq!(
+            receipt["result"]["projectId"],
+            podcast_desktop_lib::agent::identity(spelling).unwrap()
+        );
+    }
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
 
     let sentinel = path.parent().unwrap().join("原文件.txt");

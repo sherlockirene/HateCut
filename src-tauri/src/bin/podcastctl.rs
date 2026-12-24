@@ -320,10 +320,8 @@ fn run(args: Args) -> Result<Value> {
             false,
         )?;
         let mut result = summary(&Store::open(&path)?.snapshot()?);
-        result["path"] = json!(
-            path.canonicalize()
-                .map_err(|error| Error::new("PROJECT_IO", error.to_string()))?
-        );
+        // Preserve the selected directory spelling. Only identity needs the canonical path.
+        result["path"] = json!(path);
         result["projectId"] = json!(agent::identity(&path)?);
         return Ok(result);
     }

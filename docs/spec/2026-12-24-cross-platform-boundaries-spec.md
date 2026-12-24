@@ -72,3 +72,7 @@ A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执�
 ### A 后续 · Windows 可执行文件与运行验收
 
 [6258a95 复验](https://github.com/sherlockirene/HateCut/actions/runs/51500075862) 已通过。下一轮沿用 Windows x64 runner 和 Tauri 内嵌前端，链接调试版桌面与 CLI，验证 CLI 帮助、工程目录保护及跨进程编辑与撤销。复用 project_folder_cli、collaboration 和 PowerShell 进程 API，无需新增依赖。桌面只启动一个实例，要求找到可响应的主窗口并持续存活，超时或提前退出均失败，结束后只清理本次进程。独立报告桌面和 CLI 失败。此轮不验证页面内容、音频设备、安装包或签名。
+
+### A 回归 · Windows 创建工程的返回路径
+
+[首次运行验收](https://github.com/sherlockirene/HateCut/actions/runs/51500882493) 中桌面窗口、CLI 帮助和 5 项协作测试通过。工程目录测试 2 项失败，Windows 临时目录的短名称被展开，且返回路径增加了扩展长度前缀。目录模式沿用共享服务生成的绝对路径，保持选定目录的写法和净化后的工程名。保留原始精确断言，另验返回路径与规范路径对应同一 projectId。macOS 也复现了 /var 被展开为 /private/var 的同类问题，两端共用同一规则。

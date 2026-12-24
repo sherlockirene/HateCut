@@ -175,7 +175,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 | --- | --- |
 | `media probe --input MEDIA` | 探测本地媒体的所有音轨与时间信息，可独立于项目执行。 |
 | `project from-audio --input AUDIO [--output DIR] [--name TITLE] [--no-speech]` | 从一个录音准备工程：引用原文件，主序列只用默认主音轨。保存位置默认录音旁边；只重用同位置、同名、引用同一录音的单素材工程，不追加别的文件。返回 path、projectId、state、detail、reused、desktopNotified 和 desktop。desktopNotified 仅表示通知已发送或收到。desktop.delivery 取 unavailable（无接收方）、timeout（未及时确认）、rejected（拒绝，附 code）、sent（系统已发送）或 received（应用已接收）。界面及时反馈时附 projectRegistered、projectOpened 与 windowFocused，分别表示已登记、已切到编辑器与回执时的焦点。haloActive 记录回执时光晕组件是否亮起，不能证明人眼可见。字段缺失或 null 表示未知，不能推断转写已开始。默认安排转写，明确不转写传 --no-speech（返回 notRequested）。 |
-| `project create` | 显式传 `--project PATH` 创建空共享项目，重复执行保留已有内容。或传 `--output DIRECTORY --name TITLE`，在已有父目录下创建同名文件夹，目录模式返回实际的 `path` 与 `projectId`。目标名称已存在时返回 `PROJECT_FOLDER_EXISTS`，不覆盖。 |
+| `project create` | 显式传 `--project PATH` 创建空共享项目，重复执行保留已有内容。或传 `--output DIRECTORY --name TITLE`，在已有父目录下创建同名文件夹，目录模式返回实际的 `path` 与 `projectId`。返回绝对路径，保留所选父目录的路径写法（包括 Windows 短名称和 macOS 目录别名），工程身份仍按规范路径校验。目标名称已存在时返回 `PROJECT_FOLDER_EXISTS`，不覆盖。 |
 | `project import --input PROJECT` | 从另一个多轨 SQLite 项目导入素材引用和各轨文稿，返回源素材 ID 到目标素材 ID 的映射。 |
 | `asset add --input MEDIA [--primary-stream INDEX]` | 登记媒体引用和所有音轨，返回素材 ID、音轨信息及对齐状态。可指定 FFmpeg 容器流编号。 |
 | `asset set-primary --asset ID --primary-stream INDEX [--base-revision N]` | 更换素材主轨，提交可撤销的新版本。自动化应传入读到的版本。重复设置同一主轨不创建版本。 |
