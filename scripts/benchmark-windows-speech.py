@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
+from statistics import median
 
 
 class Accounting(c.Structure):
@@ -38,6 +40,56 @@ class ProcessTree:
         self.job = api.CreateJobObjectW(None, None)
         if not self.job or not api.AssignProcessToJobObject(self.job, handle(-1)):
             raise c.WinError(c.get_last_error())
+
+        # Job notifications cover console hosts too. Keep aggregate accounting
+        # authoritative if an image disappears before we can query its name.
+        api.CreateIoCompletionPort.argtypes = [handle, handle, c.c_size_t, word]
+        api.CreateIoCompletionPort.restype = handle
+        api.SetInformationJobObject.argtypes = [handle, word, ptr, word]
+        api.GetQueuedCompletionStatus.argtypes = [handle, ptr, ptr, ptr, word]
+        api.OpenProcess.argtypes = [word, word, word]
+        api.OpenProcess.restype = handle
+        api.QueryFullProcessImageNameW.argtypes = [handle, word, c.c_wchar_p, ptr]
+        self.port = api.CreateIoCompletionPort(handle(-1), None, 0, 1)
+        association = (handle * 2)(1, self.port)
+        if not self.port or not api.SetInformationJobObject(self.job, 7, association, c.sizeof(association)):
+            raise c.WinError(c.get_last_error())
+        self.images = Counter()
+        self.peaks = []
+        self.started = time.monotonic()
+        self.stop = threading.Event()
+        self.listener = threading.Thread(target=self.observe, daemon=True)
+        self.listener.start()
+
+    def observe(self):
+        code, key, pid = c.c_uint32(), c.c_size_t(), c.c_void_p()
+        while not self.stop.is_set():
+            elapsed = time.monotonic() - self.started
+            if elapsed >= 10 * (len(self.peaks) + 1):
+                self.peaks.append(round(self.query(9, Limits).job_peak / 2**20, 1))
+            if not self.api.GetQueuedCompletionStatus(self.port, c.byref(code), c.byref(key),
+                                                      c.byref(pid), 100):
+                continue
+            if code.value != 6 or pid.value == os.getpid():  # JOB_OBJECT_MSG_NEW_PROCESS
+                continue
+            name = "unreadable"
+            process = self.api.OpenProcess(0x1000, 0, pid.value)
+            if process:
+                try:
+                    buf, size = c.create_unicode_buffer(32768), c.c_uint32(32768)
+                    if self.api.QueryFullProcessImageNameW(process, 0, buf, c.byref(size)):
+                        image = Path(buf.value).stem.lower()
+                        name = image if image in ("ffmpeg", "ffprobe", "podcast-speech",
+                                                  "podcastctl", "conhost", "openconsole") else "other"
+                finally:
+                    self.api.CloseHandle(process)
+            self.images[name] += 1
+
+    def close(self):
+        self.stop.set()
+        self.listener.join()
+        self.api.CloseHandle(self.port)
+        self.api.CloseHandle(self.job)
 
     def query(self, kind, struct):
         data = struct()
@@ -71,6 +123,8 @@ def classify(row, stderr):
         requested += right - left
         overlap += max(0, min(end, right) - left)
         end = max(end, right)
+    prefixes = re.findall(r"HC_RANGE \d+ \d+ (\d+)", stderr)
+    row["pcmPrefixMs"] = round(sum(map(int, prefixes)) / 48, 1)
     row["pcmRequestedMs"] = round(requested / 48, 1)
     row["pcmOverlapMs"] = round(overlap / 48, 1)
     row["media"] = dict(media)
@@ -93,13 +147,20 @@ def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
         env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
 
     def run(phase, *args):
+        initial_images = tree.images.copy() if tree else None
         before = tree.snapshot() if tree else None
         start = time.perf_counter()
         proc = subprocess.run(command + list(args), cwd=folder, env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=300)
+                              stderr=subprocess.PIPE, timeout=900 if seconds >= 1800 else 300)
         row = report[phase] = {"wallMs": round(1000 * (time.perf_counter() - start), 1)}
         if tree:
             row.update(tree.finish(before))
+            # Keep CLI launches separate from Job childStarts.
+            images = tree.images.copy() - initial_images
+            if phase == "speech":
+                row["jobPeakMiBEvery10s"] = tree.peaks.copy()
+            row["imagesIncludingCli"] = dict(images)
+            row["missingEvents"] = max(0, row["childStarts"] + 1 - sum(images.values()))
             assert row["remaining"] == 0 and row["childStarts"] >= 0, (phase, row)
         classify(row, proc.stderr.decode("utf-8", errors="replace"))
         reply = json.loads(proc.stdout)
@@ -120,6 +181,9 @@ def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
         speech["seconds"] = seconds
         speech["rtf"] = round(speech["wallMs"] / (seconds * 1000), 4)
         assert speech["modelLoads"] == dict(transcribe=1, align=1, punctuate=1), speech
+        if tree:
+            assert speech["pcmRequestedMs"] > 0
+            assert speech["pcmPrefixMs"] <= 2000 * speech["media"].get("pcm_pipe", 0), speech
         if threads:
             assert speech["threads"] == dict(transcribe=threads, align=threads, punctuate=1), speech
         if threads or seconds > 60:
@@ -140,13 +204,13 @@ def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
             assert report["cold"]["childStarts"] > 0
     finally:
         if tree:
-            tree.api.CloseHandle(tree.job)
+            tree.close()
 
 
 def compare(output, seconds=60, threads=0):
     # A fresh interpreter owns each Job. Never nest successive measurements.
     subprocess.run([sys.executable, "-X", "utf8", __file__, *sys.argv[1:4],
-                    output, str(seconds), str(threads)], check=True, timeout=420)
+                    output, str(seconds), str(threads)], check=True, timeout=1020 if seconds >= 1800 else 420)
     return json.loads(output.read_text(encoding="utf-8"))
 
 
@@ -161,12 +225,21 @@ if __name__ == "__main__":
                 output = folder / "trial.json"
                 sample = {"childStarts": 3}
                 classify(sample, "HC_MEDIA pcm_file\nHC_MODEL align 2 100\n"
-                         "HC_RANGE 0 48000\nHC_RANGE 48000 96000\nHC_RANGE 24000 72000\n")
+                         "HC_RANGE 0 48000 0\nHC_RANGE 48000 96000 48000\nHC_RANGE 24000 72000 24000\n")
+                assert sample["pcmPrefixMs"] == 1500
                 assert sample["pcmOverlapMs"] == 1000 and sample["unclassified"] == 1
                 metrics.update(compare(output))
-                for threads in (1, 2, 4):
-                    metrics[f"threads{threads}"] = compare(output, threads=threads)["speech"]
+                trials = {threads: [] for threads in (1, 2, 4)}
+                for order in ((1, 2, 4), (2, 4, 1), (4, 1, 2)):
+                    for threads in order:
+                        trials[threads].append(compare(output, threads=threads)["speech"])
+                for threads, rows in trials.items():
+                    middle = median(r["wallMs"] for r in rows)
+                    metrics[f"threads{threads}"] = dict(next(r for r in rows if r["wallMs"] == middle),
+                                                        trials=rows)
                 metrics["long"] = compare(output, seconds=300)["speech"]
+                metrics["stress"] = compare(output, seconds=1800)["speech"]
+                assert metrics["stress"]["transcription"] > metrics["long"]["transcription"]
                 assert metrics["long"]["transcription"] > metrics["speech"]["transcription"]
     finally:
         Path(sys.argv[4]).write_text(json.dumps(metrics, indent=2), encoding="utf-8")
