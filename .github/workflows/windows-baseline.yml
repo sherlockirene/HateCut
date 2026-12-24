@@ -183,6 +183,8 @@ jobs:
       - name: Open shipped Mandarin demo and verify edit boundaries
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib shipped_mandarin_demo_has_all_cues_and_expected_edit_boundaries
+      - name: Test pinned model manifests, interrupted repair and usage locks
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib components::windows
       - name: Check Windows component and update isolation
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_distribution_cli
@@ -267,7 +269,7 @@ jobs:
           path: ${{ runner.temp }}/对齐 模型.onnx.gz
           key: windows-align-${{ hashFiles('scripts/native-speech/neutral-speech.lock.json') }}
       - name: Install, exercise packaged binaries and uninstall
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           $packages = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
           if ($packages.Count -ne 1) { throw 'Expected one NSIS installer' }

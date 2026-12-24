@@ -126,3 +126,7 @@ CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkg
 ## G3 · Windows 原生字级对齐
 
 复用已发布的 fa-zh align.onnx、ONNX Runtime C API、Mac CIF 阈值和时间偏移，Windows 与 macOS 共用张量推理及字界计算。沿用 Rust 的边界校验和事务，不猜测缺失时间，不修改原始录音。配置脚本验证压缩和解压摘要，先加载两套模型再写配置；保留仅转写选项，不覆盖现有配置。验收覆盖真实中文录音转写对齐、按字删除、删痕中间选字恢复、帧数及剩余文字，验证无模型时拒绝不安全恢复。
+
+## G4 · Windows 应用内管理模型
+
+复用 ComponentManager、已有 Tauri 与 CLI components 入口、Rust Transfer、SHA256、GZip、组件锁和本地推理进程。Windows 安装版从仓库已固定的生产依赖清单只取 SenseVoiceSmall、词表及 fa-zh。查看列表不联网，用户点击安装后自动下载、核验、试加载两模型，成功后启用并继续当前任务。显示下载进度、修复与确认移除。保留外部配置优先级、工程、独立 FFmpeg 和 macOS 管理流程；不允许从指定源安装 Windows 模型。验收覆盖离线列表、失败重试、已有配置、安装、实际剪辑、移除，Windows 不要求用户执行脚本。

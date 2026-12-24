@@ -158,6 +158,12 @@ impl Profiles {
         let path = if let Some(path) = explicit {
             path
         } else {
+            if cfg!(windows)
+                && !Self::default_path().is_some_and(|p| p.exists())
+                && let Some(profiles) = crate::components::windows::profiles()?
+            {
+                return Ok(profiles);
+            }
             if let Some(profiles) = crate::components::profiles::effective()? {
                 return Ok(profiles);
             }

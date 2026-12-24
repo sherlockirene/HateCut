@@ -169,7 +169,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
-Windows 暂无受管语音模型和应用更新包。默认 `components list` 和 `components catalog` 离线返回不可用原因，指定源或操作组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
+Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。指定外部安装源或操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
 
 Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
 
@@ -623,6 +623,12 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 连续两次文字删除时，若第二次选区与已有文字删除边界属于同一原音实例，且中间没有其他发音单元，则合并内部无字幕间隔。批量请求与逐次删除使用同一文字边界规则。已保存工程只读加载，不自动移除已保留音频。桌面完整试听按 48 kHz 时钟分段调度，CLI 单次渲染窗口上限仍为 20 秒。
 
-### Windows G3 原生转写与字级对齐
+### Windows G4 语音模型管理
+
+- `podcastctl components list` 返回 windowsSpeech，含 installed、needsRepair、download（字节）和 progress（received、total、phase）。override 表示自定义配置优先。profiles 中 nativeReady 表示两套受管模型就绪且未被覆盖。
+- `podcastctl components setup --id speech` 或 `components install --id speech` 下载、校验并试加载转写和对齐模型。已有自定义配置时返回 PROFILE_OVERRIDE。
+- `podcastctl components repair --id speech` 检查并替换缺损文件，`components remove --id speech` 移除受管模型和下载残片。操作或模型使用冲突返回 COMPONENT_BUSY，校验失败返回 COMPONENT_INVALID。均不接受 --input。
+
+### Windows 原生转写与字级对齐
 
 [本地配置步骤](windows-speech.md)。随包的 PodcastSpeech/podcast-speech.exe 使用原生 ONNX 推理，无需 Python。默认配置分别用 transcribe 和 align 启动同一程序，转写后自动排队细化字界。已有句级文稿可以在删除、局部恢复时按需对齐。仅转写可显式配置 `{"asrOnly":true,"transcribe":{"program":"…","args":["…"],"model":"…"}}` 使用已有 JSON Lines 转写协议。此模式不依赖 align，`project from-audio` 可正常排队，`speech run` 写入句级文稿，`speech prepare` 不为已导入的字幕新建对齐任务。已有对齐任务仍需相应模型。没有 asrOnly 标记的普通配置仍须提供 align。CLI 参数和帮助不变。

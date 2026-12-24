@@ -7,9 +7,11 @@ pub(crate) mod dev_borrow;
 mod manifest;
 mod metadata_transport;
 mod models;
+mod payload;
 pub(crate) mod profiles;
 mod removal;
 mod standalone;
+pub(crate) mod windows;
 
 pub(crate) const MANAGED: bool = !cfg!(windows);
 pub(crate) mod worker_bundle;
@@ -343,6 +345,9 @@ impl Transfer<'_> {
         } else {
             limit
         };
+        #[cfg(windows)]
+        let mut cmd = windows::curl(dest)?;
+        #[cfg(not(windows))]
         let mut cmd = Command::new("/usr/bin/curl");
         cmd.args([
             "-q",
@@ -360,7 +365,7 @@ impl Transfer<'_> {
             "--max-filesize",
             &transport_limit.to_string(),
         ]);
-        let (url, auth) = if github::component_source(base) {
+        let (url, auth) = if !cfg!(windows) && github::component_source(base) {
             if self.id == "media" {
                 return Err(Error::new(
                     "COMPONENT_SOURCE",
@@ -381,6 +386,7 @@ impl Transfer<'_> {
             .stdin(Stdio::piped());
         }
         if github::component_source(base)
+            || base == windows::SOURCE
             || base.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
         {
             cmd.args(["--location", "--max-redirs", "5", "--proto-redir", "=https"]);
@@ -391,7 +397,11 @@ impl Transfer<'_> {
         if resume {
             cmd.args(["-C", "-"]);
         }
-        let mut child = cmd.arg("-o").arg(dest).arg(url).spawn().map_err(io)?;
+        #[cfg(windows)]
+        let dest_arg = dest.file_name().ok_or_else(invalid)?;
+        #[cfg(not(windows))]
+        let dest_arg = dest;
+        let mut child = cmd.arg("-o").arg(dest_arg).arg(url).spawn().map_err(io)?;
         if let Some(header) = auth
             && let Err(e) = child.stdin.take().unwrap().write_all(header.as_bytes())
         {
@@ -593,37 +603,7 @@ impl Transfer<'_> {
             }
             self.stage(e.packed, "verify")?;
             let target = path.join(&e.name);
-            let mut input = GzDecoder::new(File::open(&part).map_err(io)?).take(e.size + 1);
-            let mut out = File::create(&target).map_err(io)?;
-            let mut hash = Sha256::new();
-            let mut buf = [0u8; 65536];
-            let mut written = 0;
-            loop {
-                check_pause(dir, id, self.batch)?;
-                let n = match input.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
-                    Err(_) => {
-                        let _ = fs::remove_file(&part);
-                        return Err(invalid());
-                    }
-                };
-                hash.update(&buf[..n]);
-                out.write_all(&buf[..n]).map_err(io)?;
-                written += n as u64;
-            }
-            if written != e.size
-                || size(&part) != e.packed
-                || hash
-                    .finalize()
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-                    != e.sha256
-            {
-                let _ = fs::remove_file(&part);
-                return Err(invalid());
-            }
+            self.unpack(&part, &target, e)?;
             #[cfg(unix)]
             if matches!(e.name.as_str(), "podcast-speech" | "ffmpeg" | "ffprobe") {
                 use std::os::unix::fs::PermissionsExt;
@@ -928,7 +908,7 @@ mod batch_tests;
 // lock this does not block downloading or validating replacement components.
 pub(crate) fn usage_guard() -> Result<Option<File>> {
     if !MANAGED {
-        return Ok(None);
+        return windows::usage();
     }
     if dev_borrow::ENABLED {
         return dev_borrow::usage_guard();

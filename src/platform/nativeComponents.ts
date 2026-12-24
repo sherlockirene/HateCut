@@ -7,6 +7,7 @@ type ComponentPlan = { version: string; download: number; bytes: number; require
 export type ComponentItem = { available?: ComponentPlan; error?: { code?: string; message: string }; id: ComponentId;
   installed: boolean; borrowed?: boolean; needsRepair?: boolean; removeBlocked?: string | null; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
 export type ComponentCatalog = { models: ComponentItem[]; source?: string; removalBusy?: string | null; override: boolean; hasSpeechPreference?: boolean; asrModel?: "sensevoice" | "sensevoice-coreml" | null;
+  windowsSpeech?: { installed: boolean; needsRepair?: boolean; download: number; progress?: ComponentItem["progress"] };
   devReuse?: { ready: boolean; issue?: string | null };
   referenceConsent?: { terms: string; accepted: boolean; configured: boolean; dismissed?: boolean } };
 type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference" | "dismiss-reference";

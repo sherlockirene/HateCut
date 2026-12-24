@@ -173,7 +173,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     try {
       const local = await request("list");
       if (!mounted.current || ref.current?.open) return;
-      if (automatic && (prompted || local.override || (local.source === "" && !selectedDirectory) || speechReady(local.models.filter(i => i.installed).map(i => i.id), local.asrModel) ||
+      if (automatic && (prompted || local.override || (local.windowsSpeech ? local.windowsSpeech.installed : local.source === "" && !selectedDirectory) || speechReady(local.models.filter(i => i.installed).map(i => i.id), local.asrModel) ||
         document.querySelector('dialog[open], [role="alertdialog"]'))) return;
       if (automatic && local.hasSpeechPreference) {
         const available = await readOrSelectNativeProfiles();
@@ -184,7 +184,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       setState(local);
       setProfiles(undefined);
       ref.current?.showModal();
-      if (platformIssue(local)) return;
+      setError("");
+      if (local.windowsSpeech || platformIssue(local)) return;
       void loadProfiles();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
@@ -219,7 +220,35 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       return dir;
     } catch (e) { report(e); } finally { setChoosing(false); }
   }
+  const windows = state?.windowsSpeech;
   const unavailable = platformIssue(state);
+  async function manageWindows(op: "setup" | "repair" | "remove") {
+    if (running) return;
+    setBusy("sensevoice");
+    setConfirm(undefined);
+    setError("");
+    let active = true;
+    const timer = window.setInterval(() => {
+      void request("list").then(next => {
+        if (active && mounted.current) setState(next);
+      }).catch(() => { /* The operation reports its own error. */ });
+    }, 900);
+    try {
+      const next = await request(op, "speech");
+      if (!mounted.current) return;
+      setState(next);
+      window.dispatchEvent(new Event("podcast-components-changed"));
+      if (op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
+        ref.current?.close();
+        ready.current();
+      }
+    } catch (e) { report(e); }
+    finally {
+      active = false;
+      window.clearInterval(timer);
+      setBusy(undefined);
+    }
+  }
   const items = rows(state);
   const installed = installedIds(items);
   const missing = modelQueue("all", installed, state?.asrModel);
@@ -578,7 +607,26 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       <div className="component-title"><h2>模型与组件</h2>
         <button type="button" aria-label={running ? "后台继续" : "关闭"} onClick={() => ref.current?.close()}><X size={16} /></button>
       </div>
-      {unavailable ? <>
+      {windows ? <>
+        <div className="component-summary">
+          <span role="status">{busy ? windows.progress?.phase === "load" ? "正在加载模型…"
+            : windows.progress?.phase === "verify" ? "正在校验模型…" : "正在处理语音模型…"
+            : windows.installed ? "语音模型已安装" : windows.needsRepair ? "语音模型需要修复" : "可安装本地语音模型"}</span>
+          {!state?.override && <button type="button" className="component-primary" disabled={disabled}
+            onClick={() => void manageWindows(windows.installed || windows.needsRepair ? "repair" : "setup")}>
+            {windows.installed || windows.needsRepair ? "校验并修复" : "下载并安装"}</button>}
+        </div>
+        <p>SenseVoiceSmall 中文转写 · fa-zh 字级对齐</p>
+        <p>{windows.installed ? "模型可离线使用" : "从 GitHub 下载 " + formatCacheBytes(windows.download)}，音频仅在本机处理。</p>
+        {busy && windows.progress && <progress aria-label="模型下载进度" value={windows.progress.received} max={windows.progress.total} />}
+        {state?.override && <p>当前使用自定义配置，安装程序不会覆盖它。</p>}
+        {onReady && !state?.override && <p>安装完成后自动继续语音任务。</p>}
+        {error && <p role="alert">{error}</p>}
+        {(windows.installed || windows.needsRepair) && <button type="button" disabled={disabled}
+          onClick={() => confirm === "sensevoice" ? void manageWindows("remove") : setConfirm("sensevoice")}>
+          {confirm === "sensevoice" ? "确认移除" : "移除模型"}</button>}
+        {confirm === "sensevoice" && <p>仅移除应用管理的模型，保留工程、录音和文稿。</p>}
+      </> : unavailable ? <>
         <p role="status">{unavailable.message}</p>
         <p>将 ffmpeg.exe 和 ffprobe.exe 一起放入程序旁的 PodcastMedia 文件夹，或将它们所在的目录加入 PATH。</p>
         <p>{state?.override ? "已指定本地语音配置。" : "可导入已有字幕，或使用自定义语音配置进行转写。"}</p>
@@ -642,7 +690,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </details>}
       </>}
       <div className="component-bottom">
-        {!unavailable && <button type="button" disabled={disabled} onClick={() => { void refresh(borrowed ? "" : undefined); void loadProfiles(); }}>重新检查</button>}
+        {!windows && !unavailable && <button type="button" disabled={disabled} onClick={() => { void refresh(borrowed ? "" : undefined); void loadProfiles(); }}>重新检查</button>}
         {suggest && onSubtitle && !running && <button type="button" onClick={() => { ref.current?.close(); onSubtitle(); }}>选择已有字幕</button>}
         <button type="button" onClick={() => ref.current?.close()}>{running ? "后台继续" : "完成"}</button>
       </div>

@@ -15,6 +15,19 @@ try {
   & "$root/PodcastSpeech/setup-windows-asr.ps1" -Root "$env:RUNNER_TEMP/本地 模型" -Output "$env:RUNNER_TEMP/asr.json" -Archive "$env:RUNNER_TEMP/语音 归档.tar.bz2" -AlignArchive "$env:RUNNER_TEMP/对齐 模型.onnx.gz"
   python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$env:RUNNER_TEMP/asr.json" "$root/PodcastMedia/ffmpeg.exe"
   if ($LASTEXITCODE) { throw 'Installed CPU transcription failed' }
+  function Invoke-SpeechComponent([string]$Operation) {
+    $reply = & "$root/podcastctl.exe" components $Operation --id speech | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
+    return $reply.result.windowsSpeech
+  }
+  if ((Invoke-SpeechComponent list).installed) { throw 'Expected clean model store' }
+  if (!(Invoke-SpeechComponent setup).installed) { throw 'Automatic setup failed' }
+  if (!(Invoke-SpeechComponent repair).installed) { throw 'Model verification failed' }
+  python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" --managed "$root/PodcastMedia/ffmpeg.exe"
+  if ($LASTEXITCODE) { throw 'Managed model edit regression failed' }
+  if ((Invoke-SpeechComponent remove).installed -or (Invoke-SpeechComponent list).installed) {
+    throw 'Managed model removal failed'
+  }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $demo = "$root\intro-demo\recording.flac"
   & "$root\podcastctl.exe" --help

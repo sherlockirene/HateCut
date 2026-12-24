@@ -12,7 +12,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   update verify --input DIRECTORY        验证本地签名更新包
   update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows 禁用，不联网）
   update download --output FILE [--input LOOPBACK_URL]  下载并验证升级包
-  components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 暂无组件包；在线最多四路下载语音和标点，指定 speech 仅安装语音
+  components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 安装版用 --id speech 下载转写和对齐模型，不接受 --input；Mac 默认安装语音和标点
   components catalog [--input DIRECTORY_OR_URL]  检查签名、版本与下载大小
   components repair [--id ID] [--input DIRECTORY_OR_URL]  校验并修复模型
   components list                         查看本机模型与组件和逐项进度

@@ -212,3 +212,32 @@ it("平台不支持组件时只解释原因，再次打开可恢复安装入口"
   await press("模型与组件");
   expect(panel.element.allText).toContain("选择目录");
 });
+
+it("Windows 只在点击后下载，失败可重试，安装后恢复语音任务", async () => {
+  const ready = vi.fn();
+  const local = { models: [], windowsSpeech: { installed: false, download: 312392029 }, override: false };
+  fixture.invoke.mockResolvedValueOnce(local).mockRejectedValueOnce({ message: "下载失败" })
+    .mockResolvedValueOnce({ ...local, windowsSpeech: { installed: true, download: 312392029 } });
+  await panel.render(<ComponentManager onReady={ready} />);
+  await press("安装语音组件");
+  expect(requests().map(([, args]) => args.op)).toEqual(["list"]);
+  await press("下载并安装");
+  expect(panel.element.allText).toContain("下载失败");
+  expect(ready).not.toHaveBeenCalled();
+  await press("下载并安装");
+  expect(requests().map(([, args]) => args.op)).toEqual(["list", "setup", "setup"]);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+it("Windows 不覆盖外部语音配置，移除需确认", async () => {
+  const state = { models: [], windowsSpeech: { installed: true, download: 1 }, override: true };
+  fixture.invoke.mockResolvedValueOnce(state).mockResolvedValueOnce({ ...state, windowsSpeech: { installed: false } });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  expect(panel.element.allText).toContain("自定义配置");
+  await press("移除模型");
+  expect(requests()).toHaveLength(1);
+  await press("确认移除");
+  expect(requests()[1][1]).toMatchObject({ op: "remove", id: "speech" });
+  expect(panel.element.allText).not.toContain("下载并安装");
+});

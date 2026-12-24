@@ -18,18 +18,21 @@ def check(cli, source, config, ffmpeg):
         env.pop("PODCAST_SPEECH_CONFIG", None)
         default = folder / "podcast-desktop/speech.json"
         default.parent.mkdir()
-        default.write_bytes(Path(config).read_bytes())
+        managed = config == "--managed"
+        if not managed:
+            default.write_bytes(Path(config).read_bytes())
 
-        profiles = json.loads(default.read_bytes())
+        profiles = {} if managed else json.loads(default.read_bytes())
         if os.name == "nt":
             native = Path(cli).parent / "PodcastSpeech" / "podcast-speech.exe"
-            for mode in ("transcribe", "align"):
+            for mode in (() if managed else ("transcribe", "align")):
                 assert Path(profiles[mode]["program"]).samefile(native)
                 assert profiles[mode]["args"][0] == mode
             env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
             for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
                 env.pop(key, None)
 
+        if os.name == "nt" and not managed:
             model = profiles["transcribe"]["args"][1]
             probe = subprocess.run([native, "transcribe", model], input=b'bad-json\n{"op":"align"}\n',
                                    env=env, stdout=subprocess.PIPE, timeout=60, check=True)
@@ -43,11 +46,15 @@ def check(cli, source, config, ffmpeg):
             assert proc.returncode == 0 and result["ok"], result
             return result["result"]
 
+        if managed:
+            catalog = run("components", "list")
+            assert catalog["windowsSpeech"]["installed"] and not catalog["override"], catalog
+            assert run("components", "profiles")["nativeReady"]
         created = run("project", "from-audio", "--input", audio, "--output", folder)
         assert created["state"] == "queued", created
         command.extend(["--project", created["path"]])
         invalid = folder / "incomplete.json"
-        invalid.write_text(json.dumps({"transcribe": profiles["transcribe"]}),
+        invalid.write_text(json.dumps({"transcribe": profiles.get("transcribe", {"program": cli, "model": "incomplete"})}),
                            encoding="utf-8")
         failed = subprocess.run(command + ["speech", "run"], cwd=folder, stdout=subprocess.PIPE,
                                 env=dict(env, PODCAST_SPEECH_CONFIG=str(invalid)), timeout=30)
@@ -63,7 +70,7 @@ def check(cli, source, config, ffmpeg):
         words = run("timeline", "document")["words"]
         text = "".join(w["text"] for w in words)
         assert "欢迎" in text and "声音" in text, text
-        full = "align" in profiles
+        full = managed or "align" in profiles
         if full:
             assert status["alignment"]["done"] and not status["alignment"]["review"], status
             assert all(w.get("characterTimed") for w in words[:6])

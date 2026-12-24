@@ -272,7 +272,7 @@ test("Windows 无模型时可导入字幕或重试自配后端，已有文稿不
       <SpeechProgress jobs={[job]} loading={false} hasMedia hasText={hasText} error="本地语音组件暂不可用"
         onControl={() => {}} subtitleFor={() => () => {}} />
     </HostContext.Provider>);
-  expect(render(false)).not.toContain("安装语音组件");
+  expect(render(false)).toContain("安装语音组件");
   expect(render(false)).toContain("选择已有字幕");
   expect(render(false)).toContain("重试启动");
   expect(render(true)).not.toContain("选择已有字幕");
@@ -285,7 +285,7 @@ test("Windows 区分转写和对齐缺件，保留非组件错误", () => {
         onControl={() => {}} subtitleFor={() => () => {}} />
     </HostContext.Provider>);
   expect(render(false)).toContain("自动转写不可用");
-  expect(render(false)).toContain("当前版本未内置语音模型");
+  expect(render(false)).toContain("可在应用内安装语音模型");
   expect(render(true)).toContain("字级对齐不可用");
   expect(render(false, "读取工程失败")).toContain("读取工程失败");
   expect(render(false, "读取工程失败")).not.toContain("未内置");
