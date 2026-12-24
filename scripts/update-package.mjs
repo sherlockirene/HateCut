@@ -6,7 +6,10 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 
 export function updateFiles({ version, arch }, body, signature, publicKey) {
-  const name = arch + ".app.tar.gz";
+  return verifyNamedUpdate(arch + ".app.tar.gz", version, body, signature, publicKey);
+}
+
+export function verifyNamedUpdate(name, version, body, signature, publicKey) {
   const lines = text => Buffer.from(text, "base64").toString("utf8").split("\n");
   const [, payload, trusted, global] = lines(signature);
   assert.ok(trusted?.startsWith("trusted comment: ") && global, "升级包签名格式无效");
