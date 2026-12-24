@@ -4,6 +4,10 @@
 
 本地可用 `pnpm run build` 构建前端、`cargo build --locked --manifest-path src-tauri/Cargo.toml --bins` 构建桌面程序和 CLI。旧的本地 `release:mac`、`release:publish` 是独立的签名、分发工具，不是普通构建，也不会自动绑定 GitHub 更新仓。不要用它们替代下述正式发布流程。
 
+## Windows x64 安装版
+
+官方 Windows 工作流只在安装包任务显式开启 HATECUT_WINDOWS_UPDATES，共用正式版 HATECUT_UPDATER_PUBLIC_KEY。仓库固定为 sherlockirene/HateCut。只读取 windows-vX.Y.Z 正式发布的安装器及对应签名。基线构建不发布，详见 [Windows 发布与验收](windows-release.md)。
+
 ## Apple Silicon 正式发布
 
 现有流程面向 GitHub.com 上以 `main` 为默认分支的个人独立仓库，由仓库所有者手动授权签名。Fork、组织成员代发和 PR 不走此流程。

@@ -209,7 +209,7 @@ jobs:
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib shipped_mandarin_demo_has_all_cues_and_expected_edit_boundaries
       - name: Test pinned model manifests, interrupted repair and usage locks
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib components::windows
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- components::windows updates::windows_
       - name: Check Windows component and update isolation
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_distribution_cli
@@ -250,6 +250,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 60
     env:
+      HATECUT_WINDOWS_UPDATES: ${{ github.repository == 'sherlockirene/HateCut' && '1' || '0' }}
+      HATECUT_UPDATER_PUBLIC_KEY: ${{ vars.HATECUT_UPDATER_PUBLIC_KEY }}
       CARGO_PROFILE_RELEASE_LTO: thin
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "8"
     steps:
@@ -267,7 +269,8 @@ jobs:
             ':(exclude)scripts/test-windows-installer.ps1' ':(exclude)scripts/test-windows-step.ps1' \
             ':(exclude)scripts/test_windows_asr.py' ':(exclude)scripts/test_windows_edit.py' \
             ':(exclude)scripts/windows-step.ps1' | git hash-object --stdin)
-          echo "key=nsis-retry-v2-$tree" >> "$GITHUB_OUTPUT"
+          key_hash=$(printf '%s:%s' "$HATECUT_WINDOWS_UPDATES" "$HATECUT_UPDATER_PUBLIC_KEY" | git hash-object --stdin)
+          echo "key=nsis-retry-v3-$tree-$key_hash" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: retry
         if: github.event_name == 'push'
@@ -324,6 +327,9 @@ jobs:
           New-Item -ItemType Directory -Force src-tauri/target/upgrade-fixture
           Move-Item src-tauri/target/release/bundle/nsis/HateCut_0.1.31_x64-setup.exe src-tauri/target/upgrade-fixture/previous.exe
           pnpm exec tauri bundle --bundles nsis --ci --config windows-bundle.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*.exe
+          ./scripts/test-windows-update.ps1 -Installer $installer.FullName
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/语音 归档.tar.bz2

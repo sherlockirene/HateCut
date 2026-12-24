@@ -202,7 +202,7 @@ try {
   $saved = $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA
   try {
     $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA = $originalPath, $originalProfile, $originalLocal, $originalRoaming
-    Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+    Invoke-Step 'install' 90 $Installer '/S' '/UPDATE' "/D=$root"
     Assert-Upgrade $root $version $snapshot
     $installedHash = (Get-FileHash "$root/podcastctl.exe").Hash
     Write-Host 'Checking same-version reinstall'

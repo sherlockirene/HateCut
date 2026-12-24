@@ -243,3 +243,12 @@ test("同版本重装补回缺失的运行库并重新检查已连接的 CLI", (
   const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
   expect(smoke).toMatch(/Checking same-version reinstall[\s\S]*Remove-Item -LiteralPath \$dll[\s\S]*Invoke-Step 'install'[\s\S]*Get-FileHash -LiteralPath \$dll[\s\S]*agent after upgrade/);
 });
+
+test("安装器先走 Tauri 的升级模式，再走普通重装，并单独验证临时签名", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(smoke).toMatch(/Invoke-Step 'install' 90 \$Installer '\/S' '\/UPDATE'[\s\S]*Assert-Upgrade[\s\S]*Invoke-Step 'install' 90 \$Installer '\/S' "\/D=/);
+  expect(workflow).toContain("test-windows-update.ps1 -Installer");
+  expect(workflow).toContain("vars.HATECUT_UPDATER_PUBLIC_KEY");
+  expect(workflow).not.toContain("TAURI_SIGNING_PRIVATE_KEY");
+});
