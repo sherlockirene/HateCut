@@ -71,7 +71,7 @@ fn total(list: &[Track<'_>]) -> Result<u64> {
             .ok_or_else(too_large)
     })
 }
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 thread_local! {static FIXTURE_SPACE: std::cell::Cell<Option<u64>>=const{std::cell::Cell::new(None)};}
 
 #[cfg(target_os = "macos")]
@@ -88,7 +88,38 @@ fn available(path: &Path) -> Result<u64> {
     })?;
     Ok(v.f_bavail.saturating_mul(v.f_frsize))
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(windows, test))]
+fn volume_directory(path: &Path) -> Result<&Path> {
+    let unavailable = || Error::new("PCM_SPACE", "无法确认项目所在目录。");
+    let meta = path.metadata().map_err(|_| unavailable())?;
+    if meta.is_dir() {
+        return Ok(path);
+    }
+    path.parent()
+        .filter(|_| meta.is_file())
+        .ok_or_else(unavailable)
+}
+
+#[cfg(windows)]
+fn available(path: &Path) -> Result<u64> {
+    use windows::{Win32::Storage::FileSystem::GetDiskFreeSpaceExW, core::HSTRING};
+    #[cfg(test)]
+    if let Some(bytes) = FIXTURE_SPACE.get() {
+        return Ok(bytes);
+    }
+    let dir = HSTRING::from(volume_directory(path)?);
+    let mut bytes = 0;
+    // SAFETY: dir is null terminated and the output lives through the call.
+    unsafe { GetDiskFreeSpaceExW(&dir, Some(&mut bytes), None, None) }.map_err(|_| {
+        Error::new(
+            "PCM_SPACE",
+            "无法检查项目盘空间，请检查权限或使用按需缓存。",
+        )
+    })?;
+    Ok(bytes)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn available(_: &Path) -> Result<u64> {
     Err(Error::new(
         "PCM_SPACE",
@@ -469,7 +500,7 @@ impl StreamingPcm<'_> {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
     use crate::{
@@ -855,6 +886,7 @@ mod tests {
         FIXTURE_SPACE.set(None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn retained_regular_only_and_no_speculative_double_count() {
         let (tmp, db, _) = fixture(true);
@@ -937,4 +969,20 @@ mod tests {
             assert_eq!(actual, expected);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retained_project_directory_handles_staged_database_and_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("临时 工程.podedit");
+    File::create(&file).unwrap();
+    assert_eq!(volume_directory(&file).unwrap(), tmp.path());
+    assert_eq!(volume_directory(tmp.path()).unwrap(), tmp.path());
+    assert_eq!(
+        volume_directory(&tmp.path().join("missing"))
+            .unwrap_err()
+            .code,
+        "PCM_SPACE"
+    );
 }
