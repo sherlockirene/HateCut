@@ -220,3 +220,15 @@ test("在隔离目录验收转写和对齐逐项移除、离线恢复后再执�
   const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
   expect(smoke).toMatch(/foreach \(\$modelId in 'sensevoice', 'align'\)[\s\S]*components remove --id \$modelId[\s\S]*components install --id \$modelId --input \$offline[\s\S]*'managed transcription'/);
 });
+
+test("升级夹具与候选包只编译一次，升级后再验证桌面交接", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8").split("\n  installer:")[1];
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(workflow.match(/cargo build /g)).toHaveLength(1);
+  expect(workflow).toContain("upgrade-fixture");
+  expect(workflow).toMatch(/-PreviousInstaller .*upgrade-fixture/);
+  expect(workflow).not.toMatch(/Copy-Item .*upgrade-fixture.*windows-dist/);
+  expect(smoke).toMatch(/\$PreviousInstaller[\s\S]*queue project[\s\S]*Assert-Upgrade[\s\S]*cold launch/);
+  expect(smoke).toContain("codex-foreground.json");
+  expect(smoke).toContain("win-speech.active");
+});

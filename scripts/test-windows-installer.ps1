@@ -1,8 +1,11 @@
-param([Parameter(Mandatory)][string]$Installer, [switch]$Performance)
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$PreviousInstaller, [switch]$Performance)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP "HateCut test $PID"
 if (Test-Path $root) { throw 'Expected a clean install directory' }
 . "$PSScriptRoot/windows-step.ps1"
+. "$PSScriptRoot/windows-upgrade.ps1"
+$version = (Get-Content -Raw "$PSScriptRoot/../package.json" | ConvertFrom-Json).version
+if ([version]$version -le [version]'0.1.31') { throw 'Upgrade fixture must be older than candidate' }
 $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $pwsh = (Get-Process -Id $PID).Path
 function Get-TestDesktop {
@@ -68,11 +71,6 @@ function Measure-DesktopIdle($Desktop, [int]$Seconds) {
     workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
   }
 }
-Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
-$installedHash = (Get-FileHash "$root/podcastctl.exe").Hash
-Write-Host 'Checking same-version reinstall'
-Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
-if ((Get-FileHash "$root/podcastctl.exe").Hash -ne $installedHash) { throw 'Reinstall changed CLI' }
 $originalPath = $env:PATH
 $originalProfile = $env:USERPROFILE
 $originalLocal = $env:LOCALAPPDATA
@@ -82,6 +80,7 @@ $agent = Join-Path $isolated '.local/share/podcast-desktop/agent/podcastctl.exe'
 $failure = $null
 $desktop = $null
 try {
+  Install-UpgradeFixture $PreviousInstaller $root
   $env:USERPROFILE = (New-Item -ItemType Directory -Path $isolated).FullName
   # SHGetKnownFolderPath verifies that the profile's known folders exist.
   $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "$isolated\AppData\Local" -Force).FullName
@@ -185,6 +184,35 @@ try {
   Invoke-Step 'prepare handoff sample' 15 "$root\PodcastMedia\ffmpeg.exe" -nostdin -n -v error -i $demo -t 9 -ar 16000 -ac 1 $clip
   $pending = Invoke-Step 'queue project' 45 "$root/podcastctl.exe" project from-audio --input $clip --output $isolated --name '后台交接' | ConvertFrom-Json
   if ($pending.result.state -ne 'queued') { throw 'Expected a queued background project' }
+  $pref = Join-Path (Split-Path $agent) 'codex-foreground.json'
+  [IO.File]::WriteAllText($pref, '{"enabled":true}')
+  $marker = Join-Path $speechDir 'win-speech.active'
+  $active = Get-Content -LiteralPath $marker -Raw
+  if ($active -notmatch '^win-speech-[a-zA-Z0-9-]+$') { throw 'Invalid active generation' }
+  $snapshot = @{}
+  foreach ($path in $pref, $agent, $pending.result.path, $clip, $marker) {
+    $snapshot[$path] = (Get-FileHash -LiteralPath $path).Hash
+  }
+  foreach ($file in 'tokens.txt','model.int8.onnx','align.onnx','punc.onnx','vad.onnx') {
+    $path = Join-Path "$speechDir/$active" $file
+    $snapshot[$path] = (Get-FileHash -LiteralPath $path).Hash
+  }
+  # Use the same shell folders as the original NSIS installation.
+  $saved = $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA
+  try {
+    $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA = $originalPath, $originalProfile, $originalLocal, $originalRoaming
+    Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+    Assert-Upgrade $root $version $snapshot
+    $installedHash = (Get-FileHash "$root/podcastctl.exe").Hash
+    Write-Host 'Checking same-version reinstall'
+    Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+    if ((Get-FileHash "$root/podcastctl.exe").Hash -ne $installedHash) { throw 'Reinstall changed CLI' }
+    Assert-Upgrade $root $version $snapshot
+  } finally {
+    $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA = $saved
+  }
+  $after = Invoke-Step 'agent after upgrade' 30 $agent agent status | ConvertFrom-Json
+  if (!$after.result.connected -or !(Invoke-SpeechComponent list).installed) { throw 'Upgrade broke agent or models' }
   $inbox = Join-Path (Split-Path $agent) 'speech-handoffs'
   $startup = [Diagnostics.Stopwatch]::StartNew()
   $cold = Invoke-Step 'cold launch' 45 $agent project from-audio --input $demo --output $isolated --name '冷启动' --no-speech | ConvertFrom-Json
@@ -245,7 +273,7 @@ try {
     throw 'Managed model removal failed'
   }
   $preservedFiles = @{}
-  foreach ($preserved in $pending.result.path, $unknown, $agent) {
+  foreach ($preserved in $pending.result.path, $unknown, $agent, $pref, $clip) {
     $preservedFiles[$preserved] = (Get-FileHash -LiteralPath $preserved).Hash
   }
 } catch {
