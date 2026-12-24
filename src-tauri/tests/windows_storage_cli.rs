@@ -32,7 +32,12 @@ fn inspect_uses_local_data_and_never_grants_cleanup() {
         assert_eq!(row["group"], "locked");
         assert_eq!(row["paths"][0], root.join(leaf).to_str().unwrap());
     }
-    for op in ["downloads", "reset", "models", "uninstall"] {
+    assert_eq!(storage(&["downloads"])["ok"], true);
+    assert_eq!(
+        storage(&["downloads", "--apply", "--id", "stale"])["error"]["code"],
+        "STORAGE_CHANGED"
+    );
+    for op in ["reset", "models", "uninstall"] {
         assert_eq!(storage(&[op])["error"]["code"], "STORAGE_SCOPE");
     }
 }

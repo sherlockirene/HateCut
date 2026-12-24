@@ -30,7 +30,21 @@ const IDS: [&str; 8] = [
     "media",
     "speech",
 ];
+fn windows_parts(dir: &Path) -> Result<Vec<Stamp>> {
+    check(dir)?;
+    let mut files = vec![];
+    for path in components::windows::download_paths(dir)? {
+        if path.try_exists().map_err(failed)? {
+            files.push(Stamp::ordinary(&path)?);
+        }
+    }
+    Ok(files)
+}
+
 pub(super) fn parts(dir: &Path) -> Result<Vec<Stamp>> {
+    if cfg!(windows) {
+        return windows_parts(dir);
+    }
     check(dir)?;
     if !dir.try_exists().map_err(failed)? {
         return Ok(vec![]);
@@ -59,13 +73,38 @@ pub(super) fn parts(dir: &Path) -> Result<Vec<Stamp>> {
 }
 
 pub(super) fn downloads(dir: &Path, apply: bool) -> Result<Value> {
+    download_plan(dir, apply, false, None)
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn windows_downloads(dir: &Path, apply: bool, token: Option<&str>) -> Result<Value> {
+    download_plan(dir, apply, true, token)
+}
+
+fn download_plan(dir: &Path, apply: bool, windows: bool, token: Option<&str>) -> Result<Value> {
+    use sha2::{Digest, Sha256};
     check(dir)?;
     let _lock = if apply && dir.try_exists().map_err(failed)? {
         Some(installer_guard(dir)?)
     } else {
         None
     };
-    let files = parts(dir)?;
+    let files = if windows {
+        windows_parts(dir)?
+    } else {
+        parts(dir)?
+    };
+    let mut result = json!({"applied":apply});
+    if windows {
+        let expected = Sha256::digest(format!("{files:?}"))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        if apply && token != Some(expected.as_str()) {
+            return Err(stale());
+        }
+        result["token"] = json!(expected);
+    }
     let bytes: u64 = files.iter().map(|f| f.len).sum();
     let items = files
         .iter()
@@ -76,7 +115,9 @@ pub(super) fn downloads(dir: &Path, apply: bool) -> Result<Value> {
             f.unlink()?;
         }
     }
-    Ok(json!({"items":items,"bytes":bytes,"applied":apply}))
+    result["items"] = json!(items);
+    result["bytes"] = json!(bytes);
+    Ok(result)
 }
 
 fn basic_media() -> bool {
@@ -150,33 +191,46 @@ pub(super) fn verify(dir: &Path, id: &str, path: &Stamp, files: &[Stamp]) -> Res
     components::verify_installed(id, &path.path)
 }
 
+fn installer_busy(dir: &Path) -> bool {
+    check(&dir.join("lock")).is_err()
+        || dir.join("lock").exists()
+            && File::open(dir.join("lock")).map_or(true, |f| f.try_lock().is_err())
+}
+
+pub(super) fn windows_row(dir: &Path) -> Result<Option<Row>> {
+    Ok(download_row(windows_parts(dir)?, installer_busy(dir)))
+}
+
+fn download_row(parts: Vec<Stamp>, installer_busy: bool) -> Option<Row> {
+    if parts.is_empty() {
+        return None;
+    }
+    let bytes = parts.iter().map(|f| f.len).sum();
+    let note = if installer_busy {
+        "正在安装或下载，请等待任务结束。"
+    } else {
+        "丢弃断点，下次需从头下载。已安装的组件不受影响。"
+    };
+    let row = Row::info(
+        "downloads",
+        "未完成下载",
+        note,
+        parts.iter().map(|p| p.path.clone()).collect(),
+        bytes,
+    );
+    Some(if installer_busy {
+        row
+    } else {
+        row.offer(Target::Downloads(parts))
+    })
+}
+
 pub(super) fn rows(dir: &Path, can_remove_models: bool) -> Result<Vec<Row>> {
     let mut result = vec![];
     let parts = parts(dir)?;
-    let installer_busy = check(&dir.join("lock")).is_err()
-        || dir.join("lock").exists()
-            && File::open(dir.join("lock")).map_or(true, |f| f.try_lock().is_err());
+    let installer_busy = installer_busy(dir);
     let in_use = exclusive_use(dir).is_err();
-    if !parts.is_empty() {
-        let bytes = parts.iter().map(|f| f.len).sum();
-        let note = if installer_busy {
-            "正在安装或下载，请等待任务结束。"
-        } else {
-            "丢弃断点，下次需从头下载。已安装的组件不受影响。"
-        };
-        let row = Row::info(
-            "downloads",
-            "未完成下载",
-            note,
-            parts.iter().map(|p| p.path.clone()).collect(),
-            bytes,
-        );
-        result.push(if installer_busy {
-            row
-        } else {
-            row.offer(Target::Downloads(parts))
-        });
-    }
+    result.extend(download_row(parts, installer_busy));
     for (id, label, description) in [
         ("runtime", "语音推理运行库", "本地语音模型共用的运行环境。"),
         (

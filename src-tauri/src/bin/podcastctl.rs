@@ -171,6 +171,24 @@ fn run(args: Args) -> Result<Value> {
             "--no-speech 仅支持 project ingest 或 project from-audio。",
         ));
     }
+    #[cfg(windows)]
+    if action == ("storage", "downloads") {
+        let apply = args.flags.contains_key("--apply");
+        if args
+            .flags
+            .keys()
+            .any(|key| key != "--apply" && !(apply && key == "--id"))
+        {
+            return Err(Error::new(
+                "STORAGE_ARGUMENT",
+                "请先预览，再用 --apply --id TOKEN 清理。",
+            ));
+        }
+        return podcast_desktop_lib::storage::windows_downloads(
+            apply,
+            args.flags.get("--id").map(String::as_str),
+        );
+    }
     if action.0 == "storage" {
         if args.flags.keys().any(|key| key != "--apply") {
             return Err(Error::new("STORAGE_ARGUMENT", "仅支持 --apply。"));

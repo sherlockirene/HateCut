@@ -393,6 +393,8 @@ fn execute(
     let mut idle_projects = Vec::new();
 
     let components = AppDirs::resolve(home, scoped.unwrap_or(ID))?.components();
+    #[cfg(windows)]
+    let components = crate::components::windows::download_dir(&components);
     let changes_components = rows
         .iter()
         .any(|r| matches!(&r.target, Target::Optional { .. } | Target::Downloads(_)));

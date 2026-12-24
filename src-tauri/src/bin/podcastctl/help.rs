@@ -6,8 +6,8 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   perf speech --input MEDIA --backend onnx --pipeline-matrix 144,244,162j [--stream N]  诊断构建，依次指定备料窗数、转写线程、对齐线程，j 表示静音跳听
   perf speech --input MEDIA --backend onnx --compare-prefetch [--stream N] [--pairs 1..4]  独立临时工程，默认关开开关四轮
   demo status|preview --live              仅 macOS 开发版；空闲首页使用临时工程预览，不接收文件路径
-  storage inspect                         查看应用存储（Windows 仅支持只读 inspect）
-  storage downloads [--apply]             仅清理中断下载，放弃续传
+  storage inspect                         查看应用存储
+  storage downloads [--apply]             仅清理中断下载，放弃续传（Windows 执行时加 --id 预览返回的 token）
   storage models|reset|uninstall [--apply]  仅旧版兼容构建；默认预览，保留 Codex 技能和集成
   update verify --input DIRECTORY        验证本地签名更新包
   update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows 禁用，不联网）

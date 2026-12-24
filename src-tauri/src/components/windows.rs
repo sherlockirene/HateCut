@@ -35,8 +35,19 @@ pub(super) fn worker() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+pub(crate) fn download_dir(root: &Path) -> PathBuf {
+    root.join("windows-speech")
+}
+
+pub(crate) fn download_paths(dir: &Path) -> Result<Vec<PathBuf>> {
+    Ok(manifest()?
+        .iter()
+        .map(|entry| part_path(dir, SLOT, entry, None))
+        .collect())
+}
+
 fn directory() -> Result<PathBuf> {
-    let path = root()?.join("windows-speech");
+    let path = download_dir(&root()?);
     check(&path)?;
     Ok(path)
 }

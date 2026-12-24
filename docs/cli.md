@@ -572,9 +572,9 @@ podcastctl components remove --id media
 - 两个命令仅在调试构建中接受 `--input http://127.0.0.1:端口`。该服务根目录需提供对应的 metadata-x64.json 或 metadata-arm64.json 和版本目录。
 - UPDATE_LOGIN 表示需要 GitHub 登录或仓库读取权限，UPDATE_SOURCE 表示来源不允许，UPDATE_NETWORK 表示请求失败，UPDATE_INVALID 表示索引不匹配或没有适用的升级包，UPDATE_SIGNATURE 表示包或签名验证失败，UPDATE_OUTPUT 表示目标文件不可写或已存在。
 
-## macOS 存储与卸载
+## 存储与卸载
 
-Windows 的 storage 子命令仅支持只读 `storage inspect`，按系统 LocalAppData 下的发行标识统计 components、sources、Examples 和 Caches 四个目录，不含外部工程与 WebView 数据。所有条目为 locked，cleanableBytes 为 0；其他存储操作或传入 --apply 返回 STORAGE_SCOPE。桌面可在「存储用量与缓存清理」批量选择最近工程。CLI 清理单个工程使用已有的 `wave clear-cache`。
+Windows 的 `storage inspect` 盘点 LocalAppData 发行目录下的 components、sources、Examples 和 Caches，不含外部工程与 WebView 数据。当前语音清单中的未完成下载单独列出，安装期间锁定。运行 `storage downloads` 获取预览，再执行 `storage downloads --apply --id TOKEN`，TOKEN 取自 result.token。丢弃断点后需重新下载。文件变化返回 STORAGE_CHANGED，组件占用返回 STORAGE_BUSY。models、reset、uninstall 返回 STORAGE_SCOPE。桌面可在「存储用量与缓存清理」批量选择最近工程。CLI 清理单个工程使用已有的 `wave clear-cache`。
 
 macOS 公开参考版和公开正式版的 `storage inspect` 仅盘点本版本，返回 `scoped: true`、`bytes`、`projectBytes`、`cleanableBytes` 和 `items[]`（`id`、`name`、`note`、`group`、`paths`、`bytes`）。无窗口的 CLI 不统计外部项目缓存、不清理 WebKit；`storage downloads` 可预览本版本的中断下载，显式 `--apply` 才放弃断点。共享 CLI 和技能不计入总量。公开两版拒绝全量 `models`、`reset`、`uninstall`（`STORAGE_SCOPE`），模型在「模型与组件」管理。以下旧版兼容命令仅适用于非公开构建。
 

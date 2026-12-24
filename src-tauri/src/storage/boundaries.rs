@@ -168,3 +168,53 @@ fn windows_project_cache_requires_preview_and_preserves_originals() {
     assert_eq!(result["results"][0]["success"], true, "{result}");
     assert!(!peaks.exists() && db.exists() && audio.exists() && cache.join("keep.txt").exists());
 }
+
+#[test]
+fn windows_download_cleanup_checks_identity_and_install_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dirs = AppDirs::local(&tmp.path().canonicalize().unwrap(), ID).unwrap();
+    let dir = dirs.components().join("windows-speech");
+    fs::create_dir_all(&dir).unwrap();
+    let part = dir
+        .join("win-speech-4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2.part");
+    let unknown = dir.join(format!("win-speech-{}.part", "0".repeat(64)));
+    fs::write(&unknown, b"keep").unwrap();
+    fs::write(&part, b"old").unwrap();
+    let view = local_inventory(&dirs, "inspect", false).unwrap();
+    assert_eq!(view["bytes"], 7);
+    assert_eq!(view["items"][0]["bytes"], 4);
+    assert_eq!(view["cleanableBytes"], 3);
+}
+
+#[test]
+fn windows_download_confirmation_rejects_busy_replaced_and_linked_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    let part = crate::components::windows::download_paths(&dir)
+        .unwrap()
+        .remove(0);
+    fs::write(&part, b"one").unwrap();
+    let run = |apply, token| optional::windows_downloads(&dir, apply, token);
+    let preview = run(false, None).unwrap();
+    let token = preview["token"].as_str();
+    assert!(token.is_some());
+    assert!(run(true, None).is_err());
+    let lock = optional::installer_guard(&dir).unwrap();
+    assert_eq!(run(true, token).unwrap_err().code, "STORAGE_BUSY");
+    assert_eq!(
+        optional::windows_row(&dir).unwrap().unwrap().group,
+        "locked"
+    );
+    drop(lock);
+    let old = dir.join("old");
+    fs::rename(&part, &old).unwrap();
+    fs::write(&part, b"two").unwrap();
+    assert_eq!(run(true, token).unwrap_err().code, "STORAGE_CHANGED");
+    assert_eq!(fs::read(&part).unwrap(), b"two");
+    let next = run(false, None).unwrap();
+    optional::windows_downloads(&dir, true, next["token"].as_str()).unwrap();
+    assert!(!part.exists());
+    fs::hard_link(&old, &part).unwrap();
+    assert!(run(true, token).is_err());
+    assert_eq!(fs::read(&old).unwrap(), b"one");
+}

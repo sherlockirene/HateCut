@@ -160,10 +160,20 @@ const SCOPED: Option<&str> = if crate::distribution::REFERENCE || crate::distrib
 
 fn local_inventory(dirs: &AppDirs, op: &str, apply: bool) -> Result<Value> {
     if op != "inspect" || apply {
-        return Err(Error::new("STORAGE_SCOPE", "Windows 仅支持只读存储盘点。"));
+        return Err(Error::new(
+            "STORAGE_SCOPE",
+            "Windows 支持存储盘点和未完成下载清理。",
+        ));
     }
     let (rows, total) = local_rows(dirs)?;
-    Ok(json!({"scoped":true,"items":rows,"bytes":total,"projectBytes":0,"cleanableBytes":0}))
+    let cleanable: u64 = rows
+        .iter()
+        .filter(|r| r.group == "clear")
+        .map(|r| r.bytes)
+        .sum();
+    Ok(
+        json!({"scoped":true,"items":rows,"bytes":total,"projectBytes":0,"cleanableBytes":cleanable}),
+    )
 }
 
 fn local_rows(dirs: &AppDirs) -> Result<(Vec<selection::Row>, u64)> {
@@ -186,7 +196,18 @@ fn local_rows(dirs: &AppDirs) -> Result<(Vec<selection::Row>, u64)> {
             bytes,
         ));
     }
+    let dir = crate::components::windows::download_dir(&dirs.components());
+    if let Some(row) = optional::windows_row(&dir)? {
+        rows[0].bytes = rows[0].bytes.saturating_sub(row.bytes);
+        rows.push(row);
+    }
     Ok((rows, total))
+}
+
+#[cfg(windows)]
+pub fn windows_downloads(apply: bool, token: Option<&str>) -> Result<Value> {
+    let dir = crate::components::windows::download_dir(&AppDirs::current()?.components());
+    optional::windows_downloads(&dir, apply, token)
 }
 
 pub fn run(op: &str, apply: bool) -> Result<Value> {
