@@ -3,8 +3,20 @@ use super::*;
 #[test]
 fn refuses_parent_traversal_even_after_missing_directory() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    assert!(check(&root.join("missing/../external")).is_err());
+    for root in [tmp.path().to_owned(), tmp.path().canonicalize().unwrap()] {
+        // Joining onto a Windows verbatim path normalizes away ".." before check runs.
+        let mut raw = root.join("missing").into_os_string();
+        for component in ["..", "external"] {
+            raw.push(std::path::MAIN_SEPARATOR_STR);
+            raw.push(component);
+        }
+        let path = PathBuf::from(raw);
+        assert!(
+            path.components()
+                .any(|c| c == std::path::Component::ParentDir)
+        );
+        assert_eq!(check(&path).unwrap_err().code, "STORAGE_PATH");
+    }
 }
 
 #[test]
