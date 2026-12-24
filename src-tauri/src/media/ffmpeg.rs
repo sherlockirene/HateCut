@@ -6,6 +6,12 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+pub(crate) const TOOL_NAMES: [&str; 2] = if cfg!(windows) {
+    ["ffmpeg.exe", "ffprobe.exe"]
+} else {
+    ["ffmpeg", "ffprobe"]
+};
+
 fn io_error(error: std::io::Error) -> Error {
     Error::new("MEDIA_IO", error.to_string())
 }

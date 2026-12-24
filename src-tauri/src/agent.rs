@@ -20,6 +20,8 @@ pub use desktop_delivery::report_deleted;
 pub(crate) mod foreground;
 mod skill_version;
 pub(crate) mod speech_handoff;
+#[cfg(any(windows, test))]
+pub(crate) mod windows_bundle;
 pub use skill_version::{RestoredSkill, SkillVersion, open_skill, restore_skill, skill_status};
 pub use speech_handoff::{from_audio as prepare_recording, handoff as request_speech_handoff};
 pub mod debug;
@@ -75,6 +77,9 @@ pub struct Status {
 
 #[derive(Default, Deserialize, Serialize)]
 struct Installation {
+    #[cfg(windows)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    windows_bundle: Option<windows_bundle::Bundle>,
     cli: [u8; 32],
     #[serde(default)]
     media: BTreeMap<String, [u8; 32]>,
@@ -166,6 +171,23 @@ impl Paths {
                 Ok(None) => true,
                 Err(_) => false,
             };
+        #[cfg(windows)]
+        let worker_matches = worker_matches
+            && recorded.as_ref().is_some_and(|record| {
+                record
+                    .windows_bundle
+                    .as_ref()
+                    .is_none_or(|bundle| bundle.matches(&record.cli))
+                    && crate::media::ffmpeg::TOOL_NAMES.iter().all(|name| {
+                        record.media.get(*name).is_some_and(|expected| {
+                            file_digest(&self.root.join("PodcastMedia").join(name))
+                                .ok()
+                                .flatten()
+                                .as_ref()
+                                == Some(expected)
+                        }) || (record.media.is_empty() && record.windows_bundle.is_none())
+                    })
+            });
         let compatible = build_id.is_some()
             && build_id == installed_build_id
             && skill_matches
@@ -323,6 +345,12 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         return Err(conflict(&cli));
     }
     let mut record = Installation {
+        #[cfg(windows)]
+        windows_bundle: if source == cli {
+            saved.windows_bundle.clone()
+        } else {
+            windows_bundle::Bundle::capture(&source)?
+        },
         cli: digest,
         media: saved.media.clone(),
         skill: BTreeMap::new(),
@@ -347,13 +375,19 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         record.skill.insert((*name).into(), digest);
     }
     let media = source.with_file_name("PodcastMedia");
+    #[cfg(windows)]
+    if record.windows_bundle.is_some() && !media.is_dir() {
+        return Err(Error::new("AGENT_CLI_MISSING", "应用的媒体工具不完整。"));
+    }
     if media.is_dir() {
+        #[cfg(windows)]
+        crate::storage::check(&media)?;
         let target = paths.root.join("PodcastMedia");
         if fs::symlink_metadata(&target).is_ok_and(|meta| !meta.is_dir()) {
             return Err(conflict(&target));
         }
         let mut pending = Vec::new();
-        for name in ["ffmpeg", "ffprobe"] {
+        for name in crate::media::ffmpeg::TOOL_NAMES {
             let from = media.join(name);
             let to = target.join(name);
             let digest = file_digest(&from)?
@@ -549,4 +583,28 @@ mod speech_worker_install_tests {
         );
         assert_eq!(fs::read(&b).unwrap(), b"unexpected standalone edit");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn windows_connection_rejects_missing_or_replaced_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let cli = root.join("podcastctl.exe");
+    fs::create_dir(root.join("PodcastSpeech")).unwrap();
+    fs::write(&cli, b"cli").unwrap();
+    fs::write(root.join("podcast-desktop.exe"), b"app").unwrap();
+    assert!(windows_bundle::Bundle::capture(&cli).is_err());
+    for name in windows_bundle::RUNTIME {
+        fs::write(root.join("PodcastSpeech").join(name), b"runtime").unwrap();
+    }
+    let bundle = windows_bundle::Bundle::capture(&cli).unwrap().unwrap();
+    let digest = file_digest(&cli).unwrap().unwrap();
+    assert!(bundle.matches(&digest));
+    assert!(!bundle.matches(&[0; 32]));
+    let dll = root.join("PodcastSpeech/onnxruntime.dll");
+    fs::write(&dll, b"replaced").unwrap();
+    assert!(!bundle.matches(&digest));
+    fs::remove_file(dll).unwrap();
+    assert!(!bundle.matches(&digest));
 }

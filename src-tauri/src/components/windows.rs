@@ -22,6 +22,10 @@ pub(super) fn worker() -> Option<PathBuf> {
         .ok()?
         .with_file_name("PodcastSpeech")
         .join("podcast-speech.exe");
+    #[cfg(windows)]
+    if !path.is_file() {
+        return crate::agent::windows_bundle::speech();
+    }
     path.is_file().then_some(path)
 }
 
