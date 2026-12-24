@@ -27,10 +27,12 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: rust_cache
         with:
           workspaces: src-tauri
           key: debug
@@ -41,7 +43,7 @@ jobs:
         run: >-
           pnpm exec vitest run src/platform/hostCapabilities.test.ts src/platform/componentUpdateFlow.test.tsx
           src/features/projects/ProjectHome.test.tsx src/features/projects/storage/StorageDialog.test.tsx
-          src/features/manuscript/speech/SpeechProgress.test.tsx
+          src/features/manuscript/speech/SpeechProgress.test.tsx src/features/manuscript/traces/DeletedAudio.test.tsx
       - run: pnpm exec tsc
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: pnpm exec vite build
@@ -63,7 +65,14 @@ jobs:
       - name: Link Windows desktop and CLI with embedded frontend
         id: binaries
         if: ${{ !cancelled() && steps.frontend.outcome == 'success' && steps.rust.outcome == 'success' }}
-        run: cargo build --manifest-path src-tauri/Cargo.toml --locked --bins --features tauri/custom-protocol
+        run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --bins --features tauri/custom-protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $seconds = [math]::Round($timer.Elapsed.TotalSeconds, 1)
+          $gain = [math]::Round(100 * (1 - $seconds / 67), 1)
+          "### Debug 编译" >> $env:GITHUB_STEP_SUMMARY
+          "精确命中 pnpm=${{ steps.node.outputs.cache-hit || 'false' }}，Rust=${{ steps.rust_cache.outputs.cache-hit || 'false' }}。耗时 ${seconds} 秒，相比 F 阶段 67 秒节省 ${gain}%。" >> $env:GITHUB_STEP_SUMMARY
       - name: Run CLI help
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: .\src-tauri\target\debug\podcastctl.exe --help
@@ -106,6 +115,7 @@ jobs:
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib storage::boundaries
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: archive
         with:
           path: ${{ runner.temp }}/ffmpeg.zip
           key: windows-test-ffmpeg-8.1.1-6f58ce88
@@ -114,6 +124,7 @@ jobs:
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         shell: pwsh
         run: |
+          "测试工具包精确命中 ${{ steps.archive.outputs.cache-hit || 'false' }}" >> $env:GITHUB_STEP_SUMMARY
           $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
           $dest = Join-Path $env:RUNNER_TEMP '媒体 工具'
           if (!(Test-Path $zip)) {
@@ -165,6 +176,13 @@ jobs:
           prepared_pcm_is_reused_across_processes_and_edit_revisions
           waveform_edit_reopens_undoes_and_exports_the_same_samples_as_preview
           moving_audio_changes_playback_samples_and_undo_restores_the_old_sequence
+          restores_selected_aligned_text_and_keeps_the_rest_of_the_deletion
+          restore_uses_saved_boundaries_after_transcript_replacement
+          thirty_second_text_cut_restores_two_sentences_and_keeps_two_independent_local_edges
+          delete_restore_matrix::long_transcript_random_history
+      - name: Open shipped Mandarin demo and verify edit boundaries
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib shipped_mandarin_demo_has_all_cues_and_expected_edit_boundaries
       - name: Check Windows component and update isolation
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_distribution_cli
@@ -184,6 +202,7 @@ jobs:
         with:
           path: windows-media
           key: mingw-x64-ubuntu24-${{ hashFiles('scripts/build-media-windows.sh') }}
+      - run: echo "随包 FFmpeg 精确命中 ${{ steps.tools.outputs.cache-hit || 'false' }}，命中时跳过 F 阶段耗时 92 秒的编译。" >> "$GITHUB_STEP_SUMMARY"
       - name: Cross-compile the redistributable audio tools
         if: steps.tools.outputs.cache-hit != 'true'
         run: |
@@ -210,16 +229,25 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
         with:
           node-version-file: .node-version
           cache: pnpm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: rust_cache
         with:
           workspaces: src-tauri
           key: release
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vite build
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --locked --release --bins --features tauri/custom-protocol
+      - run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --release --bins --features tauri/custom-protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $seconds = [math]::Round($timer.Elapsed.TotalSeconds, 1)
+          $gain = [math]::Round(100 * (1 - $seconds / 500), 1)
+          "### Release 编译" >> $env:GITHUB_STEP_SUMMARY
+          "精确命中 pnpm=${{ steps.node.outputs.cache-hit || 'false' }}，Rust=${{ steps.rust_cache.outputs.cache-hit || 'false' }}。耗时 ${seconds} 秒，相比 F 阶段 500 秒节省 ${gain}%。" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-media

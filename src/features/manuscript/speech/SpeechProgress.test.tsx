@@ -277,3 +277,16 @@ test("Windows 无模型时可导入字幕或重试自配后端，已有文稿不
   expect(render(false)).toContain("重试启动");
   expect(render(true)).not.toContain("选择已有字幕");
 });
+
+test("Windows 区分转写和对齐缺件，保留非组件错误", () => {
+  const render = (hasText: boolean, error = "本地语音组件暂不可用") => renderToStaticMarkup(
+    <HostContext.Provider value={hostCapabilities(true, "Win32")}>
+      <SpeechProgress jobs={[hasText ? { ...job, kind: "align" } : job]} loading={false} hasMedia hasText={hasText} error={error}
+        onControl={() => {}} subtitleFor={() => () => {}} />
+    </HostContext.Provider>);
+  expect(render(false)).toContain("自动转写不可用");
+  expect(render(false)).toContain("当前版本未内置语音模型");
+  expect(render(true)).toContain("字级对齐不可用");
+  expect(render(false, "读取工程失败")).toContain("读取工程失败");
+  expect(render(false, "读取工程失败")).not.toContain("未内置");
+});

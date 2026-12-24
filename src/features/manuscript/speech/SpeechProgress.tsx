@@ -116,7 +116,9 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   const [selectedTrack, setSelectedTrack] = useState<string>();
   const panelId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const managed = useContext(HostContext)?.managedSpeech !== false;
+  const host = useContext(HostContext);
+  const managed = host?.managedSpeech !== false;
+  const externalSpeech = host?.desktop && !managed && error?.includes("语音组件");
   if (!hasMedia) return null;
   const trackKey = (item: Target) => JSON.stringify([item.assetId, item.stream]);
   const job = jobs.find((item) => trackKey(item) === selectedTrack)
@@ -140,7 +142,9 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
 
   const tone = blocked ? "blocked" : paused ? "paused" : active ? "running" : failed || review ? "warning" : "idle";
   let headline = "语音处理完成";
-  if (blocked) headline = "语音处理未能启动";
+  if (blocked && externalSpeech) headline = stage === "align" ? "字级对齐不可用"
+    : stage === "transcribe" ? "自动转写不可用" : "语音组件不可用";
+  else if (blocked) headline = "语音处理未能启动";
   else if (pausing) headline = "正在暂停";
   else if (paused && manual) headline = job?.manualRunning ? "正在对齐选中内容" : "选中内容等待对齐";
   else if (paused) headline = "已暂停";
@@ -256,6 +260,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         {waitingForResume > 0 &&
           <p>已排队 {waitingForResume} 个后台片段，继续处理后开始。</p>}
         {paused && <p>{pausing ? "当前片段处理完后暂停。" : "后台处理已暂停。可以编辑、试听或手动对齐选中内容。"}</p>}
+        {blocked && externalSpeech && <p>当前版本未内置语音模型。可配置语音适配器后重试。</p>}
         {blocked && <p>{error}</p>}
         {failed && paused && !blocked && <p>重试失败片段后，继续处理时才会执行。</p>}
         <div className="speech-panel-actions">

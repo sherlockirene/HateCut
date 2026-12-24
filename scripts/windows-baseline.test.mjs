@@ -68,3 +68,11 @@ test("内测包使用独立媒体构建，安装验证通过后才上传", () =>
     expect(smoke).toContain(step);
   }
 });
+
+test("Windows 安装后用随包 CLI 回归缺模型剪辑和示例工程", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const workflow = read("../.github/workflows/windows-baseline.yml");
+  expect(workflow).toContain("shipped_mandarin_demo_has_all_cues_and_expected_edit_boundaries");
+  expect(workflow).toContain("restore_uses_saved_boundaries_after_transcript_replacement");
+  expect(read("./test-windows-installer.ps1")).toContain("test_windows_edit.py");
+});

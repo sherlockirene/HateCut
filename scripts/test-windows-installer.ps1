@@ -10,6 +10,8 @@ Invoke-Setup $Installer @('/S', "/D=$root")
 $originalPath = $env:PATH
 $desktop = $null
 try {
+  python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
+  if ($LASTEXITCODE) { throw 'Installed edit regression failed' }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $demo = "$root\intro-demo\recording.flac"
   & "$root\podcastctl.exe" --help

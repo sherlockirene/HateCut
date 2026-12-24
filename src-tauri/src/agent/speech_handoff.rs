@@ -194,6 +194,9 @@ fn detail(state: HandoffState) -> &'static str {
         }
         HandoffState::Empty => "当前成片没有待转写的录音，或已经处理但没有识别到文字。",
         HandoffState::Pending => "还有素材没有文稿，未能确认加入了转写队列。",
+        HandoffState::MissingModels if cfg!(windows) => {
+            "工程和队列已保留。Windows 版未内置语音模型，可导入已有字幕或配置语音适配器后重试。"
+        }
         HandoffState::MissingModels => {
             "工程和队列已保留，请在 HateCut 的「模型与组件」检查转写和对齐。"
         }

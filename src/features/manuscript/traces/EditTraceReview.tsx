@@ -39,7 +39,9 @@ export function EditTraceDetail({ audio, textRange, trace, previous, next, peer,
         failure.code === "DELETE_RESTORE_ALIGNMENT_REQUIRED";
       setNeedsBoundary(Boolean(missing));
       if (missing && available) setPanel("audio");
-      setError(missing ? "所选文字缺少准确的音频边界，未恢复任何音频。" :
+      setError(missing ? (available
+        ? "缺少字级对齐，音频未改变。请在原音波形上拖选，试听确认后点击「恢复选区」。"
+        : "缺少字级对齐，音频未改变。请改选完整字幕句，或取消选区后查看整段删痕。") :
         typeof failure === "object" && failure && "message" in failure ? String(failure.message) : "无法恢复此处。");
     } finally { setBusy(false); }
   }
