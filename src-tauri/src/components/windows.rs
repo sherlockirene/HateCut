@@ -17,8 +17,7 @@ const LOCK: &str = include_str!("../../../scripts/native-speech/neutral-speech.l
 
 #[cfg(windows)]
 pub(super) fn curl(dest: &Path) -> Result<Command> {
-    let root = std::env::var_os("SystemRoot").ok_or_else(source_error)?;
-    let mut cmd = crate::background_command(PathBuf::from(root).join("System32/curl.exe"));
+    let mut cmd = crate::github::system_curl().map_err(|_| source_error())?;
     cmd.current_dir(dest.parent().ok_or_else(invalid)?);
     Ok(cmd)
 }

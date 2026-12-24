@@ -28,7 +28,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_preview)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_public_release)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_gui_check)");
-    // Only the tag packaging step sets this. A checkout, a PR or a
+    // Only explicit packaging jobs opt in. A checkout, a PR or a
     // GITHUB_REPOSITORY value by itself cannot opt the client into updates.
     let mut updates = String::new();
     let mut components = String::new();
@@ -38,7 +38,21 @@ fn main() {
     let mut align_tag = String::new();
     let mut component_key = String::new();
     let mut component_prefix = String::new();
-    if setting("HATECUT_RELEASE_BUILD") == "1" {
+    if setting("CARGO_CFG_TARGET_OS") == "windows" && setting("HATECUT_WINDOWS_UPDATES") == "1" {
+        assert_eq!(setting("CARGO_CFG_TARGET_ARCH"), "x86_64");
+        assert_eq!(setting("PROFILE"), "release");
+        assert_eq!(setting("GITHUB_REPOSITORY"), "sherlockirene/HateCut");
+        assert_eq!(setting("GITHUB_ACTIONS"), "true");
+        updates = "sherlockirene/HateCut".into();
+        key = setting("HATECUT_UPDATER_PUBLIC_KEY");
+        assert!(
+            (64..=2048).contains(&key.len())
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)),
+            "missing public update key"
+        );
+    } else if setting("HATECUT_RELEASE_BUILD") == "1" {
         let channel = setting("HATECUT_RELEASE_CHANNEL");
         let internal = channel == "internal";
         let reference_preview = channel == "reference";

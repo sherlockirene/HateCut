@@ -68,7 +68,7 @@ fn fetch(
     max: usize,
     mut progress: impl FnMut(u8),
 ) -> Result<Vec<u8>> {
-    let mut cmd = Command::new("/usr/bin/curl");
+    let mut cmd = github::system_curl().map_err(|_| network())?;
     cmd.arg("-q");
     if auth.is_some() {
         cmd.args([
@@ -197,20 +197,21 @@ fn parse(data: &Value, root: &str) -> Result<Release> {
 }
 
 fn require_update_channel() -> Result<()> {
-    if cfg!(windows) {
-        return Err(Error::new(
-            "UPDATE_SOURCE",
-            "Windows 暂无配套的应用更新包。",
-        ));
+    if cfg!(windows) && github::UPDATE_REPO.is_empty() {
+        return Err(windows_source_error());
     }
     Ok(())
 }
 
+fn windows_source_error() -> Error {
+    Error::new("UPDATE_SOURCE", "Windows 仅支持安装版内置的更新源。")
+}
+
 fn lookup(input: Option<&str>) -> Result<Release> {
-    if input.is_some() {
-        require_update_channel()?;
+    if cfg!(windows) && input.is_some() {
+        return Err(windows_source_error());
     }
-    if input.is_none() && (cfg!(windows) || github::UPDATE_REPO.is_empty()) {
+    if input.is_none() && github::UPDATE_REPO.is_empty() {
         return Ok(Release {
             info: json!({"channel":"disabled","current":CURRENT,"arch":ARCH,"available":false,
                         "automatic":false,"version":CURRENT,"changes":[]}),
@@ -227,7 +228,9 @@ fn lookup(input: Option<&str>) -> Result<Release> {
                 network()
             }
         })?;
-        let track = if cfg!(hatecut_reference_preview) {
+        let track = if cfg!(windows) {
+            GithubTrack::Windows
+        } else if cfg!(hatecut_reference_preview) {
             GithubTrack::Reference
         } else if cfg!(hatecut_internal) {
             GithubTrack::Internal
@@ -259,6 +262,10 @@ fn decoded(text: &str) -> Result<String> {
 }
 
 fn verify(bytes: &[u8], package: &Value, key: &str) -> Result<()> {
+    verify_named(bytes, package, key, &format!("{ARCH}.app.tar.gz"))
+}
+
+fn verify_named(bytes: &[u8], package: &Value, key: &str, name: &str) -> Result<()> {
     let public = PublicKey::decode(&decoded(key)?).map_err(|_| signature_error())?;
     let sig = Signature::decode(&decoded(
         package["signature"].as_str().ok_or_else(invalid)?,
@@ -270,7 +277,7 @@ fn verify(bytes: &[u8], package: &Value, key: &str) -> Result<()> {
     let fields = sig.trusted_comment().split('\t').collect::<Vec<_>>();
     let version = package["version"].as_str().ok_or_else(invalid)?;
     if !fields.contains(&format!("version:{version}").as_str())
-        || !fields.contains(&format!("file:{ARCH}.app.tar.gz").as_str())
+        || !fields.contains(&format!("file:{name}").as_str())
     {
         return Err(signature_error());
     }
@@ -279,6 +286,7 @@ fn verify(bytes: &[u8], package: &Value, key: &str) -> Result<()> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GithubTrack {
+    Windows,
     Stable,
     Internal,
     Reference,
@@ -287,8 +295,11 @@ enum GithubTrack {
 fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
     let current = Version::parse(CURRENT).unwrap();
     let mut best = None;
+    let windows = track == GithubTrack::Windows;
+    let prefix = if windows { "windows-v" } else { "v" };
     for item in items.as_array().ok_or_else(invalid)? {
         if item["draft"] != false
+            || (windows && item["prerelease"] != false)
             || (track == GithubTrack::Stable && item["prerelease"] == true)
             || (track == GithubTrack::Reference && item["prerelease"] != true)
         {
@@ -297,10 +308,16 @@ fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
         let Some(tag) = item["tag_name"].as_str() else {
             continue;
         };
-        let Some(mut v) = tag.strip_prefix('v').and_then(|s| Version::parse(s).ok()) else {
+        let Some(mut v) = tag
+            .strip_prefix(prefix)
+            .and_then(|s| Version::parse(s).ok())
+        else {
             continue;
         };
         let allowed_version = match track {
+            GithubTrack::Windows => {
+                v.pre.is_empty() && [v.major, v.minor, v.patch].iter().all(|n| *n <= 65535)
+            }
             GithubTrack::Stable => v.pre.is_empty(),
             GithubTrack::Internal => {
                 v.pre.is_empty()
@@ -319,7 +336,20 @@ fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
         if v <= current || best.as_ref().is_some_and(|(prior, _)| prior >= &order) {
             continue;
         }
-        let name = format!("podcast-update-{v}-{ARCH}.zip");
+        let name = if windows {
+            let name = format!("HateCut_{v}_x64-setup.exe");
+            let signature = format!("{name}.sig");
+            if !item["assets"].as_array().is_some_and(|assets| {
+                assets
+                    .iter()
+                    .any(|a| a["name"] == signature && matches!(a["size"].as_u64(), Some(1..=8192)))
+            }) {
+                continue;
+            }
+            name
+        } else {
+            format!("podcast-update-{v}-{ARCH}.zip")
+        };
         let Some(asset) = item["assets"]
             .as_array()
             .and_then(|a| a.iter().find(|a| a["name"] == name))
@@ -347,7 +377,11 @@ fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
             },
         ));
     }
-    Ok(best.map(|(_,r)|r).unwrap_or_else(||Release{info:json!({"current":CURRENT,"arch":ARCH,"available":false,"automatic":false,"version":CURRENT,"changes":[]}),package:None}))
+    let mut release = best.map(|(_,r)|r).unwrap_or_else(||Release{info:json!({"current":CURRENT,"arch":ARCH,"available":false,"automatic":false,"version":CURRENT,"changes":[]}),package:None});
+    if windows {
+        release.info["channel"] = json!("windows");
+    }
+    Ok(release)
 }
 
 fn unpack(zip: &[u8], version: &str, key: &str) -> Result<(Value, Vec<u8>)> {
@@ -396,9 +430,26 @@ fn download(release: &Release, progress: impl FnMut(u8)) -> Result<(Value, Vec<u
             None,
         )
     };
+    let windows = release.info["channel"] == "windows";
+    let signature = if windows {
+        let sig = fetch(&format!("{url}.sig"), None, 8192, |_| {})?;
+        String::from_utf8(sig).map_err(|_| signature_error())?
+    } else {
+        String::new()
+    };
     let bytes = fetch(&url, auth, size, progress)?;
     if bytes.len() != size {
         return Err(signature_error());
+    }
+    if windows {
+        let raw = json!({"url":url,"signature":signature.trim(),"version":package["version"]});
+        verify_named(
+            &bytes,
+            &raw,
+            &public_key(),
+            package["name"].as_str().ok_or_else(invalid)?,
+        )?;
+        return Ok((raw, bytes));
     }
     if package["tag"].is_string() {
         let (mut raw, verified) = unpack(
@@ -484,7 +535,9 @@ fn imported(dir: &Path, key: &str) -> Result<(Value, Value, Vec<u8>)> {
 }
 
 pub fn verify_directory(path: &str) -> Result<Value> {
-    require_update_channel()?;
+    if cfg!(windows) {
+        return Err(windows_source_error());
+    }
     Ok(imported(Path::new(path), &public_key())?.0)
 }
 
@@ -534,11 +587,21 @@ pub async fn update_install(app: tauri::AppHandle, version: String) -> Result<()
     let install_error = || {
         Error::new(
             "UPDATE_INSTALL",
-            "安装失败。请将应用移至「应用程序」，或手动下载安装包。",
+            if cfg!(windows) {
+                "无法启动更新，请从已安装的应用重试。"
+            } else {
+                "安装失败。请将应用移至「应用程序」，或手动下载安装包。"
+            },
         )
     };
     let exe = std::env::current_exe().map_err(|_| install_error())?;
-    if !cfg!(target_os = "macos")
+    if cfg!(windows) {
+        if !exe.parent().is_some_and(|p| {
+            p.join("uninstall.exe").is_file() && p.join("podcastctl.exe").is_file()
+        }) {
+            return Err(install_error());
+        }
+    } else if !cfg!(target_os = "macos")
         || !exe.parent().is_some_and(|p| p.ends_with("Contents/MacOS"))
         || !exe
             .ancestors()
@@ -785,4 +848,64 @@ fn reference_updates_only_use_normal_signed_reference_app_assets() {
         .info["available"],
         false
     );
+}
+
+#[test]
+fn windows_release_requires_a_complete_new_stable_pair() {
+    let item = |v: &str| {
+        let name = format!("HateCut_{v}_x64-setup.exe");
+        json!({"tag_name":format!("windows-v{v}"),"draft":false,"prerelease":false,
+            "assets":[{"name":name,"size":2048},{"name":format!("{name}.sig"),"size":400}]})
+    };
+    let mut unsigned = item("4.0.0");
+    unsigned["assets"][1]["name"] = json!("wrong.sig");
+    let mut preview = item("5.0.0");
+    preview["prerelease"] = json!(true);
+    let mut draft = item("6.0.0");
+    draft["draft"] = json!(true);
+    let mut mac = item("7.0.0");
+    mac["tag_name"] = json!("v7.0.0");
+    let mut items = json!([
+        item(CURRENT),
+        item("0.0.0"),
+        unsigned,
+        preview,
+        draft,
+        mac,
+        item("8.0.0-beta.1"),
+        item("9.0.0+test"),
+        item("65536.0.0")
+    ]);
+    let select = |items: &Value| github_release(items, GithubTrack::Windows).unwrap();
+    assert_eq!(select(&items).info["available"], false);
+    items
+        .as_array_mut()
+        .unwrap()
+        .extend([item("2.10.0"), item("2.9.0")]);
+    let release = select(&items);
+    assert_eq!(release.info["channel"], "windows");
+    assert_eq!(release.info["version"], "2.10.0");
+    assert_eq!(
+        release.package.unwrap()["name"],
+        "HateCut_2.10.0_x64-setup.exe"
+    );
+    assert_eq!(
+        github_release(&items, GithubTrack::Stable).unwrap().info["available"],
+        false
+    );
+}
+
+#[test]
+fn windows_signature_binds_installer_and_version() {
+    // Tauri signer fixture, generated with a disposable key.
+    let key = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0MzI0NTQ3Q0FGQTBEMzMKUldRekRmcktSMFV5VkhnNG1KRnVxMnJ0b2ZyeXRZd2htclRFNHU4UE0vMXRTQjA3RWZSdlQwVFkK";
+    let raw = json!({"version":"2.10.0","signature":"dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRekRmcktSMFV5Vk1sbEo0Vk91YVNFVDBLdHhoUTNnV2tIbDBSL0lUeXVaUHlTSHZhbGJZRjArVWlOVXN0SkFNOEhFL2VkRHE4ZEw3Qm4wNUhZNlN1b3daVExDRGFyWFE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTM2MzAwCWZpbGU6SGF0ZUN1dF8yLjEwLjBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjIuMTAuMAovNVVaQkRudjBORmFDWUZTRkdrVHlCU2VtTXN0VDFmMUp1RnZFNm5PSUQ3b0x6TmJmYnQwOEpKcU80eVpzU1l5MVpsV2FPa2dqbndrOTErZ0FFR0NEdz09Cg=="});
+    let name = "HateCut_2.10.0_x64-setup.exe";
+    verify_named(b"MZfixture", &raw, key, name).unwrap();
+    assert!(verify(b"MZfixture", &raw, key).is_err());
+    assert!(verify_named(b"MZfixture!", &raw, key, name).is_err());
+    assert!(verify_named(b"MZfixture", &raw, &public_key(), name).is_err());
+    let mut wrong = raw;
+    wrong["version"] = json!("2.11.0");
+    assert!(verify_named(b"MZfixture", &wrong, key, name).is_err());
 }

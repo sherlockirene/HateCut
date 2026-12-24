@@ -9,8 +9,8 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   storage inspect                         查看应用存储
   storage downloads [--apply]             仅清理中断下载，放弃续传（Windows 执行时加 --id 预览返回的 token）
   storage models|reset|uninstall [--apply]  仅旧版兼容构建；默认预览，保留 Codex 技能和集成
-  update verify --input DIRECTORY        验证本地签名更新包
-  update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows 禁用，不联网）
+  update verify --input DIRECTORY        验证本地签名更新包（macOS）
+  update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows x64 安装版支持内置源）
   update download --output FILE [--input LOOPBACK_URL]  下载并验证升级包
   components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 安装版用 --id speech 下载转写、对齐、语音检测和标点模型，--input 仅接受本地模型目录；Mac 默认安装语音和标点
   components catalog [--input DIRECTORY_OR_URL]  检查签名、版本与下载大小

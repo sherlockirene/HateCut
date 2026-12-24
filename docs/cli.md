@@ -173,7 +173,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
-Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。离线安装只支持本地目录，指定网络地址返回 `COMPONENT_SOURCE`。操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
+Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。离线安装只支持本地目录，指定网络地址返回 `COMPONENT_SOURCE`。操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。Windows x64 官方安装版的 `update check` 检查 windows-vX.Y.Z 正式版，`update download --output FILE` 验签后写入新文件，不安装。开发版检查返回 disabled，下载返回 `UPDATE_SOURCE`。Windows 拒绝指定源和验证 Mac 目录。
 
 Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
 
@@ -567,7 +567,7 @@ podcastctl components remove --id media
 
 无需工程路径。与首页使用同一架构、版本和签名校验规则。
 
-- `podcastctl update check` 按[构建渠道](release-channels.md)检查当前架构的更新 ZIP。普通构建返回 `channel: "disabled"`，不联网。公开版只查所属仓库的正式发布，不调用 gh。内部版还可读取内测版，受限时可复用 gh 登录；仅配置了 OSS 的内部版可设 `PODCAST_UPDATE_SOURCE=oss`。结果含 `current`、`version`、`arch`、`available`、`automatic` 和 `changes`，有新版时还返回 `bytes`。automatic 表示存在可验证的升级包，只有 DMG 时为 false。
+- `podcastctl update check` 按[构建渠道](release-channels.md)检查当前架构的更新包（macOS ZIP 或 Windows x64 NSIS）。普通构建返回 `channel: "disabled"`，不联网。公开版只查所属仓库的正式发布，不调用 gh。内部版还可读取内测版，受限时可复用 gh 登录；仅配置了 OSS 的内部版可设 `PODCAST_UPDATE_SOURCE=oss`。结果含 `current`、`version`、`arch`、`available`、`automatic` 和 `changes`，有新版时还返回 `bytes`。automatic 表示存在可验证的升级包，只有 DMG 时为 false。
 - `podcastctl update download --output FILE` 获取高于当前版本的升级包，验证签名、版本和架构后写入新文件，返回同样的版本信息。不会覆盖已有文件。CLI 不会触发退出或替换正在运行的应用，安装重启由首页确认。
 - 两个命令仅在调试构建中接受 `--input http://127.0.0.1:端口`。该服务根目录需提供对应的 metadata-x64.json 或 metadata-arm64.json 和版本目录。
 - UPDATE_LOGIN 表示需要 GitHub 登录或仓库读取权限，UPDATE_SOURCE 表示来源不允许，UPDATE_NETWORK 表示请求失败，UPDATE_INVALID 表示索引不匹配或没有适用的升级包，UPDATE_SIGNATURE 表示包或签名验证失败，UPDATE_OUTPUT 表示目标文件不可写或已存在。
@@ -596,7 +596,7 @@ macOS 公开参考版和公开正式版的 `storage inspect` 仅盘点本版本�
 
 ## 离线验证签名更新
 
-`podcastctl update verify --input DIRECTORY` 验证解压后的本地目录。保留当前架构的 `arm64.app.tar.gz` 或 `x64.app.tar.gz` 及其同名 `.sig`，不再展开内层压缩包。返回 current、version、arch、bytes、available、automatic 和 changes。仅当签名有效且版本更高时 available 为 true。命令不联网、不安装。UPDATE_LOCAL 表示文件缺失、非常规文件或超限，UPDATE_SIGNATURE 表示签名、架构或版本验证失败。桌面自动跳过同版或旧版。安装和重启需要用户在桌面确认。
+macOS 的 `podcastctl update verify --input DIRECTORY` 验证解压后的本地目录。保留当前架构的 `arm64.app.tar.gz` 或 `x64.app.tar.gz` 及其同名 `.sig`，不再展开内层压缩包。返回 current、version、arch、bytes、available、automatic 和 changes。仅当签名有效且版本更高时 available 为 true。命令不联网、不安装。UPDATE_LOCAL 表示文件缺失、非常规文件或超限，UPDATE_SIGNATURE 表示签名、架构或版本验证失败。桌面自动跳过同版或旧版。安装和重启需要用户在桌面确认。
 
 ### Apple Silicon 离线组件目录
 

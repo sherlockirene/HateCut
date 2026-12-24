@@ -170,11 +170,23 @@ fn asset_id(metadata: &[u8], name: &str) -> Result<u64> {
         .and_then(|a| a["id"].as_u64())
         .ok_or_else(|| Error::new("COMPONENT_SOURCE", "当前 GitHub Release 缺少该组件文件。"))
 }
+pub(crate) fn system_curl() -> Result<Command> {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").ok_or_else(source_error)?;
+        Ok(crate::background_command(
+            std::path::PathBuf::from(root).join("System32/curl.exe"),
+        ))
+    }
+    #[cfg(not(windows))]
+    Ok(Command::new("/usr/bin/curl"))
+}
+
 pub fn releases() -> Result<Value> {
     if UPDATE_REPO.is_empty() {
         return Err(source_error());
     }
-    let output = Command::new("/usr/bin/curl")
+    let output = system_curl()?
         .args([
             "-q",
             "-s",
@@ -214,6 +226,7 @@ pub fn resolve(repo: &'static str, tag: &str, name: &str) -> Result<(String, Opt
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
         || (!tag.starts_with('v')
+            && !(cfg!(windows) && repo == UPDATE_REPO && tag.starts_with("windows-v"))
             && !(tag == "dependencies"
                 && CATALOG_TAG == tag
                 && !COMPONENT_PREFIX.is_empty()
