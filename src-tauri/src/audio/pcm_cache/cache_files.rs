@@ -12,6 +12,8 @@ pub(super) fn io_error(error: std::io::Error) -> Error {
     Error::new("PCM_CACHE_IO", error.to_string())
 }
 
+use crate::storage::open_regular;
+
 pub(super) fn lock_file(path: &Path) -> Result<File> {
     let mut options = OpenOptions::new();
     #[cfg(target_os = "macos")]
@@ -19,13 +21,11 @@ pub(super) fn lock_file(path: &Path) -> Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)
-        .map_err(io_error)?;
+    let file = open_regular(
+        path,
+        options.read(true).write(true).create(true).truncate(false),
+    )
+    .map_err(io_error)?;
     ordinary(&file)?;
     Ok(file)
 }
@@ -45,7 +45,7 @@ pub(super) fn cache_file(path: &Path) -> Result<Option<File>> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    match options.read(true).open(path) {
+    match open_regular(path, options.read(true)) {
         Ok(file) => {
             ordinary(&file)?;
             Ok(Some(file))

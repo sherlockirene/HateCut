@@ -16,6 +16,34 @@ pub(super) struct Identity {
     written: (u32, u32),
 }
 
+// Only use non-truncating options. Validate the handle that the caller will use.
+pub(crate) fn open_regular(
+    path: &Path,
+    options: &mut std::fs::OpenOptions,
+) -> std::io::Result<File> {
+    use std::io::{Error, ErrorKind};
+    let denied = || {
+        Error::new(
+            ErrorKind::PermissionDenied,
+            "路径含链接或不是独立普通文件。",
+        )
+    };
+    super::check(&std::path::absolute(path)?).map_err(|_| denied())?;
+    let file = options
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the borrowed handle remains open until the call returns.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(|_| denied())?;
+    if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(denied());
+    }
+    Ok(file)
+}
+
 fn pin(path: &Path, deleting: bool) -> Result<(File, Identity)> {
     let mut options = File::options();
     options

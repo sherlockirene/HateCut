@@ -43,6 +43,8 @@ fn replaced_directory_cannot_redirect_inventory() {
     );
     assert!(check(&folder.join("original")).is_err());
     assert!(stamp.verify().is_err());
+    #[cfg(windows)]
+    assert!(open_regular(&folder.join("original"), fs::File::options().read(true)).is_err());
     assert_eq!(fs::read(outside.join("original")).unwrap(), b"keep");
 }
 
@@ -217,4 +219,37 @@ fn windows_download_confirmation_rejects_busy_replaced_and_linked_files() {
     fs::hard_link(&old, &part).unwrap();
     assert!(run(true, token).is_err());
     assert_eq!(fs::read(&old).unwrap(), b"one");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_regular_handles_support_long_paths_and_reject_aliases() {
+    use std::{fs::File, os::windows::fs::OpenOptionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut dir = tmp.path().canonicalize().unwrap();
+    for _ in 0..12 {
+        dir.push("中文 项目 long directory 123456");
+    }
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("录音 缓存");
+    fs::write(&path, b"keep").unwrap();
+    let open = || open_regular(&path, File::options().read(true));
+    assert!(open().is_ok());
+    let held = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert!(open().is_err());
+    drop(held);
+    let original = fs::metadata(&path).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&path, readonly).unwrap();
+    assert!(open().is_ok());
+    assert!(open_regular(&path, File::options().write(true)).is_err());
+    fs::set_permissions(&path, original).unwrap();
+    fs::hard_link(&path, dir.join("别名")).unwrap();
+    assert!(open().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"keep");
 }

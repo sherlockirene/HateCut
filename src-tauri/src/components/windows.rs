@@ -91,16 +91,24 @@ fn manifest() -> Result<Vec<Entry>> {
         .collect()
 }
 
+fn check_model_file(path: &Path) -> Result<()> {
+    check(path)?;
+    if path.try_exists().map_err(io)? {
+        crate::storage::Stamp::ordinary(path)?;
+    }
+    Ok(())
+}
+
 fn selected(dir: &Path) -> Result<Option<PathBuf>> {
     let marker = pointer(dir, SLOT);
-    check(&marker)?;
+    check_model_file(&marker)?;
     if !marker.exists() {
         return Ok(None);
     }
     let path = current(dir, SLOT).ok_or_else(invalid)?;
     check(&path)?;
     for name in FILES {
-        check(&path.join(name))?;
+        check_model_file(&path.join(name))?;
     }
     Ok(Some(path))
 }
@@ -237,7 +245,7 @@ fn install(dir: &Path, worker: &Path, files: &[Entry], old: Option<&Path>) -> Re
             }
         }
         let part = part_path(dir, SLOT, e, None);
-        check(&part)?;
+        check_model_file(&part)?;
         if size(&part) > e.packed {
             fs::remove_file(&part).map_err(io)?;
         }
@@ -375,7 +383,7 @@ pub(super) fn action(worker: &Path, op: &str, id: &str) -> Result<Option<Value>>
             }
             for e in targets {
                 let part = part_path(&dir, SLOT, e, None);
-                check(&part)?;
+                check_model_file(&part)?;
                 if part.exists() {
                     fs::remove_file(part).map_err(io)?;
                 }
@@ -550,5 +558,23 @@ mod tests {
         fs::write(dir.join("tokens.txt"), b"model").unwrap();
         assert!(clean(&dir).is_err());
         assert_eq!(fs::read(dir.join("recording.wav")).unwrap(), b"keep");
+    }
+}
+
+#[cfg(test)]
+mod compatibility {
+    use super::*;
+
+    #[test]
+    fn active_generation_rejects_hard_linked_model() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let dir = root.join("win-speech-generation");
+        fs::create_dir(&dir).unwrap();
+        atomic(&pointer(&root, SLOT), b"win-speech-generation").unwrap();
+        fs::write(root.join("user"), b"original").unwrap();
+        fs::hard_link(root.join("user"), dir.join("tokens.txt")).unwrap();
+        assert!(selected(&root).is_err());
+        assert_eq!(fs::read(root.join("user")).unwrap(), b"original");
     }
 }

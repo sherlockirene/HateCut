@@ -41,6 +41,8 @@ fn write(dir: &Path, name: &str, value: &impl Serialize) -> Option<()> {
     Some(())
 }
 
+use crate::storage::open_regular;
+
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let meta = fs::symlink_metadata(path).ok()?;
     if !meta.is_file()
@@ -50,7 +52,7 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
         return None;
     }
     let mut bytes = vec![];
-    File::open(path)
+    open_regular(path, File::options().read(true))
         .ok()?
         .take(16385)
         .read_to_end(&mut bytes)
@@ -64,7 +66,7 @@ fn send(message: Message, deadline: Instant) -> Option<Value> {
     if !fs::symlink_metadata(&active).ok()?.is_file() {
         return None;
     }
-    let lease = File::open(active).ok()?;
+    let lease = open_regular(&active, File::options().read(true)).ok()?;
     if !matches!(lease.try_lock_shared(), Err(fs::TryLockError::WouldBlock)) {
         return None;
     }
@@ -117,7 +119,7 @@ impl Inbox {
             use std::os::unix::fs::OpenOptionsExt;
             options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         }
-        let lease = options.open(root.join("live")).ok()?;
+        let lease = open_regular(&root.join("live"), &mut options).ok()?;
         lease.try_lock().ok()?;
         Some(Self {
             root,

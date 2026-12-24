@@ -5,6 +5,12 @@ mod selection;
 mod webkit;
 #[cfg(windows)]
 mod windows_file;
+#[cfg(windows)]
+pub(crate) use windows_file::open_regular;
+#[cfg(not(windows))]
+pub(crate) fn open_regular(path: &Path, options: &mut fs::OpenOptions) -> io::Result<fs::File> {
+    options.open(path)
+}
 
 use crate::distribution::AppDirs;
 use crate::live::{Error, Result};
