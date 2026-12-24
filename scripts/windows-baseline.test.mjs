@@ -232,3 +232,14 @@ test("升级夹具与候选包只编译一次，升级后再验证桌面交接",
   expect(smoke).toContain("codex-foreground.json");
   expect(smoke).toContain("win-speech.active");
 });
+test("Windows 分发前检查真实二进制、许可和未签名渠道", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toMatch(/test-windows-installer.ps1[\s\S]*windows-release.json[\s\S]*SHA256SUMS/);
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toContain("Assert-InstalledWindowsBundle");
+});
+
+test("同版本重装补回缺失的运行库并重新检查已连接的 CLI", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toMatch(/Checking same-version reinstall[\s\S]*Remove-Item -LiteralPath \$dll[\s\S]*Invoke-Step 'install'[\s\S]*Get-FileHash -LiteralPath \$dll[\s\S]*agent after upgrade/);
+});

@@ -4,6 +4,7 @@ $root = Join-Path $env:RUNNER_TEMP "HateCut test $PID"
 if (Test-Path $root) { throw 'Expected a clean install directory' }
 . "$PSScriptRoot/windows-step.ps1"
 . "$PSScriptRoot/windows-upgrade.ps1"
+. "$PSScriptRoot/windows-release.ps1"
 $version = (Get-Content -Raw "$PSScriptRoot/../package.json" | ConvertFrom-Json).version
 if ([version]$version -le [version]'0.1.31') { throw 'Upgrade fixture must be older than candidate' }
 $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
@@ -205,12 +206,17 @@ try {
     Assert-Upgrade $root $version $snapshot
     $installedHash = (Get-FileHash "$root/podcastctl.exe").Hash
     Write-Host 'Checking same-version reinstall'
+    # Simulate a missing runtime only inside this disposable test installation.
+    $runtimeHash = (Get-FileHash -LiteralPath $dll).Hash
+    Remove-Item -LiteralPath $dll
     Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+    if ((Get-FileHash -LiteralPath $dll).Hash -ne $runtimeHash) { throw 'Reinstall did not restore ONNX runtime' }
     if ((Get-FileHash "$root/podcastctl.exe").Hash -ne $installedHash) { throw 'Reinstall changed CLI' }
     Assert-Upgrade $root $version $snapshot
   } finally {
     $env:PATH, $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA = $saved
   }
+  Assert-InstalledWindowsBundle $root $version
   $after = Invoke-Step 'agent after upgrade' 30 $agent agent status | ConvertFrom-Json
   if (!$after.result.connected -or !(Invoke-SpeechComponent list).installed) { throw 'Upgrade broke agent or models' }
   $inbox = Join-Path (Split-Path $agent) 'speech-handoffs'

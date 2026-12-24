@@ -204,3 +204,7 @@ Windows 冷启动由 `agent/speech_handoff/windows_launch.rs` 负责，只向已
 ### 语音检测与模型管理
 
 `scripts/native-speech/vad.h` 封装双平台 Silero 输入和区间转换，`alignment.h` 复用 ONNX 会话。Windows 使用 `components/windows.rs` 的固定权重清单和安装锁，复用 `Transfer` 的语音检测下载与摘要校验、`profiles::Route` 的原生配置构造及共用分段器。只有内部原生路由能声明流水线能力，平台默认并行限制独立生效。组件管理页按后端返回的单项操作复用确认、下载和恢复交互。
+
+### Windows 发布预检
+
+Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验收包和当前候选包。只有候选包进入 windows-dist。scripts/windows-upgrade.ps1 校验安装登记和升级前后的数据摘要，scripts/windows-release.ps1 检查已安装文件、许可和发布者，scripts/release-windows.mjs 生成内测清单并复用 update-package.mjs 的签名验证。正式渠道前置条件和验收边界见 [Windows 发布准备](windows-release.md)。

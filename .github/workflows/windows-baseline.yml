@@ -256,6 +256,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test release rejection and upgrade version checks
+        timeout-minutes: 1
+        run: ./scripts/test-windows-release.ps1
       - name: Identify installer inputs excluding only smoke scripts
         id: inputs
         shell: bash
@@ -343,6 +346,12 @@ jobs:
           New-Item -ItemType Directory -Path windows-dist
           Copy-Item docs/windows-speech.md windows-dist
           Copy-Item $packages[0].FullName windows-dist
+          $candidate = Join-Path windows-dist $packages[0].Name
+          node scripts/release-windows.mjs inventory $candidate windows-dist/windows-release.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $metadata = Get-Content -Raw windows-dist/windows-release.json | ConvertFrom-Json
+          if ($metadata.sha256 -ne (Get-FileHash $packages[0].FullName).Hash) { throw 'Installer copy changed' }
+          "Windows x64 · $($metadata.version) · unsigned-test · SHA256 $($metadata.sha256)" >> $env:GITHUB_STEP_SUMMARY
           Copy-Item src-tauri/target/windows-media/*.tar.xz windows-dist
           Copy-Item src-tauri/target/windows-media/PodcastMedia/build-media-windows.sh windows-dist
           Get-ChildItem windows-dist -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object {
