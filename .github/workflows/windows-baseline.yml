@@ -230,6 +230,8 @@ jobs:
           path: windows-media
           key: mingw-x64-ubuntu24-${{ hashFiles('scripts/build-media-windows.sh') }}
       - run: echo "随包 FFmpeg 精确命中 ${{ steps.tools.outputs.cache-hit || 'false' }}，命中时跳过 F 阶段耗时 92 秒的编译。" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check shared speech detection boundaries
+        run: g++ -std=c++17 scripts/native-speech/test/vad.cpp -o "$RUNNER_TEMP/vad" && "$RUNNER_TEMP/vad"
       - name: Cross-compile the redistributable audio tools
         if: steps.tools.outputs.cache-hit != 'true'
         run: |

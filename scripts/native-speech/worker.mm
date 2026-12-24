@@ -7,6 +7,7 @@
 #endif
 #ifndef PODCAST_ASR_TRACE
 #include "alignment.h"
+#include "vad.h"
 #endif
 #import <Foundation/Foundation.h>
 #include <algorithm>
@@ -78,27 +79,8 @@ static NSDictionary *intervals(float *y, size_t len, NSArray *units, int n,
                                bool vad) {
   NSMutableArray *items = [NSMutableArray array];
   if (vad) {
-    int begin = -1, end = -1;
-    for (int i = 0; i < len; i++) {
-      if (y[i] >= .5) {
-        end = -1;
-        if (begin < 0)
-          begin = i;
-      }
-      if (y[i] < .35 && begin >= 0) {
-        if (end < 0)
-          end = i;
-        if (i - end >= 5) {
-          [items addObject:@{
-            @"startMs" : @(begin * 32),
-            @"endMs" : @(end * 32)
-          }];
-          begin = end = -1;
-        }
-      }
-    }
-    if (begin >= 0 && begin * 32 < n / 16)
-      [items addObject:@{@"startMs" : @(begin * 32), @"endMs" : @(n / 16)}];
+    for (auto [begin, end] : speech_onnx::vad_spans(y, len, n))
+      [items addObject:@{@"startMs" : @(begin), @"endMs" : @(end)}];
     return @{@"spans" : items};
   }
   NSUInteger index = 0;
@@ -231,18 +213,8 @@ int main(int argc, char **argv) {
               reply = @{@"items" : @[]};
             else {
               bool vad = mode == "vad";
-              int frames = n / 512 + 1;
-              vector<float> x(w->samples, w->samples + n);
-              if (vad) {
-                x.assign(frames * 576, 0);
-                for (int i = 0; i < frames; i++)
-                  for (int j = 0; j < 576; j++) {
-                    int k = i * 512 + j - 64;
-                    if (k >= 0 && k < n)
-                      x[i * 576 + j] = w->samples[k];
-                  }
-                fill(x.begin() + (frames - 1) * 576 + 512, x.end(), 0);
-              }
+              auto x = vad ? speech_onnx::vad_input(w->samples, n)
+                           : vector<float>(w->samples, w->samples + n);
               auto values = session->run(x, vad);
               reply = intervals(values.data(), values.size(), q[@"units"], n, vad);
             }

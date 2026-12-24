@@ -18,6 +18,10 @@ Get-VerifiedFile "$json/LICENSE.MIT" "$out/json-LICENSE" '46a65cffd1ea955132d95a
 Get-VerifiedFile "$sherpa/LICENSE" "$out/sherpa-LICENSE" 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 Get-VerifiedFile "$ort/LICENSE" "$out/ort-LICENSE" '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c'
 Get-VerifiedFile "$ort/ThirdPartyNotices.txt" "$out/ort-ThirdPartyNotices.txt" '0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2'
+foreach ($name in 'silero-vad-LICENSE','faster-whisper-LICENSE') {
+  $notice = $inputs.runtimeNotices.$name
+  Get-VerifiedFile $notice.url "$out/$name" $notice.sha256
+}
 tar -xf "$work/sdk.tar.bz2" -C $work --strip-components 1
 if ($LASTEXITCODE) { throw 'SDK extraction failed' }
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

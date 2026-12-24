@@ -2,6 +2,7 @@
 #include "sensevoice.h"
 #include "punctuation.h"
 #include "alignment.h"
+#include "vad.h"
 #include "json.hpp"
 #include <algorithm>
 #include "benchmark.h"
@@ -15,8 +16,8 @@
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-static json infer(const SherpaOnnxOfflineRecognizer *r, speech_onnx::Session *align, const json &q) {
-  if (q.at("op") != (align ? "align" : "transcribe")) throw std::runtime_error("unsupported operation");
+static json infer(const SherpaOnnxOfflineRecognizer *r, speech_onnx::Session *align, bool vad, const json &q) {
+  if (q.at("op") != (vad ? "vad" : align ? "align" : "transcribe")) throw std::runtime_error("unsupported operation");
   // Read via a wide path even when the current Windows code page is not UTF-8.
   auto path = fs::u8path(q.at("audio").get<std::string>());
   std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -27,6 +28,14 @@ static json infer(const SherpaOnnxOfflineRecognizer *r, speech_onnx::Session *al
   std::unique_ptr<const SherpaOnnxWave, decltype(&SherpaOnnxFreeWave)> w(
       SherpaOnnxReadWaveFromBinaryData(bytes.data(), static_cast<int32_t>(size)), SherpaOnnxFreeWave);
   if (!w || w->sample_rate != 16000) throw std::runtime_error("expected 16 kHz PCM");
+  if (vad) {
+    auto x = speech_onnx::vad_input(w->samples, w->num_samples);
+    auto y = align->run(x, true);
+    json spans = json::array();
+    for (auto [begin, end] : speech_onnx::vad_spans(y.data(), y.size(), w->num_samples))
+      spans.push_back({{"startMs", begin}, {"endMs", end}});
+    return {{"spans", spans}};
+  }
   if (align) {
     const auto &units = q.at("units");
     if (!units.is_array()) throw std::runtime_error("expected units");
@@ -84,9 +93,10 @@ int main(int argc, char **argv) {
   if (argc != 3) return 2;
   const fs::path mode(argv[1]);
   bool punctuation = mode == "punctuate" || mode == "--check-punctuate";
-  bool check = mode == "--check-punctuate" || mode == "--check" || mode == "--check-align";
+  bool vad = mode == "vad" || mode == "--check-vad";
+  bool check = mode == "--check-vad" || mode == "--check-punctuate" || mode == "--check" || mode == "--check-align";
   bool alignment = mode == "align" || mode == "--check-align";
-  if (!check && !punctuation && !alignment && mode != "transcribe") return 2;
+  if (!check && !vad && !punctuation && !alignment && mode != "transcribe") return 2;
   std::error_code error;
   fs::current_path(argv[2], error);
   if (error) return 2;
@@ -97,12 +107,13 @@ int main(int argc, char **argv) {
   auto config = sensevoice::config();
   config.model_config.num_threads = threads;
   std::unique_ptr<speech_onnx::Session> align;
+  if (vad) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("vad.onnx"), 1);
   if (alignment) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("align.onnx"), threads);
   auto pc = speech_punctuation::config();
   auto p = punctuation ? SherpaOnnxCreateOfflinePunctuation(&pc) : nullptr;
-  auto r = alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
+  auto r = vad || alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
   if (!r && !align && !p) return 2;
-  trial.loaded(punctuation ? "punctuate" : alignment ? "align" : "transcribe",
+  if (!vad) trial.loaded(punctuation ? "punctuate" : alignment ? "align" : "transcribe",
                punctuation ? 1 : threads);
   std::string line;
   while (!check && std::getline(std::cin, line)) {
@@ -115,7 +126,7 @@ int main(int argc, char **argv) {
         if (!output) throw std::runtime_error("punctuation failed");
         std::cout << json{{"text", output.get()}}.dump() << std::endl;
       } else {
-        std::cout << infer(r, align.get(), q).dump() << std::endl;
+        std::cout << infer(r, align.get(), vad, q).dump() << std::endl;
       }
     } catch (const std::exception &) {
       std::cout << R"({"error":"Speech input or inference failed"})" << std::endl;
