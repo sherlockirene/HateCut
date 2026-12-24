@@ -1,5 +1,7 @@
 """Measure a disposable project with the installed CLI. No transcript or paths in reports."""
+from collections import Counter
 import ctypes as c
+import re
 import json
 import os
 from pathlib import Path
@@ -58,13 +60,34 @@ class ProcessTree:
                     remaining=after.active - 1, peakMiBToDate=round(self.query(9, Limits).job_peak / 2**20, 1))
 
 
-def baseline(cli, recording, ffmpeg, folder, report):
+def classify(row, stderr):
+    media = Counter(re.findall(r"HC_MEDIA (ffprobe|ffmpeg|encode|decode|pcm_pipe|pcm_file)\b", stderr))
+    loads = re.findall(r"HC_MODEL (align|transcribe|punctuate) ([124]) (\d+)", stderr)
+    # Fixtures have one audio stream. Compare requested 48kHz output intervals,
+    # excluding codec pre-roll and discarded input before sequential trims.
+    end = requested = overlap = 0
+    ranges = re.findall(r"HC_RANGE (\d+) (\d+)", stderr)
+    for left, right in sorted((int(a), int(b)) for a, b in ranges):
+        requested += right - left
+        overlap += max(0, min(end, right) - left)
+        end = max(end, right)
+    row["pcmRequestedMs"] = round(requested / 48, 1)
+    row["pcmOverlapMs"] = round(overlap / 48, 1)
+    row["media"] = dict(media)
+    row["modelLoads"] = dict(Counter(name for name, _, _ in loads))
+    row["initMs"] = {name: int(ms) for name, _, ms in loads}
+    row["threads"] = {name: int(count) for name, count, _ in loads}
+    if "childStarts" in row:
+        row["unclassified"] = row["childStarts"] - sum(media.values()) - len(loads)
+
+
+def baseline(cli, recording, ffmpeg, folder, report, seconds, threads):
     audio = folder / "访谈 样本.wav"
-    subprocess.run([ffmpeg, "-v", "error", "-i", recording, "-t", "60", "-ac", "1",
+    subprocess.run([ffmpeg, "-v", "error", "-stream_loop", "-1", "-i", recording, "-t", str(seconds), "-ac", "1",
                     "-ar", "16000", audio], check=True, timeout=60)
     command = [cli]
     tree = ProcessTree() if os.name == "nt" else None
-    env = dict(os.environ, XDG_CONFIG_HOME=str(folder))
+    env = dict(os.environ, XDG_CONFIG_HOME=str(folder), HATECUT_BENCH_THREADS=str(threads))
     if tree:
         env.pop("PODCAST_SPEECH_CONFIG", None)
         env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
@@ -78,6 +101,7 @@ def baseline(cli, recording, ffmpeg, folder, report):
         if tree:
             row.update(tree.finish(before))
             assert row["remaining"] == 0 and row["childStarts"] >= 0, (phase, row)
+        classify(row, proc.stderr.decode("utf-8", errors="replace"))
         reply = json.loads(proc.stdout)
         if proc.returncode or not reply["ok"]:
             raise RuntimeError((phase, proc.returncode, reply.get("error", {}).get("code")))
@@ -92,8 +116,16 @@ def baseline(cli, recording, ffmpeg, folder, report):
         for stage in ("transcription", "alignment", "punctuation"):
             assert status[stage]["done"], stage
             report["speech"][stage] = status[stage]["done"]
-        report["speech"]["rtf"] = round(report["speech"]["wallMs"] / 60000, 4)
+        speech = report["speech"]
+        speech["seconds"] = seconds
+        speech["rtf"] = round(speech["wallMs"] / (seconds * 1000), 4)
+        assert speech["modelLoads"] == dict(transcribe=1, align=1, punctuate=1), speech
+        if threads:
+            assert speech["threads"] == dict(transcribe=threads, align=threads, punctuate=1), speech
+        if threads or seconds > 60:
+            return
         run("reopen", "speech", "prepare")
+        assert not report["reopen"]["modelLoads"]
         assert run("status", "speech", "status")[0] == status
         run("clear", "wave", "clear-cache")
         prepare = ("wave", "prepare", "--asset", "asset-1")
@@ -111,11 +143,31 @@ def baseline(cli, recording, ffmpeg, folder, report):
             tree.api.CloseHandle(tree.job)
 
 
+def compare(output, seconds=60, threads=0):
+    # A fresh interpreter owns each Job. Never nest successive measurements.
+    subprocess.run([sys.executable, "-X", "utf8", __file__, *sys.argv[1:4],
+                    output, str(seconds), str(threads)], check=True, timeout=420)
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     metrics = {}
     try:
         with tempfile.TemporaryDirectory(prefix="HateCut 基线 ") as temp:
-            baseline(*sys.argv[1:4], Path(temp), metrics)
+            folder = Path(temp)
+            if len(sys.argv) == 7:
+                baseline(*sys.argv[1:4], folder, metrics, int(sys.argv[5]), int(sys.argv[6]))
+            else:
+                output = folder / "trial.json"
+                sample = {"childStarts": 3}
+                classify(sample, "HC_MEDIA pcm_file\nHC_MODEL align 2 100\n"
+                         "HC_RANGE 0 48000\nHC_RANGE 48000 96000\nHC_RANGE 24000 72000\n")
+                assert sample["pcmOverlapMs"] == 1000 and sample["unclassified"] == 1
+                metrics.update(compare(output))
+                for threads in (1, 2, 4):
+                    metrics[f"threads{threads}"] = compare(output, threads=threads)["speech"]
+                metrics["long"] = compare(output, seconds=300)["speech"]
+                assert metrics["long"]["transcription"] > metrics["speech"]["transcription"]
     finally:
         Path(sys.argv[4]).write_text(json.dumps(metrics, indent=2), encoding="utf-8")
         print("Speech baseline:", json.dumps(metrics), flush=True)
