@@ -65,6 +65,10 @@ const RecentProjects: Story = {
     await userEvent.click(menu);
     await userEvent.tab();
     await expect(canvas.getByRole("button", { name: "重命名" })).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    await expect(canvas.getByRole("button", { name: "删除项目…" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(canvas.getByRole("button", { name: "重命名" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toHaveFocus();

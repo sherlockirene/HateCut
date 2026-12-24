@@ -76,6 +76,7 @@ Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，
 - `features/agent-guide/` 提供首页与编辑器共用的 Codex 指南、阶段建议和示例提示。剪贴板写入经过 `platform/nativeEditorHandoff.ts`；指南不接管工程交接或语音队列。
 - `features/manuscript/` 按职责查看：`document/` 是正文、投影和同步；`selection/` 是选区、选区工具和段落移动；`annotations/` 是大纲、标记和情绪呈现；`speech/` 是语音任务、对齐和人工复核；`traces/` 是剪辑痕迹与移动链接。相关样式、测试和预览就近放置。
 - `features/projects/import/` 的表单负责输入、配对与反馈，`platform/nativeProjectImport.ts` 接入选择器、拖入订阅和媒体探测；`AppShell` 接线新建路径，`nativeProjects.ts` 持有新建协议。追加已有工程归 `editor/media/useEditorMediaImport.ts`。已有工程批量导入不是一次事务：后项失败仍保留先前已提交的素材；新建工程失败仍清理本次新建目录。
+- `features/projects/recent/projectMenu.ts` 计算项目与缓存菜单的可见空间和按键导航位置，ProjectHome 负责菜单开关、焦点恢复和事件订阅。
 - `features/projects/relink/` 的 View 展示缺失文件，Hook 管取消、暂时打开、找回和重新打开；`recent/manageRecentProject.ts` 管改名、移除、清缓存和另存后的最近记录。保留原单次确认与删除令牌，不让 View 执行写入。
 - `editor/sessions/saveVersionedTimelineEdit.ts` 保留原编辑版本和忙重试，`platform/nativeManuscript.ts` 管桌面时间线写入和文字编辑回执。源轨文稿读取和过期写回过滤归 `editor/media/useSourceTrackDocument.ts`，原生读取、标记、结构命令由 `nativeEditorMedia.ts` 适配。原生拒绝旧版本或无效字 ID 时，不更改已有波形或文稿；撤销冲突保持当前范围，提交后才读回新版本。
 - `platform/nativeProjects.ts` 核验工程、读取缺失素材信息、接入系统打开事件和活跃工程标记；`AppShell` 决定何时挂载、何时切回首页，以及如何提示。开发演示不进入真实最近记录。

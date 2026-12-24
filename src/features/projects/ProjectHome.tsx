@@ -14,6 +14,7 @@ import type { DeletePreview } from "../../platform/nativeProjects";
 import type { ProjectEntry } from "../../platform/projects";
 import { formatCacheBytes } from "./projectFiles";
 import { projectError } from "./projectError";
+import { menuIndex, positionProjectMenu } from "./recent/projectMenu";
 import { RecentProjectsView } from "./recent/RecentProjectsView";
 import "./import/ImportPage.css";
 import "./ProjectHome.css";
@@ -81,28 +82,41 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
   const [nameValue, setNameValue] = useState("");
   const [feedback, setFeedback] = useState<{ error: boolean; text: string; codexReady?: boolean }>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const trigger = projectMenuButton.current;
     const popover = trigger?.parentElement;
     if (!menu || !trigger || !popover) return;
     const document = trigger.ownerDocument;
+    const panel = popover.querySelector<HTMLElement>(".project-menu");
+    const release = panel && positionProjectMenu(trigger, panel);
 
     const dismissOutside = (event: PointerEvent) => {
       if (!event.composedPath().includes(popover)) setMenu(undefined);
     };
 
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    const onMenuKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Escape") {
+        if (!panel || !popover.contains(document.activeElement) || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+        const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>("button:enabled"));
+        const next = menuIndex(event.key, buttons.findIndex(button => button === document.activeElement), buttons.length);
+        if (next !== undefined) {
+          event.preventDefault();
+          buttons[next].focus();
+        }
+        return;
+      }
       event.preventDefault();
       setMenu(undefined);
       if (popover.contains(document.activeElement)) trigger.focus({ preventScroll: true });
     };
 
     document.addEventListener("pointerdown", dismissOutside, true);
-    document.addEventListener("keydown", dismissOnEscape);
+    document.addEventListener("keydown", onMenuKey);
     return () => {
+      release?.();
       document.removeEventListener("pointerdown", dismissOutside, true);
-      document.removeEventListener("keydown", dismissOnEscape);
+      document.removeEventListener("keydown", onMenuKey);
     };
   }, [menu]);
 

@@ -1,7 +1,8 @@
 import { HostContext, hostCapabilities } from "../../platform/hostCapabilities";
+import { menuIndex, menuPlacement, positionProjectMenu } from "./recent/projectMenu";
 import { RecentProjectsView } from "./recent/RecentProjectsView";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import ProjectHome from "./ProjectHome";
 import App from "../editor/App";
 
@@ -111,4 +112,43 @@ test("Windows 与 macOS 复用删除范围和确认步骤，保留路径原文",
     expect(win.description).toContain("回收站");
     expect(win.description).toContain(directory ? "其他内容都会一起移动" : "保留所在文件夹");
   }
+});
+
+test("项目菜单在工具栏下方和窗口底部之间选择可见空间", () => {
+  expect(menuPlacement(110, 142, 80, 600, 200)).toEqual({ above: false, height: 446 });
+  expect(menuPlacement(490, 522, 80, 540, 200)).toEqual({ above: true, height: 398 });
+  expect(menuPlacement(135, 167, 120, 270, 200)).toEqual({ above: false, height: 91 });
+  expect(menuPlacement(350, 382, 60, 500, 80).above).toBe(false);
+});
+
+test("项目操作键盘导航可从触发器进入并在可用项之间循环", () => {
+  expect(menuIndex("ArrowDown", -1, 3)).toBe(0);
+  expect(menuIndex("ArrowUp", -1, 3)).toBe(2);
+  expect(menuIndex("ArrowDown", 2, 3)).toBe(0);
+  expect(menuIndex("ArrowUp", 0, 3)).toBe(2);
+  expect(menuIndex("Home", 2, 3)).toBe(0);
+  expect(menuIndex("End", 0, 3)).toBe(2);
+  expect(menuIndex("Tab", 0, 3)).toBeUndefined();
+  expect(menuIndex("ArrowDown", -1, 0)).toBeUndefined();
+});
+
+test("焦点落在固定工具栏下方时，项目菜单展开前先滚动到可见位置", () => {
+  const view = Object.assign(new EventTarget(), { innerHeight: 400 });
+  let top = 0;
+  const trigger = {
+    ownerDocument: { defaultView: view },
+    closest: () => ({ querySelector: () => ({ getBoundingClientRect: () => ({ bottom: 64 }) }) }),
+    getBoundingClientRect: () => ({ top, bottom: top + 32 }),
+    scrollIntoView: () => { top = 180; },
+  };
+  const panel = { style: { maxHeight: "" }, toggleAttribute: vi.fn(), scrollHeight: 170 };
+  const release = positionProjectMenu(trigger as unknown as HTMLButtonElement, panel as unknown as HTMLElement);
+  expect(top).toBe(180);
+  expect(panel.style.maxHeight).toBe("176px");
+  top = 350;
+  view.dispatchEvent(new Event("resize"));
+  expect(panel.toggleAttribute).toHaveBeenLastCalledWith("data-above", true);
+  release?.();
+  view.dispatchEvent(new Event("scroll"));
+  expect(panel.toggleAttribute).toHaveBeenCalledTimes(2);
 });
