@@ -21,9 +21,9 @@ export function useSpeechDownload() {
 }
 
 // One native transaction can outlive both the project and the home dialog.
-export async function runSpeechDownload(op: Operation, catalog: ComponentCatalog, id: Task["id"] = "speech") {
+export async function runSpeechDownload(op: Operation, catalog: ComponentCatalog, id: Task["id"] = "speech", directory?: string) {
   if (active) return;
-  const result = requestComponent(op, id);
+  const result = requestComponent(op, id, op === "remove" ? undefined : directory);
   publish({ id, op, catalog, result });
   let polling = false;
   let finished = false;

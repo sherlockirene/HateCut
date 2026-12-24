@@ -59,6 +59,7 @@ function platformIssue(state?: State) {
 }
 
 let selectedDirectory = "";
+let offlineModelDirectory = "";
 let prompted = false;
 
 export default function ComponentManager({ onReady, suggest, onSubtitle, welcomeReference }: {
@@ -103,7 +104,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const [pausing, setPausing] = useState(false);
   const pauseRequested = useRef<Id | undefined>(undefined);
   const running = !!busy || batch.length > 0 || switching;
-  const [confirm, setConfirm] = useState<Id>();
+  const [confirm, setConfirm] = useState<Id | "speech">();
   const [checkingRemoval, setCheckingRemoval] = useState(false);
   const removalSequence = useRef(0);
   const [error, setError] = useState("");
@@ -204,7 +205,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       setProfiles(undefined);
       ref.current?.showModal();
       setError("");
-      if (local.windowsSpeech || platformIssue(local)) return;
+      if (local.windowsSpeech) { setSource(offlineModelDirectory); return; }
+      if (platformIssue(local)) return;
       void loadProfiles();
       setSource(selectedDirectory);
       if (local.referenceConsent?.configured) setReferenceLocalOnly(true);
@@ -234,12 +236,22 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   async function pick() {
     setChoosing(true);
     try {
-      const dir = await chooseComponentDirectory();
-      if (dir) { selectedDirectory = dir; setSource(dir); void refresh(dir); }
+      const dir = await chooseComponentDirectory(!!windows);
+      if (dir) changeDirectory(dir);
       return dir;
     } catch (e) { report(e); } finally { setChoosing(false); }
   }
   const windows = state?.windowsSpeech;
+  function changeDirectory(dir: string) {
+    setSource(dir);
+    if (windows) {
+      offlineModelDirectory = dir;
+      setConfirm(undefined);
+      setPlan(undefined);
+      setError("");
+      setPaused(undefined);
+    } else { selectedDirectory = dir; void refresh(dir); }
+  }
   const unavailable = platformIssue(state);
   async function manageWindows(op: "setup" | "install" | "repair" | "remove", id: Id | "speech" = "speech") {
     if (running || !state) return;
@@ -248,10 +260,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     setPaused(undefined);
     setError("");
     try {
-      const next = await runSpeechDownload(op, state, id);
+      const next = await runSpeechDownload(op, state, id, offlineModelDirectory);
       if (!mounted.current || !next) return;
       setState(next);
-      if (id === "speech" && op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
+      if ((id === "speech" || !state.windowsSpeech?.installed) && op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
         ref.current?.close();
         ready.current();
       }
@@ -279,7 +291,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   const amount = items.reduce((sum, item) => sum + (missing.includes(item.id) ? item.available?.download ?? 0 : 0), 0);
   const disabled = running || choosing || checking || checkingRemoval || enablingReference;
   const needsRuntime = !windows && !installed.includes("runtime");
-  const offline = state?.source?.startsWith("/");
+  const offline = windows ? Boolean(offlineModelDirectory) : state?.source?.startsWith("/");
   const noSource = !windows && state?.source === "";
   const borrowed = state?.devReuse;
   const reference = state?.referenceConsent;
@@ -536,7 +548,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     const installingToEnable = asrId && !present && readyToEnable && asr?.action === "安装并启用";
     const resumeIntent = paused?.target === id ? paused : undefined;
     const same = present && version === available?.version;
-    const urls = available?.urls ?? [];
+    const localModels = windows && offline;
+    const urls = localModels ? [] : available?.urls ?? [];
     const selected = expanded === id;
     const batching = batch.includes(id);
     const working = !windows && ((!switching && busy === id) || (batching && !!progress));
@@ -559,9 +572,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </div>
       {urls.length || "original" in options[id] ? <button type="button" className="component-provider" aria-expanded={selected}
         aria-label={name + (urls.length ? " 下载来源 " + provider(urls[0]) : " 模型详情")} title={urls.join("\n") || undefined}
-        onClick={() => setExpanded(selected ? undefined : id)}>{urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
+        onClick={() => setExpanded(selected ? undefined : id)}>{localModels ? "离线目录" : urls.length ? provider(urls[0]) : "模型详情"}<ChevronDown size={12} /></button>
         : <small className="component-provider">—</small>}
-      <small className="component-size" title={item.borrowed ? "正式版已有文件，开发版不重复占用空间" : present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
+      <small className="component-size" title={item.borrowed ? "正式版已有文件，开发版不重复占用空间" : present ? "已占用空间" : localModels ? "模型大小" : "下载大小"}>{formatCacheBytes(present ? bytes : localModels ? available?.bytes : available?.download)}</small>
       <div className="component-actions">
         {windows && !item.actions?.length ? <small>{item.actionBlocked ?? "随语音组件管理"}</small> : borrowed ? (item.borrowed && asr?.action === "启用" && asrId ?
           <button type="button" disabled={disabled || !profiles || !readyToEnable}
@@ -604,16 +617,18 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </div>
       {confirm === id && (!windows || item.actions?.includes("remove")) && <small className="component-action-note">
         仅移除「{name}」，不会删除项目、录音或其他模型。
+        {windows && (id === "sensevoice" || id === "align") && "重新安装前无法自动转写。"}
       </small>}
       {plan === id && installingToEnable && <small className="component-action-note">
         安装并通过校验后启用，只影响后续转写。原模型不会被移除。
       </small>}
       {plan === id && present && (pendingRepair || same) && <small className="component-action-note">
-        校验本地文件，仅在损坏时重新下载此组件。
+        {localModels ? "校验本地文件，仅从离线目录补齐损坏的文件。" : "校验本地文件，仅在损坏时重新下载此组件。"}
       </small>}
       {working && <progress aria-label={name + " 安装进度"} max={100} value={percent} />}
       {selected && <div className="component-urls">
         {modelOriginal(id) && <small>预设原模型：{modelOriginal(id)}</small>}
+        {localModels && <code>{offlineModelDirectory}</code>}
         {urls.map(url => <code key={url}>{url}</code>)}
       </div>}
     </div>;
@@ -640,9 +655,9 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         <div>
           <span role="status">{windows ? (
             download ? download.op === "remove" ? "正在移除模型…" : progress?.phase === "load" ? "加载自检" :
-              progress?.phase === "verify" ? "校验中" : "正在下载和安装模型" :
+              progress?.phase === "verify" ? "校验中" : offline ? "正在读取离线模型" : "正在下载和安装模型" :
             paused ? "已暂停" : windows.installed ? "语音模型已安装" : windows.needsRepair ? "有组件需要校验修复" :
-            "待下载 " + formatCacheBytes(windows.download)
+            offline ? "已选择离线模型目录" : "待下载 " + formatCacheBytes(windows.download)
           ) : switching ? "正在切换推理后端…" : busy ? "正在处理 " + options[busy].name :
             batch.length ? (pausing ? "正在暂停…" : "正在下载和安装模型") :
             checking ? "正在核对下载来源…" :
@@ -664,10 +679,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
               if (paused && paused.target !== "all") requestInstall(paused.target);
               else void manageWindows(windows.installed || windows.needsRepair ? "repair" : "setup");
             }}>
-            {paused ? "继续" : windows.installed || windows.needsRepair ? "校验并修复" : "下载并安装"}</button>}
+            {paused ? "继续" : windows.installed || windows.needsRepair ? "校验并修复" : offline ? "离线安装" : "下载并安装"}</button>}
           {(windows.installed || windows.needsRepair) && <button type="button" disabled={disabled}
-            onClick={() => confirm === "sensevoice" ? void manageWindows("remove") : setConfirm("sensevoice")}>
-            {confirm === "sensevoice" ? "确认移除" : "移除模型"}</button>}
+            onClick={() => confirm === "speech" ? void manageWindows("remove") : setConfirm("speech")}>
+            {confirm === "speech" ? "确认移除" : "移除模型"}</button>}
         </> : referenceCatalogFailed ? <button type="button" className="component-primary"
           disabled={disabled} onClick={() => void retryReferenceCheck()}>重试检查</button> :
           !borrowed && (!complete || referenceLocked) && <button type="button" className="component-primary"
@@ -677,8 +692,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </div>
       {windows && <>
         {download && progress && <progress aria-label="模型下载进度" value={progress.received} max={progress.total} />}
-        <p>转写与字级对齐一起管理。语音检测和智能标点可单独安装或移除。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
-        {confirm === "sensevoice" && <p>移除全部受管语音模型，保留工程、录音和文稿。
+        <p>转写与字级对齐可分别管理，两项装齐后即可转写。语音检测和智能标点为可选项。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
+        {confirm === "speech" && <p>移除全部受管语音模型，保留工程、录音和文稿。
           <button type="button" onClick={() => setConfirm(undefined)}>取消</button></p>}
       </>}
       {borrowed && <p role={borrowed.issue ? "alert" : undefined}>{borrowed.issue ??
@@ -701,18 +716,20 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       {!checking && !noSource && <p>{needsRuntime ? "首次安装模型会自动安装共用运行库。" : ""}基础 FFmpeg 已内置。</p>}
       {!checking && [...new Set(items.filter(i => i.id !== "media").map(i => i.error?.message).filter(Boolean))].map(message =>
         <p key={message} role="alert">{message}</p>)}
-      {!windows && !borrowed && <details className="component-settings">
+      {!borrowed && <details className="component-settings">
         <summary>高级选项 · 组件来源</summary>
-        {advanced && profiles && <NativeProfileControl data={profiles} busy={disabled || !!plan || !!confirm}
+        {!windows && advanced && profiles && <NativeProfileControl data={profiles} busy={disabled || !!plan || !!confirm}
           onChange={id => void loadProfiles(id)} advanced />}
         <button type="button" disabled={disabled} onClick={() => void pick()}>选择目录</button>
-        <button type="button" disabled={disabled} onClick={() => { selectedDirectory = ""; setSource(""); void refresh(""); }}>恢复默认</button>
+        <button type="button" disabled={disabled} onClick={() => changeDirectory("")}>恢复默认</button>
+        {windows ? <p>{offlineModelDirectory ? "离线目录 · " + offlineModelDirectory : "默认下载源"}。离线安装仅使用本机模型文件，校验失败不会切换到在线下载。</p> : <>
         <div className="component-source">
           <input aria-label="组件源" placeholder="默认下载源" value={source} disabled={running || enablingReference}
             onChange={event => { setSource(event.target.value); setPlan(undefined); }} />
           <button type="button" disabled={disabled} onClick={() => { selectedDirectory = source.trim().startsWith("/") ? source.trim() : ""; void refresh(); }}>应用</button>
         </div>
         <p>清单来源 · {state?.source || "未配置"}</p>
+        </>}
       </details>}
       </>}
       <div className="component-bottom">

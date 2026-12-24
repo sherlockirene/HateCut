@@ -38,8 +38,8 @@ export function readOrSelectNativeProfiles(id?: string, readyOnly = false) {
     id: id ?? "", input: null });
 }
 
-export function chooseComponentDirectory() {
-  return open({ directory: true, multiple: false, title: "选择已签名的组件目录" });
+export function chooseComponentDirectory(localModels = false) {
+  return open({ directory: true, multiple: false, title: localModels ? "选择离线模型目录" : "选择已签名的组件目录" });
 }
 
 export { referenceModelLinks };

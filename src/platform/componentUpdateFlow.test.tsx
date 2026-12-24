@@ -328,3 +328,22 @@ it("Windows 跨页面暂停智能标点后继续单项下载", async () => {
     ["list", ""], ["install", "punctuate"], ["pause", "setup"], ["install", "punctuate"],
   ]);
 });
+
+it("Windows 单独移除转写不确认整包，离线目录传给同一后台任务", async () => {
+  const dir = "D:\\本地 模型";
+  const local = { override: false, windowsSpeech: { installed: true, download: 1 },
+    models: [{ id: "sensevoice", installed: true, bytes: 1, version: "1", actions: ["repair", "remove"],
+      available: { version: "1", urls: [], bytes: 1, download: 1, required: 1 } }] };
+  fixture.invoke.mockResolvedValue(local);
+  fixture.choose.mockResolvedValue(dir);
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  await press("移除模型");
+  expect(panel.element.allText).not.toContain("仅移除");
+  await press("取消");
+  await press("选择目录");
+  expect(panel.element.allText).toContain("离线目录 · " + dir);
+  await press("校验并修复");
+  expect(requests()[requests().length - 1][1]).toMatchObject({ id: "speech", op: "repair", input: dir });
+  await press("恢复默认");
+});
