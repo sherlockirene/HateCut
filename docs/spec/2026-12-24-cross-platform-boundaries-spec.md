@@ -1,0 +1,68 @@
+# 第一阶段 · 隔离 macOS 依赖
+
+## 范围与完成条件
+
+本文是源码审计与实施计划。先以 Windows x64 为第二个编译目标，验证桌面与 podcastctl 能共用现有服务。第一阶段交付条件是两端能编译、能用合成素材导入、文字剪辑、重开及导出，缺少语音组件时仍可编辑。这里的“两端”指 macOS 和 Windows 上的桌面与 CLI。Windows 真机播放、完整转写与可安装发行包另设发布门槛。第一阶段不改变 macOS 工程格式、目录、调度、CLI 合同或已签名的发布物，不新增联网服务。
+
+## 耦合清单
+
+路径相对于仓库根，Rust 路径相对于 `src-tauri/src/`。按调用链选取入口，行号用于定位当前版本。下表区分源码已知行为与待验证的系统差异，尚无 Windows 编译结果。
+
+| 位置 | 现状与影响 | 处置 |
+| --- | --- | --- |
+| package.json、scripts/source-tools.sh:72、scripts/dev.mjs、.github/workflows/ | dev、test 经过 Bash，自动准备工具校验 Darwin 和 Xcode。现有 macOS 发布流水线不能证明 Windows 构建可用 | A。Windows CI 直接调用固定工具，先取得编译日志 |
+| src-tauri/Cargo.toml、lib.rs:96–134、startup/、agent.rs:26 | Objective-C、WebKit、启动诊断与调试用 Unix socket 已有条件编译。单实例与更新插件在启动链注册 | A。保留已有保护，桌面插件在移动端接入前单独处理 |
+| distribution.rs:20、components.rs:95、storage/{scoped,projects,selection}.rs | 数据根和清理范围多处拼接 Library/Application Support、Library/Caches。仅改写入路径会让清理和工程登记读错位置 | B。注入同一份目录配置，保留独立的清理校验 |
+| storage.rs:71–79、146、232、297、storage/webkit.rs | 核对 .app、Info.plist、codesign，使用 pgrep 和 osascript。WebKit 缓存已有非 Mac 拒绝分支 | B。拆开日常读写、缓存清理、重置和卸载权限 |
+| project/deletion.rs:491–514、audio/pcm_cache/cache_files.rs、agent/current.rs | 非 Mac 移废纸篓返回 PROJECT_TRASH。文件身份和防跟随保护有平台分支 | B。保留拒绝路径，验证目录替换与文件占用。禁止以永久删除代替 |
+| media/ffmpeg.rs:13–27 | 桌面和 CLI 共用查找器。包含 Homebrew、MacPorts、PATH，包内工具对检查固定无后缀文件名 | C。按目标解析完整工具对，覆盖 Windows .exe |
+| audio/pcm_cache/{playback_prefetch,speech_batch}.rs、audio/playback.rs | 缓存发布用 rename，设备输出用 CPAL。文件占用、采样率和设备切换是待测风险 | C。先测再决定是否调整文件句柄生命周期，保持共享渲染器 |
+| components.rs:789、861、components/{manifest,worker_bundle,metadata_transport}.rs | 安装入口主动返回 COMPONENT_PLATFORM。清单校验架构，运行时识别 Contents/MacOS，下载调用 /usr/bin/curl | D。按系统和架构验证来源与包，禁止只删除平台判断 |
+| scripts/native-speech/worker.mm:1–9、components/coreml.rs、project/speech_jobs.rs:62、speech/worker.rs | 现有 ONNX 路径也经过 macOS 原生 worker，包含 Foundation。另有 Core ML 资格判断和 Rosetta 检测 | D。复用进程协议，独立构建 Windows 执行器。模型可复用不代表程序可运行 |
+| github.rs:147、177、243、updates.rs:71、347、522、distribution.rs:97 | gh 搜索、curl、unzip、应用包识别和系统打开操作有 Mac 假设 | D。分开组件下载和应用更新，未支持时禁止启动对应操作 |
+| agent/speech_handoff.rs:158、agent/foreground.rs、desktop/{agent_commands,project_commands}.rs | CLI 唤起桌面依赖 open，前台检测有平台分支。打开文本和定位文件已有 notepad.exe、explorer.exe | E。复用现有分支，单测已运行与冷启动交接 |
+| src/app/AppShell.tsx、src/features/editor/{useEditorShortcuts.ts,useDraftCommands.tsx} | isTauri() 被当作桌面判断。键盘处理已接受 Ctrl，部分提示固定为 ⌘ | E。按能力显示操作和修饰键，区分浏览器、移动宿主与桌面 |
+
+## 实施顺序与验收
+
+每项先固定现有成功、拒绝和恢复行为，再增加缺失能力的失败测试。整文件移动、内部重构和用户可见变化分开提交。保留单一 Cargo crate，按职责在现有模块内增加实现。每项可独立回退，旧版 Mac 继续使用原发布链。
+
+### A · 建立编译基线
+
+- 用 Windows x64 MSVC runner 读取 .node-version、package.json 的 packageManager 和 rust-toolchain.toml。锁文件安装后直接运行前端类型检查与 Vite 构建，准备 Tauri 资源；沿用现有 macOS CI。先记录以下两条命令的首个失败，再分别修依赖、模块可见性及测试夹具。禁止整组跳过测试。
+
+```sh
+cargo check --manifest-path src-tauri/Cargo.toml --locked --lib --bins
+cargo check --manifest-path src-tauri/Cargo.toml --locked --tests
+```
+
+- 以实际目标编译结果判断阻塞项。区分 cfg! 运行时判断和 #[cfg] 编译隔离。检查生成资源、文件关联、启动参数、第二次启动聚焦。macOS 自动准备继续覆盖旧 Node、中英文环境和 Bash 3.2。
+
+### B · 先保证数据位置和删除边界
+
+- 在 distribution 内增加只读目录配置，输入为运行目标、发行标识、系统目录，输出为数据、缓存、组件和资源根。桌面与独立 CLI 均可解析，禁止依赖运行中的窗口。优先评估已锁定的目录库与 Tauri 路径解析结果。Mac 保留三个 BUNDLE 分区，Windows 建议使用 LocalAppData 下的发行标识子目录。解析失败明确报错，不回落到当前目录。
+- 先用临时根对照旧 Mac 路径，再替换组件、工程登记与存储清单调用点。清理仍由 Rust 重新核验允许范围、对象身份和锁。未验证 Windows 重解析点、目录替换和回收站语义前，关闭相关破坏性操作。验证预览后替换目录、文件占用、取消、失败重试、外部素材未变化。
+- 工程迁移使用现有缺失素材重连流程。将工程副本移到另一根目录，验证中文、空格、盘符、同名不同内容、取消重连、成功重开。禁止按文件名自动绑定。先不迁移数据库字段。
+
+### C · 打通无模型剪辑
+
+- 保留 FFmpeg 和 ffprobe 进程接口、现有 Mac 查找优先级与错误码。Windows 测试夹具提供可信目录下同一发行版的两个程序，按目标补后缀。覆盖工具缺失一个、启动失败、非零退出、路径含空格。发布用工具另验许可、源码和摘要。
+- 用同一合成双轨 MKV 和定时字幕分别从桌面命令与 CLI 建独立工程。删除同一句，撤销、重做、保存、重开，比较版本变化、片段源区间、剪后字幕时间和解码后 PCM 帧数与样本。复测取消解码、锁冲突和缓存损坏重建。设备播放单列真机验收，不能由导出通过推断。
+
+### D · 隔离模型与分发，延后发布
+
+- 第一阶段只将组件安装、可用转写后端及更新能力分开判断。不可用时保留既有文稿和任务，桌面给出原因，CLI 沿用现有错误。用错平台同架构包、签名错误、断网和重试验证旧版本仍可用。
+- 下一阶段以现有 ONNX CPU 路径做 Windows 原型，先验证语音检测、转写、对齐、标点的依赖和许可。优先复用现有 JSON-lines、16 kHz 输入、分段边界和取消协议。与 Mac ONNX 同素材对照，记录时间戳偏差、识别差异、峰值内存和耗时。未通过前不承诺 GPU 或发布支持。
+- 新发行清单将系统、架构、版本、文件名和摘要绑定到签名内容，旧 Mac 包只按原规则在 Mac 接受。比较仓库已有 HTTP 依赖和 Tauri updater 的适用范围，组件下载需保留断点、代理、完整性和失败回滚。安装包另验签名、升级、卸载与用户数据保留。
+
+### E · 前端按实际能力接入
+
+- 在 src/platform 封装现有状态查询，优先从已有服务结果派生可用性和原因。文件定位、转写、更新、回收站、缓存与桌面交接分别判断。Rust 仍逐项验证请求。保留共享编辑器和键盘处理，提示与实际快捷键一致。
+- 测试 Mac、Windows、无原生桥接三种环境，覆盖能力缺失、恢复、键盘焦点和已有文稿可编辑。新增 CLI 行为时同步 docs/cli.md、帮助、合同测试和包内 CLI。界面变更执行 pnpm lint:styles、pnpm test、pnpm run build。
+- Web 和手机后续复用编辑合同。浏览器需另选本地计算或经认证的远端服务，移动端另验文件授权、触控、音频会话和后台任务。此阶段不引入 HTTP 监听、WASM、移动插件或新的 UI 组件。
+
+## 合并与发布门槛
+
+A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执行格式检查、相关模块与 CLI 合同测试，macOS 在前端构建后运行 bash scripts/test-contributor.sh。Windows CI 必须真实运行对应合成素材测试，记录失败命令和产物差异。第一阶段结束时仍将 Windows 标为开发目标，直到干净机器完成安装、转写、设备试听、导出、更新与卸载验证。
+
+相关规格：[媒体运行依赖](2026-12-12-media-runtime-spec.md)、[存储与卸载](2026-12-12-storage-spec.md)、[PCM 缓存](2026-12-15-pcm-storage-boundary-spec.md)、[转写后端](2026-12-17-coreml-speech-provider-spec.md)。
