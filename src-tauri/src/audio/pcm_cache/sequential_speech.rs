@@ -40,28 +40,32 @@ pub(super) fn retire_covered(root: &Path, key: &str, through: u64, source_end: u
 }
 
 // Four-second block boundaries and two seconds of pre-roll align exactly
-// with both the 16 kHz input and 48 kHz output clocks.
-#[cfg(any(windows, test))]
-fn windows_window_args(
+// with the input and output clocks. Accurate seek discards partial FLAC packets.
+fn speech_window_args(
     asset: &Asset,
     stream: usize,
     region: Range,
     path: &Path,
 ) -> Vec<std::ffi::OsString> {
     if asset.media.tracks.len() == 1
-        && asset
-            .path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        && region.start.is_multiple_of(RATE)
+        && let Some(ext) = asset.path.extension()
         && let Ok(track) = asset.track(stream)
-        && track.codec.as_deref() == Some("pcm_s16le")
-        && track.sample_rate == Some(16000)
-        && track.time_base.as_deref() == Some("1/16000")
+        && ((ext.eq_ignore_ascii_case("wav") && track.codec.as_deref() == Some("pcm_s16le"))
+            || (ext.eq_ignore_ascii_case("flac") && track.codec.as_deref() == Some("flac")))
+        && let Some(rate @ (16000 | 44100)) = track.sample_rate
+        && track.time_base.as_deref() == Some(if rate == 16000 { "1/16000" } else { "1/44100" })
         && track.start_pts.unwrap_or(0) == 0
         && track.start_us.unwrap_or(0) == 0
-        && track.channels == Some(1)
+        && matches!(track.channels, Some(1 | 2))
     {
-        return seek_decode_args(asset, stream, SeekClock::Voice16k, [(region, path)], true);
+        return seek_decode_args(
+            asset,
+            stream,
+            SeekClock::Resampled(rate),
+            [(region, path)],
+            true,
+        );
     }
     sequential_args(asset, stream, region, path)
 }
@@ -145,10 +149,7 @@ impl StreamingPcm<'_> {
             end: missing.last().unwrap().end,
         };
         let expected = region.len() * FRAME_BYTES;
-        #[cfg(windows)]
-        let args = windows_window_args(self.asset, self.stream, region, Path::new("pipe:1"));
-        #[cfg(not(windows))]
-        let args = sequential_args(self.asset, self.stream, region, Path::new("pipe:1"));
+        let args = speech_window_args(self.asset, self.stream, region, Path::new("pipe:1"));
         let new_file = || {
             tempfile::Builder::new()
                 .prefix("decode-")
@@ -225,9 +226,33 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn windows_speech_seek_matches_continuous_pcm() {
+    fn shared_speech_seek_matches_continuous_pcm() {
+        for rate in [44100, 16000] {
+            for channels in [1, 2] {
+                check_window(rate, channels, "wav", "pcm_s16le", true);
+                check_window(rate, channels, "flac", "flac", true);
+            }
+        }
+    }
+
+    #[test]
+    fn compressed_speech_fallback_matches_continuous_pcm() {
+        // The minimal macOS CI build has an MP3 decoder but no LAME encoder.
+        let codecs = Command::new("ffmpeg")
+            .args(["-v", "error", "-encoders"])
+            .output()
+            .unwrap();
+        let lame = String::from_utf8_lossy(&codecs.stdout).contains("libmp3lame");
+        assert!(lame || !cfg!(windows));
+        if lame {
+            check_window(44100, 2, "mp3", "libmp3lame", false);
+        }
+        check_window(48000, 2, "m4a", "aac", false);
+    }
+
+    fn check_window(rate: u32, channels: u16, ext: &str, codec: &str, seek: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("voice.wav");
+        let path = dir.path().join(format!("voice.{ext}"));
         assert!(
             Command::new("ffmpeg")
                 .args([
@@ -236,9 +261,11 @@ mod tests {
                     "-f",
                     "lavfi",
                     "-i",
-                    "anoisesrc=r=16000:d=39.173:seed=7",
+                    &format!("anoisesrc=r={rate}:d=39.173:seed=7"),
+                    "-ac",
+                    &channels.to_string(),
                     "-c:a",
-                    "pcm_s16le"
+                    codec
                 ])
                 .arg(&path)
                 .status()
@@ -268,15 +295,15 @@ mod tests {
                 end,
             },
         ] {
-            let args = super::windows_window_args(&asset, 0, part, Path::new("pipe:1"));
-            assert!(args.iter().any(|arg| arg == "-ss"));
+            let args = super::speech_window_args(&asset, 0, part, Path::new("pipe:1"));
+            assert_eq!(args.iter().any(|arg| arg == "-ss"), seek, "{ext} {rate}");
             let output = Command::new("ffmpeg").args(args).output().unwrap();
             assert!(output.status.success());
             let mut expected = vec![0; (part.len() * FRAME_BYTES) as usize];
             read_bytes(&mut full.file, part.start, &mut expected).unwrap();
             assert!(
                 output.stdout == expected,
-                "different samples at {}",
+                "different samples for {ext} {rate} {channels} at {}",
                 part.start
             );
         }

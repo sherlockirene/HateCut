@@ -166,7 +166,7 @@ jobs:
       - name: Check decoder reuse across speech, playback and cancellation
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol
-          --lib -- windows_speech_seek_matches_continuous_pcm speech_cache_reuses_decoder_output cancellation_and_source_changes_leave_no_partial_blocks_or_locks
+          --lib -- shared_speech_seek_matches_continuous_pcm compressed_speech_fallback_matches_continuous_pcm speech_cache_reuses_decoder_output cancellation_and_source_changes_leave_no_partial_blocks_or_locks
           --nocapture --test-threads=1
       - name: Verify Windows project recovery boundaries, cache cleanup and locked files
         run: >-

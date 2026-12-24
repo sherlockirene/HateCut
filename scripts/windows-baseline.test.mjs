@@ -151,5 +151,5 @@ test("Windows 稳态采样、线程中位数与长录音压力测试接入安装
     expect(bench.includes(token), token).toBe(true);
   }
   expect(read("./test-windows-installer.ps1").includes("webViewCpuMs")).toBe(true);
-  expect(read("../.github/workflows/windows-baseline.yml").includes("windows_speech_seek_matches_continuous_pcm")).toBe(true);
+  expect(read("../.github/workflows/windows-baseline.yml").includes("shared_speech_seek_matches_continuous_pcm")).toBe(true);
 });

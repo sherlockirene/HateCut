@@ -320,9 +320,7 @@ fn seek_decode_args<'a>(
             (anchor % RATE) * 1_000_000 / RATE
         );
         let timestamp_filter = match clock {
-            #[cfg(any(windows, test))]
-            SeekClock::Voice16k => String::new(),
-            SeekClock::Exact => String::new(),
+            SeekClock::Resampled(_) | SeekClock::Exact => String::new(),
             SeekClock::AacLc(offset) => format!(
                 "asettb=1/48000,asetpts=PTS+round((STARTPTS-({offset}))/1024)*1024-(STARTPTS-({offset})),"
             ),
@@ -334,7 +332,9 @@ fn seek_decode_args<'a>(
             "-ss".into(),
             seconds.into(),
         ]);
-        if pad {
+        if pad && matches!(clock, SeekClock::Resampled(_)) {
+            args.push("-accurate_seek".into());
+        } else if pad {
             args.push("-noaccurate_seek".into());
         } else {
             // With an imprecise seek, input -t can start at the preceding
@@ -350,8 +350,7 @@ fn seek_decode_args<'a>(
         let stereo = "aformat=sample_fmts=flt:channel_layouts=stereo";
         // aresample first_pts uses the input rate. atrim counts output frames.
         let first_pts = match clock {
-            #[cfg(any(windows, test))]
-            SeekClock::Voice16k => anchor / 3,
+            SeekClock::Resampled(rate) => anchor / RATE * u64::from(rate),
             _ => anchor,
         };
         let filter = if pad {
@@ -384,8 +383,7 @@ fn seek_decode_args<'a>(
 
 #[derive(Clone, Copy)]
 enum SeekClock {
-    #[cfg(any(windows, test))]
-    Voice16k,
+    Resampled(u32),
     Exact,
     AacLc(i64),
 }
