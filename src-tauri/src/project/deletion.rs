@@ -359,6 +359,8 @@ fn ensure_detached(path: &Path) -> Result<()> {
 // initial change number remain bound through the final exclusive transaction.
 type Live<'a> = (u64, Option<u64>, &'a Work);
 fn prepare(input: &Path, applying: bool, live: Option<Live<'_>>) -> Result<Pending> {
+    #[cfg(windows)]
+    recycle::preflight(&local_path(input)?)?;
     let path = checked(input)?;
     let folder = path.parent().ok_or_else(unsafe_path)?;
     let id = agent::identity(&path)?;
@@ -605,6 +607,8 @@ impl Store {
     }
 
     pub(crate) fn home_preview(path: &Path, owner: &str) -> Result<DeletePreview> {
+        #[cfg(windows)]
+        recycle::preflight(&local_path(path)?)?;
         let path = checked(path)?;
         if let Some((serial, work)) = background::preview(&path, owner)? {
             return Ok(prepare(&path, false, Some((serial, None, &work)))?.preview);

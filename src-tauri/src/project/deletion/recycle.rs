@@ -44,6 +44,15 @@ impl Drop for Apartment {
     }
 }
 
+pub(super) fn preflight(path: &Path) -> Result<()> {
+    local_disk(path).map(|_| ()).map_err(|_| {
+        Error::new(
+            "PROJECT_TRASH_VOLUME",
+            "仅支持将本地固定磁盘上的项目移到回收站。请在项目菜单选择「在文件管理器显示」后手动处理。",
+        )
+    })
+}
+
 fn local_disk(path: &Path) -> ComResult<HSTRING> {
     let path = dunce::simplified(path);
     let Some(Component::Prefix(prefix)) = path.components().next() else {
@@ -226,6 +235,12 @@ fn permanent_delete_and_network_paths_are_rejected() {
     assert!(require_recycle(0).is_err());
     assert!(require_recycle(TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32).is_ok());
     assert!(local_disk(Path::new(r"\\server\share\访谈.podedit")).is_err());
+    assert_eq!(
+        preflight(Path::new(r"\\server\share\访谈.podedit"))
+            .unwrap_err()
+            .code,
+        "PROJECT_TRASH_VOLUME"
+    );
 }
 
 #[test]
