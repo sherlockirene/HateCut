@@ -293,8 +293,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/对齐 模型.onnx.gz
           key: windows-align-${{ hashFiles('scripts/native-speech/neutral-speech.lock.json') }}
+      - name: Verify subprocess failure and timeout handling
+        timeout-minutes: 1
+        run: ./scripts/test-windows-step.ps1
       - name: Install, exercise packaged binaries and uninstall
-        timeout-minutes: 40
+        timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.performance && 40 || 12 }}
         env:
           RUN_PERFORMANCE: ${{ github.event_name == 'workflow_dispatch' && inputs.performance }}
         run: |

@@ -2,9 +2,12 @@ param([Parameter(Mandatory)][string]$Installer, [switch]$Performance)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP "HateCut test $PID"
 if (Test-Path $root) { throw 'Expected a clean install directory' }
-function Invoke-Setup([string]$File, [string[]]$Options) {
-  $process = Start-Process -FilePath $File -ArgumentList $Options -Wait -PassThru
-  if ($process.ExitCode -ne 0) { throw "$File exited with $($process.ExitCode)" }
+. "$PSScriptRoot/windows-step.ps1"
+$python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$pwsh = (Get-Process -Id $PID).Path
+function Get-TestDesktop {
+  Get-Process -Name 'podcast-desktop' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.Replace('\\?\','') -eq "$root\podcast-desktop.exe" }
 }
 # Snapshot descendants, including WebView2. Do not count unrelated browser processes.
 function Get-DesktopTree([int]$RootId) {
@@ -65,21 +68,22 @@ function Measure-DesktopIdle($Desktop, [int]$Seconds) {
     workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
   }
 }
-Invoke-Setup $Installer @('/S', "/D=$root")
+Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
 $originalPath = $env:PATH
 $originalProfile = $env:USERPROFILE
 $originalLocal = $env:LOCALAPPDATA
 $originalRoaming = $env:APPDATA
 $isolated = Join-Path $env:RUNNER_TEMP "Codex 用户 $PID"
 $agent = Join-Path $isolated '.local/share/podcast-desktop/agent/podcastctl.exe'
+$failure = $null
 $desktop = $null
 try {
   $env:USERPROFILE = (New-Item -ItemType Directory -Path $isolated).FullName
   # SHGetKnownFolderPath verifies that the profile's known folders exist.
   $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "$isolated\AppData\Local" -Force).FullName
   $env:APPDATA = (New-Item -ItemType Directory -Path "$isolated\AppData\Roaming" -Force).FullName
-  $inventory = & "$root/podcastctl.exe" storage inspect | ConvertFrom-Json
-  if ($LASTEXITCODE -or !$inventory.ok -or $inventory.result.items.Count -ne 4) {
+  $inventory = Invoke-Step 'storage inspect' 20 "$root/podcastctl.exe" storage inspect | ConvertFrom-Json
+  if (!$inventory.ok -or $inventory.result.items.Count -ne 4) {
     throw "Cannot inspect isolated app storage: $($inventory.error.code) $($inventory.error.message)"
   }
   foreach ($row in $inventory.result.items) {
@@ -88,14 +92,12 @@ try {
       throw "Storage outside isolated profile: $path"
     }
   }
-  python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
-  if ($LASTEXITCODE) { throw 'Installed edit regression failed' }
-  & "$root/PodcastSpeech/setup-windows-asr.ps1" -Root "$env:RUNNER_TEMP/本地 模型" -Output "$env:RUNNER_TEMP/asr.json" -Archive "$env:RUNNER_TEMP/语音 归档.tar.bz2" -AlignArchive "$env:RUNNER_TEMP/对齐 模型.onnx.gz"
-  python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$env:RUNNER_TEMP/asr.json" "$root/PodcastMedia/ffmpeg.exe"
-  if ($LASTEXITCODE) { throw 'Installed CPU transcription failed' }
+  Invoke-Step 'edit regression' 120 $python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
+  Invoke-Step 'prepare speech models' 240 $pwsh -NoProfile -File "$root/PodcastSpeech/setup-windows-asr.ps1" -Root "$env:RUNNER_TEMP/本地 模型" -Output "$env:RUNNER_TEMP/asr.json" -Archive "$env:RUNNER_TEMP/语音 归档.tar.bz2" -AlignArchive "$env:RUNNER_TEMP/对齐 模型.onnx.gz"
+  Invoke-Step 'CPU transcription' 180 $python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$env:RUNNER_TEMP/asr.json" "$root/PodcastMedia/ffmpeg.exe"
   function Invoke-SpeechComponent([string]$Operation) {
-    $reply = & "$root/podcastctl.exe" components $Operation --id speech | ConvertFrom-Json
-    if ($LASTEXITCODE -or !$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
+    $reply = Invoke-Step "components $Operation" 240 "$root/podcastctl.exe" components $Operation --id speech | ConvertFrom-Json
+    if (!$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
     if ($Operation -eq 'list') {
       $models = @($reply.result.models)
       if ($models.Count -ne 3 -or ($models.id -join ',') -ne 'sensevoice,align,punctuate') { throw 'Unexpected model list' }
@@ -111,69 +113,73 @@ try {
   if (!(Invoke-SpeechComponent setup).installed) { throw 'Automatic setup failed' }
   if (!(Invoke-SpeechComponent repair).installed) { throw 'Model verification failed' }
   foreach ($pass in 1,2) {
-    $connected = & "$root/podcastctl.exe" agent install | ConvertFrom-Json
-    if ($LASTEXITCODE -or !$connected.result.compatible -or !(Test-Path $agent)) { throw "Agent install $pass failed: $($connected.error.code)" }
+    $connected = Invoke-Step "agent install $pass" 60 "$root/podcastctl.exe" agent install | ConvertFrom-Json
+    if (!$connected.result.compatible -or !(Test-Path $agent)) { throw "Agent install $pass failed: $($connected.error.code)" }
   }
   $dll = "$root/PodcastSpeech/onnxruntime.dll"
   Move-Item $dll "$dll.saved"
   try {
-    $broken = & $agent agent status | ConvertFrom-Json
-    if ($LASTEXITCODE -or $broken.result.compatible) { throw 'Missing DLL reported as compatible' }
+    $broken = Invoke-Step 'missing DLL' 30 $agent agent status | ConvertFrom-Json
+    if ($broken.result.compatible) { throw 'Missing DLL reported as compatible' }
   } finally { Move-Item "$dll.saved" $dll }
-  $healthy = & $agent agent status | ConvertFrom-Json
-  if ($LASTEXITCODE -or !$healthy.result.connected) { throw 'Agent did not recover' }
-  python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" --managed "$root/PodcastMedia/ffmpeg.exe" $agent
-  if ($LASTEXITCODE) { throw 'Managed model edit regression failed' }
+  $healthy = Invoke-Step 'restored DLL' 30 $agent agent status | ConvertFrom-Json
+  if (!$healthy.result.connected) { throw 'Agent did not recover' }
+  Invoke-Step 'managed transcription' 180 $python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" --managed "$root/PodcastMedia/ffmpeg.exe" $agent
   $report = Join-Path $env:RUNNER_TEMP 'windows-performance.json'
   if ($Performance) {
-    python -X utf8 "$PSScriptRoot/benchmark-windows-speech.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$root/PodcastMedia/ffmpeg.exe" $report
-    if ($LASTEXITCODE) { throw 'Installed speech and PCM baseline failed' }
+    Invoke-Step 'manual benchmark' 1800 $python -X utf8 "$PSScriptRoot/benchmark-windows-speech.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$root/PodcastMedia/ffmpeg.exe" $report
   }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $demo = "$root\intro-demo\recording.flac"
-  & "$root\podcastctl.exe" --help
-  if ($LASTEXITCODE) { throw 'Installed CLI failed' }
-  & "$root\podcastctl.exe" media probe --input $demo
-  if ($LASTEXITCODE) { throw 'Bundled media probe failed' }
-  & "$root\PodcastMedia\ffmpeg.exe" -v error -i $demo -t 1 -f wav "$root\decode.wav"
-  if ($LASTEXITCODE -or (Get-Item "$root\decode.wav").Length -le 80) { throw 'Decode failed' }
+  Invoke-Step 'CLI help' 15 "$root\podcastctl.exe" --help
+  Invoke-Step 'media probe' 20 "$root\podcastctl.exe" media probe --input $demo
+  Invoke-Step 'decode sample' 15 "$root\PodcastMedia\ffmpeg.exe" -nostdin -n -v error -i $demo -t 1 -f wav "$root\decode.wav"
+  if ((Get-Item "$root\decode.wav").Length -le 80) { throw 'Decode failed' }
   Remove-Item "$root\decode.wav"
   $clip = Join-Path $isolated '交接样本.wav'
-  & "$root\PodcastMedia\ffmpeg.exe" -v error -i $demo -t 9 -ar 16000 -ac 1 $clip
-  if ($LASTEXITCODE) { throw 'Failed to prepare handoff sample' }
-  $pending = & "$root/podcastctl.exe" project from-audio --input $clip --output $isolated --name '后台交接' | ConvertFrom-Json
-  if ($LASTEXITCODE -or $pending.result.state -ne 'queued') { throw 'Expected a queued background project' }
+  Invoke-Step 'prepare handoff sample' 15 "$root\PodcastMedia\ffmpeg.exe" -nostdin -n -v error -i $demo -t 9 -ar 16000 -ac 1 $clip
+  $pending = Invoke-Step 'queue project' 45 "$root/podcastctl.exe" project from-audio --input $clip --output $isolated --name '后台交接' | ConvertFrom-Json
+  if ($pending.result.state -ne 'queued') { throw 'Expected a queued background project' }
   $inbox = Join-Path (Split-Path $agent) 'speech-handoffs'
   $startup = [Diagnostics.Stopwatch]::StartNew()
-  $cold = & $agent project from-audio --input $demo --output $isolated --name '冷启动' --no-speech | ConvertFrom-Json
-  if ($LASTEXITCODE -or $cold.result.desktop.delivery -ne 'sent') { throw "Cold launch failed: $($cold | ConvertTo-Json -Compress)" }
-  for ($i = 0; $i -lt 60; $i++) {
+  $cold = Invoke-Step 'cold launch' 45 $agent project from-audio --input $demo --output $isolated --name '冷启动' --no-speech | ConvertFrom-Json
+  if ($cold.result.desktop.delivery -ne 'sent') { throw "Cold launch failed: $($cold | ConvertTo-Json -Compress)" }
+  Write-Host 'BEGIN [desktop ready] limit=45s'
+  $ready = $false
+  $wait = [Diagnostics.Stopwatch]::StartNew()
+  while ($wait.Elapsed.TotalSeconds -lt 45) {
     Start-Sleep -Seconds 1
-    if (!$desktop) {
-      $desktop = Get-Process -Name 'podcast-desktop' -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and $_.Path.Replace('\\?\','') -eq "$root\podcast-desktop.exe" } | Select-Object -First 1
-      if (!$desktop) { continue }
-    }
+    if (!$desktop) { $desktop = Get-TestDesktop | Select-Object -First 1 }
+    if (!$desktop) { Write-Host 'Waiting for installed desktop PID'; continue }
     $desktop.Refresh()
     if ($desktop.HasExited) { throw 'Desktop exited early' }
-    if ($desktop.MainWindowHandle -ne 0 -and $desktop.Responding -and
-        !(Get-ChildItem $inbox -Filter 'speech-*.hatecut-speech-request')) { break }
+    $pendingFiles = @(Get-ChildItem $inbox -Filter 'speech-*.hatecut-speech-request')
+    Write-Host "Desktop pid=$($desktop.Id) window=$($desktop.MainWindowHandle) pending=$($pendingFiles.Count)"
+    if ($desktop.MainWindowHandle -ne 0 -and !$pendingFiles.Count -and $desktop.Responding) {
+      $ready = $true
+      break
+    }
   }
-  if ($i -eq 60) { throw 'Installed desktop did not respond' }
+  if (!$ready) { throw 'Desktop did not show a responsive window and claim the request within 45s' }
+  Write-Host 'OK [desktop ready]'
   $startup.Stop()
-  $hot = & $agent project from-audio --input $demo --output $isolated --name '运行中' --no-speech | ConvertFrom-Json
-  if ($LASTEXITCODE -or $hot.result.desktop.delivery -ne 'received') { throw "Hot delivery failed: $($hot | ConvertTo-Json -Compress)" }
-  $handoff = & $agent --project $pending.result.path speech handoff --project-id $pending.result.projectId | ConvertFrom-Json
-  if ($LASTEXITCODE -or !$handoff.ok) { throw 'Speech handoff failed' }
-  for ($i = 0; $i -lt 90; $i++) {
+  $hot = Invoke-Step 'hot delivery' 45 $agent project from-audio --input $demo --output $isolated --name '运行中' --no-speech | ConvertFrom-Json
+  if ($hot.result.desktop.delivery -ne 'received') { throw "Hot delivery failed: $($hot | ConvertTo-Json -Compress)" }
+  $handoff = Invoke-Step 'speech handoff' 30 $agent --project $pending.result.path speech handoff --project-id $pending.result.projectId | ConvertFrom-Json
+  if (!$handoff.ok) { throw 'Speech handoff failed' }
+  $wait.Restart()
+  $finished = $false
+  while ($wait.Elapsed.TotalSeconds -lt 90) {
+    if ($desktop.HasExited) { throw 'Desktop exited during speech handoff' }
     Start-Sleep -Seconds 1
-    $reply = & "$root/podcastctl.exe" --project $pending.result.path speech status | ConvertFrom-Json
-    if ($LASTEXITCODE -or !$reply.ok) { throw 'Unable to read background speech state' }
+    $reply = Invoke-Step 'speech status' 10 "$root/podcastctl.exe" --project $pending.result.path speech status | ConvertFrom-Json
+    if (!$reply.ok) { throw 'Unable to read background speech state' }
     $track = $reply.result[0]
+    Write-Host "Speech transcript=$($track.transcription.done) alignment=$($track.alignment.done) punctuation=$($track.punctuation.done)"
     if ($track.failed) { throw 'Background transcription failed' }
-    if ($track.transcription.done -and $track.alignment.done -and $track.punctuation.done) { break }
+    if ($track.transcription.done -and $track.alignment.done -and $track.punctuation.done) { $finished = $true; break }
   }
-  if ($i -eq 90) { throw 'Desktop did not finish speech handoff' }
+  if (!$finished) { throw 'Desktop did not finish speech handoff' }
   if ($Performance) {
     $metrics = Get-Content -Raw $report | ConvertFrom-Json -AsHashtable
     $metrics.desktop = Measure-DesktopIdle $desktop 5
@@ -182,24 +188,42 @@ try {
     $metrics.desktop.steady = Measure-DesktopIdle $desktop 15
     $metrics | ConvertTo-Json -Depth 9 | Set-Content $report -Encoding utf8
   }
+  Write-Host 'BEGIN [desktop close] limit=10s'
   $null = $desktop.CloseMainWindow()
   if (!$desktop.WaitForExit(10000)) { throw 'Desktop did not close normally' }
+  Write-Host 'OK [desktop close]'
   if ((Invoke-SpeechComponent remove).installed -or (Invoke-SpeechComponent list).installed) {
     throw 'Managed model removal failed'
   }
+} catch {
+  $failure = $_
+  Write-Warning "First failure at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
   $env:PATH = $originalPath
   $env:USERPROFILE = $originalProfile
   $env:LOCALAPPDATA = $originalLocal
   $env:APPDATA = $originalRoaming
-  if ($desktop -and !$desktop.HasExited) {
-    $null = $desktop.CloseMainWindow()
-    if (!$desktop.WaitForExit(5000)) { $desktop.Kill($true); $desktop.WaitForExit() }
+  try {
+    # The launcher might fail before returning a receipt or a process handle.
+    foreach ($app in (Get-TestDesktop)) {
+      Write-Warning "Cleaning up desktop pid=$($app.Id) window=$($app.MainWindowHandle)"
+      $app.Kill($true)
+      if (!$app.WaitForExit(5000)) { throw 'Desktop cleanup timed out' }
+    }
+    $helpers = @(Get-Process -Name 'ffmpeg','ffprobe','podcast-speech','podcastctl' -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -and ($_.Path.Replace('\\?\','').StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) -or $_.Path -eq $agent) })
+    foreach ($helper in $helpers) {
+      Write-Warning "Leftover $($helper.ProcessName) pid=$($helper.Id)"
+      $helper.Kill($true)
+      if (!$helper.WaitForExit(3000)) { throw 'Helper cleanup timed out' }
+    }
+    Invoke-Step 'uninstall' 45 "$root\uninstall.exe" '/S' "_?=$root"
+  } catch {
+    if (!$failure) { throw }
+    Write-Warning "Cleanup failed: $($_.Exception.Message)"
   }
-  $helpers = @(Get-Process -Name 'ffmpeg','ffprobe','podcast-speech','podcastctl' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) })
-  Invoke-Setup "$root\uninstall.exe" @('/S', "_?=$root")
 }
+if ($failure) { throw $failure }
 if ($helpers.Count) { throw "Installed helpers still running after exit: $($helpers.ProcessName)" }
 foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe','PodcastSpeech\podcast-speech.exe','PodcastSpeech\onnxruntime.dll') {
   if (Test-Path "$root\$file") { throw "Uninstall left $file" }

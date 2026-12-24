@@ -160,7 +160,7 @@ test("仅显式手动评测运行长音频和资源采样，默认验证独立 C
   const workflow = read("../.github/workflows/windows-baseline.yml");
   expect(workflow.includes("github.event_name == 'workflow_dispatch' && inputs.performance")).toBe(true);
   const smoke = read("./test-windows-installer.ps1");
-  expect(smoke).toMatch(/if \(\$Performance\) \{\s+python .*benchmark-windows-speech/);
+  expect(smoke).toMatch(/if \(\$Performance\) \{\s+Invoke-Step 'manual benchmark' 1800 \$python .*benchmark-windows-speech/);
   expect(smoke).toMatch(/if \(\$Performance\) \{[^}]*Measure-DesktopIdle/);
   expect(smoke).toContain("agent install");
   expect(smoke).toContain("desktop.delivery");
@@ -175,4 +175,15 @@ test("安装验收先准备隔离用户目录并检查系统实际解析的存�
   for (const name of ["USERPROFILE", "LOCALAPPDATA", "APPDATA"]) {
     expect(smoke).toContain("$env:" + name + " = $original");
   }
+});
+
+test("安装验收限制外部进程等待并标明冷启动、热交接和清理阶段", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).not.toMatch(/Start-Process .* -Wait|\.WaitForExit\(\)|^\s*(?:\$\w+ = )?& /m);
+  for (const step of ["cold launch", "hot delivery", "speech status", "uninstall"]) {
+    expect(smoke).toContain("Invoke-Step '" + step + "'");
+  }
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("test-windows-step.ps1");
+  expect(workflow).toContain("inputs.performance && 40 || 12");
 });
