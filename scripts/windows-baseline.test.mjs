@@ -208,3 +208,10 @@ test("安装验收失败时保存内测包，仅精确命中才跳过重新打�
   expect(excluded.sort()).toEqual(["scripts/test-windows-installer.ps1", "scripts/test-windows-step.ps1",
     "scripts/test_windows_asr.py", "scripts/test_windows_edit.py", "scripts/windows-step.ps1"].sort());
 });
+
+test("Windows 安装包验证重复安装、断点确认清理和卸载后用户数据", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke.match(/Invoke-Step 'install' 90/g)).toHaveLength(2);
+  expect(smoke).toMatch(/storage downloads .*ConvertFrom-Json[\s\S]*storage downloads --apply --id \$preview.result.token/);
+  expect(smoke).toMatch(/Invoke-Step 'uninstall'[\s\S]*Get-FileHash -LiteralPath \$preserved/);
+});

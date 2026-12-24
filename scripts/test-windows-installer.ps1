@@ -69,6 +69,10 @@ function Measure-DesktopIdle($Desktop, [int]$Seconds) {
   }
 }
 Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+$installedHash = (Get-FileHash "$root/podcastctl.exe").Hash
+Write-Host 'Checking same-version reinstall'
+Invoke-Step 'install' 90 $Installer '/S' "/D=$root"
+if ((Get-FileHash "$root/podcastctl.exe").Hash -ne $installedHash) { throw 'Reinstall changed CLI' }
 $originalPath = $env:PATH
 $originalProfile = $env:USERPROFILE
 $originalLocal = $env:LOCALAPPDATA
@@ -112,6 +116,21 @@ try {
   if ((Invoke-SpeechComponent list).installed) { throw 'Expected clean model store' }
   if (!(Invoke-SpeechComponent setup).installed) { throw 'Automatic setup failed' }
   if (!(Invoke-SpeechComponent repair).installed) { throw 'Model verification failed' }
+  $components = ($inventory.result.items | Where-Object id -eq 'components').paths[0]
+  $speechDir = Join-Path $components 'windows-speech'
+  $inputs = Get-Content "$PSScriptRoot/native-speech/inputs.lock.json" -Raw | ConvertFrom-Json
+  $part = Join-Path $speechDir "win-speech-$($inputs.vad.sha256).part"
+  $unknown = Join-Path $speechDir 'user.part'
+  [IO.File]::WriteAllText($unknown, 'keep')
+  [IO.File]::WriteAllText($part, 'abc')
+  $view = Invoke-Step 'inspect interrupted download' 20 "$root/podcastctl.exe" storage inspect | ConvertFrom-Json
+  if ($view.result.cleanableBytes -ne 3) { throw 'Incorrect resumable download size' }
+  $preview = Invoke-Step 'preview downloads' 20 "$root/podcastctl.exe" storage downloads | ConvertFrom-Json
+  if (!$preview.result.token -or $preview.result.bytes -ne 3) { throw 'Missing download preview' }
+  $clean = Invoke-Step 'clear downloads' 20 "$root/podcastctl.exe" storage downloads --apply --id $preview.result.token | ConvertFrom-Json
+  if (!$clean.result.applied -or (Test-Path $part) -or !(Test-Path $unknown) -or !(Invoke-SpeechComponent list).installed) {
+    throw 'Download cleanup affected unexpected files'
+  }
   $withoutVad = Invoke-Step 'remove detector' 30 "$root/podcastctl.exe" components remove --id vad | ConvertFrom-Json
   if (!$withoutVad.result.windowsSpeech.installed -or $withoutVad.result.windowsSpeech.vadReady -or
       !($withoutVad.result.models | Where-Object id -eq 'punctuate').installed) { throw 'Detector removal affected existing models' }
@@ -210,6 +229,10 @@ try {
   if ((Invoke-SpeechComponent remove).installed -or (Invoke-SpeechComponent list).installed) {
     throw 'Managed model removal failed'
   }
+  $preservedFiles = @{}
+  foreach ($preserved in $pending.result.path, $unknown, $agent) {
+    $preservedFiles[$preserved] = (Get-FileHash -LiteralPath $preserved).Hash
+  }
 } catch {
   $failure = $_
   Write-Warning "First failure at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
@@ -239,6 +262,11 @@ try {
   }
 }
 if ($failure) { throw $failure }
+foreach ($preserved in $preservedFiles.Keys) {
+  if ((Get-FileHash -LiteralPath $preserved).Hash -ne $preservedFiles[$preserved]) {
+    throw "Uninstall changed user file: $preserved"
+  }
+}
 if ($helpers.Count) { throw "Installed helpers still running after exit: $($helpers.ProcessName)" }
 foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe','PodcastSpeech\podcast-speech.exe','PodcastSpeech\onnxruntime.dll') {
   if (Test-Path "$root\$file") { throw "Uninstall left $file" }

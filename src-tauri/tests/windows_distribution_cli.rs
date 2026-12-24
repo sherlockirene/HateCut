@@ -62,5 +62,9 @@ fn updater_never_downloads_a_mac_package() {
         call(&["update", "download", "--output", output.to_str().unwrap()])["error"]["code"],
         "UPDATE_SOURCE"
     );
+    assert_eq!(
+        call(&["update", "verify", "--input", tmp.path().to_str().unwrap()])["error"]["code"],
+        "UPDATE_SOURCE"
+    );
     assert!(!output.exists());
 }
