@@ -20,6 +20,19 @@ def check(cli, source, config, ffmpeg):
         default.parent.mkdir()
         default.write_bytes(Path(config).read_bytes())
 
+        if os.name == "nt":
+            native = Path(cli).parent / "PodcastSpeech" / "podcast-speech.exe"
+            assert Path(json.loads(default.read_bytes())["transcribe"]["program"]).samefile(native)
+            env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
+            for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
+                env.pop(key, None)
+
+            model = json.loads(default.read_bytes())["transcribe"]["args"][1]
+            probe = subprocess.run([native, "transcribe", model], input=b'bad-json\n{"op":"align"}\n',
+                                   env=env, stdout=subprocess.PIPE, timeout=60, check=True)
+            replies = [json.loads(line) for line in probe.stdout.splitlines()]
+            assert len(replies) == 2 and all("error" in row for row in replies), replies
+
         def run(*args):
             proc = subprocess.run(command + list(args), env=env, stdout=subprocess.PIPE,
                                   timeout=120, cwd=folder)

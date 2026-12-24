@@ -623,6 +623,6 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 连续两次文字删除时，若第二次选区与已有文字删除边界属于同一原音实例，且中间没有其他发音单元，则合并内部无字幕间隔。批量请求与逐次删除使用同一文字边界规则。已保存工程只读加载，不自动移除已保留音频。桌面完整试听按 48 kHz 时钟分段调度，CLI 单次渲染窗口上限仍为 20 秒。
 
-### Windows G2 句级转写
+### Windows G2.1 原生句级转写
 
-[本地配置步骤](windows-speech.md)。显式配置 `{"asrOnly":true,"transcribe":{"program":"…","args":["…"],"model":"…"}}` 使用已有 JSON Lines 转写协议。此模式不依赖 align，`project from-audio` 可正常排队，`speech run` 写入句级文稿，`speech prepare` 不为已导入的字幕新建对齐任务。已有对齐任务仍需相应模型。没有 asrOnly 标记的普通配置仍须提供 align。CLI 参数和帮助不变。
+[本地配置步骤](windows-speech.md)。随包的 PodcastSpeech/podcast-speech.exe 使用原生 ONNX 推理，无需 Python。显式配置 `{"asrOnly":true,"transcribe":{"program":"…","args":["…"],"model":"…"}}` 使用已有 JSON Lines 转写协议。此模式不依赖 align，`project from-audio` 可正常排队，`speech run` 写入句级文稿，`speech prepare` 不为已导入的字幕新建对齐任务。已有对齐任务仍需相应模型。没有 asrOnly 标记的普通配置仍须提供 align。CLI 参数和帮助不变。

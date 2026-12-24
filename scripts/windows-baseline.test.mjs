@@ -80,7 +80,13 @@ test("Windows 安装后用随包 CLI 回归缺模型剪辑和示例工程", () =
 test("Windows 安装后使用独立配置的真实 CPU 模型转写示例", () => {
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   const workflow = read("../.github/workflows/windows-baseline.yml");
-  expect(workflow).toContain("setup_windows_asr.py");
+  expect(workflow).not.toMatch(/setup_windows_asr|speech-worker.py|setup-python/);
+  expect(workflow).toContain("build-windows-speech.ps1");
+  expect(workflow).toContain("PodcastSpeech/");
+  expect(read("./test-windows-installer.ps1")).toContain("setup-windows-asr.ps1");
+  for (const file of ["worker.mm", "windows-worker.cpp"]) {
+    expect(read("./native-speech/" + file)).toContain('#include "sensevoice.h"');
+  }
   expect(workflow).toContain("native-speech/inputs.lock.json");
   expect(read("./test-windows-installer.ps1")).toContain("test_windows_asr.py");
 });

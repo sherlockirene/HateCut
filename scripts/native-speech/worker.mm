@@ -1,5 +1,5 @@
 // macOS JSON-lines adapter. Each process owns one loaded model.
-#include "c-api.h"
+#include "sensevoice.h"
 #ifdef PODCAST_PIPELINE_TRACE
 #include <sys/resource.h>
 #endif
@@ -30,48 +30,34 @@ static NSDictionary *segment(NSString *text, int start, int end) {
 }
 static NSDictionary *recognize(const SherpaOnnxOfflineRecognizer *r,
                                const SherpaOnnxWave *w, NSDictionary *q) {
-  auto stream = SherpaOnnxCreateOfflineStream(r);
-  SherpaOnnxAcceptWaveformOffline(stream, 16000, w->samples, w->num_samples);
-  ASR_TIME(trace.accept = trace.lap());
-  SherpaOnnxDecodeOfflineStream(r, stream);
-  ASR_TIME(trace.decode = trace.lap());
-  auto raw = SherpaOnnxGetOfflineStreamResultAsJson(stream);
+  auto raw = sensevoice::decode(r, w,
+      [] { ASR_TIME(trace.accept = trace.lap()); },
+      [] { ASR_TIME(trace.decode = trace.lap()); });
   if (!raw)
     exit(2);
   NSDictionary *result = [NSJSONSerialization
-      JSONObjectWithData:[NSData dataWithBytes:raw length:strlen(raw)]
+      JSONObjectWithData:[NSData dataWithBytes:raw.get() length:strlen(raw.get())]
                  options:0
                    error:nil];
-  SherpaOnnxDestroyOfflineStreamResultJson(raw);
-  SherpaOnnxDestroyOfflineStream(stream);
+  raw.reset();
   NSArray *tokens = result[@"tokens"], *times = result[@"timestamps"];
   int duration = w->num_samples / 16, left = [q[@"ownedStartMs"] intValue],
       right = min(duration, [q[@"ownedEndMs"] intValue]);
   NSMutableArray *items = [NSMutableArray array];
   NSMutableString *group = [NSMutableString string];
-  int first = 0, last = 0;
   NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+  sensevoice::Groups groups(left, right);
+  auto emit = [&](int start, int end) {
+    [items addObject:segment([group stringByTrimmingCharactersInSet:space], start, end)];
+    [group setString:@""];
+  };
   for (NSUInteger i = 0; i < min(tokens.count, times.count); i++) {
-    int t = lround([times[i] doubleValue] * 1000);
-    if (t < left || t >= right)
-      continue;
     NSString *token = tokens[i];
-    if ([token stringByTrimmingCharactersInSet:space].length) {
-      if (group.length && t - last >= 400) {
-        [items addObject:segment([group stringByTrimmingCharactersInSet:space],
-                                 first, min(right, last + 120))];
-        [group setString:@""];
-      }
-    } else if (!group.length)
-      continue;
-    if (!group.length)
-      first = t;
-    [group appendString:token];
-    last = t;
+    if (groups.accept([times[i] doubleValue],
+                      ![token stringByTrimmingCharactersInSet:space].length, emit))
+      [group appendString:token];
   }
-  if (group.length)
-    [items addObject:segment([group stringByTrimmingCharactersInSet:space],
-                             first, min(right, last + 120))];
+  groups.finish(emit);
   if (!times.count && left == 0 && right == duration &&
       [result[@"text"] length])
     [items addObject:segment(result[@"text"], 0, right)];
@@ -200,21 +186,13 @@ int main(int argc, char **argv) {
   OrtMemoryInfo *mem;
 #endif
   if (mode == "transcribe") {
-    SherpaOnnxOfflineRecognizerConfig c{};
-    c.feat_config.sample_rate = 16000;
-    c.feat_config.feature_dim = 80;
-    c.model_config.sense_voice.model = "model.int8.onnx";
-    c.model_config.sense_voice.language = "zh";
-    c.model_config.tokens = "tokens.txt";
-    c.model_config.num_threads = 4;
+    auto c = sensevoice::config();
 #ifdef PODCAST_PIPELINE_TRACE
     c.model_config.num_threads = argv[4][0] - '0';
     configured = c.model_config.num_threads;
 #endif
     ASR_TIME(c.model_config.num_threads = trace.threads);
-    c.model_config.provider = "cpu";
     ASR_TIME(c.model_config.provider = provider.c_str());
-    c.decoding_method = "greedy_search";
     ASR_TIME(trace.start());
     r = SherpaOnnxCreateOfflineRecognizer(&c);
     ASR_TIME(trace.init = trace.lap());

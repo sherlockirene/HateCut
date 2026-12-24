@@ -118,3 +118,7 @@ CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkg
 ## G2 · Windows 本地语音识别
 
 沿用 scripts/speech-worker.py、SenseVoiceSmall INT8、sherpa-onnx CPU 和 JSON Lines 接口。独立脚本在用户选择后从上游取得固定摘要的模型并准备隔离 Python 环境，CI 仅缓存校验过的归档，安装包不分发权重。显式 asrOnly 配置仅转写，未配置 align 的普通文档仍应拒绝。保留句级时间，不自动排入缺失的字级模型，不覆盖手工字幕或旧配置。首次配置先验证本地加载。桌面与 CLI 使用同一队列，Windows 用安装后的程序、中文路径和真实示例前九秒验收，检查中文关键词、无伪造字级时间和重开不重复。字级对齐另列 G3。
+
+## G2.1 · Windows 原生 ONNX 推理
+
+复用 macOS sherpa-onnx C API 配置、解码、分段及 Rust JSON Lines 调度。Windows 以固定版本 nlohmann/json 处理 UTF-8，用宽路径读入音频。随 NSIS 安装原生进程、运行库、许可和 PowerShell 模型准备脚本。仅从上游获取既有摘要的权重，验证后本机加载成功才创建配置，不覆盖自配适配器。保留旧版配置优先级。测试环境可以用 Python 驱动 CLI，实际子进程仅保留 System32 并验证所选程序。对照原 Mac 程序验证相同音频的分段文字及时间，另测跨窗和异常输入。字级对齐仍在 G3。

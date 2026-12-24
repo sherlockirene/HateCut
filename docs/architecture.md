@@ -180,3 +180,7 @@ Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事�
 `project/text_delete.rs` 解析选中的对齐单元，`project/text_regions.rs` 依据原音实例、音轨和顺序形成连续区间。删除和恢复共用边界归属规则，物理片段拆分及批量引文分组不决定剪口。`project/delete_gaps.rs` 保留历史间隔检查的兼容接口，打开旧工程不会改写音频。正文和侧栏都用 `traces/traceEntries.ts` 按 Rust 返回的 `cutJoin.order` 生成一个可选文本区域。跨记录选区的试听与恢复共用 `project/restore_alignment.rs` 的字符映射和原音定位，只有两端需要局部对齐。见[连续文字删除](spec/2026-12-21-continuous-text-deletion-spec.md)。
 
 `project/deleted_audio.rs` 读取有界原音波形，在序列副本上试听恢复效果。`project/restore_alignment.rs` 核对当前字幕与删除时保存的源帧边界。整处恢复、文字选区恢复和原音相对帧恢复在 `project/timeline_edits.rs` 解析后共用 `Sequence::restore_delete`。剪口计划仅处理单端微调。`project/cut_audio.rs` 把成片坐标与原音显示窗记录在版本化计划里，`timeline/move_trace/cut_audio.rs` 标注同一成片帧的接点并验证同源连续的外缘。剪口与时间线共享 `TimelineWaveform`，读已有局部 PCM 或定位解码对应原轨的短窗口；试听按钮才用共同的成片 WAV 渲染器读取拟定边缘连续保留的一侧，不跨剪口也不写入事务。见[文字选区与原音剪口](spec/2026-12-20-precise-cut-audio-spec.md)。
+
+### Windows 原生语音入口
+
+Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scripts/native-speech/sensevoice.h 共享 sherpa-onnx 配置、解码和时间分组。worker.mm 保留 macOS Foundation、诊断和对齐入口，windows-worker.cpp 适配宽路径和 UTF-8 数据。build-windows-speech.ps1 以 MSVC 构建并将原生运行库和许可证放入 PodcastSpeech，setup-windows-asr.ps1 仅在用户执行后配置模型。测试脚本的 Python 环境不进入应用。[Windows 配置说明](windows-speech.md)

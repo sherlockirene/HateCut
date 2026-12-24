@@ -12,6 +12,7 @@ $desktop = $null
 try {
   python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
   if ($LASTEXITCODE) { throw 'Installed edit regression failed' }
+  & "$root/PodcastSpeech/setup-windows-asr.ps1" -Root "$env:RUNNER_TEMP/本地 模型" -Output "$env:RUNNER_TEMP/asr.json" -Archive "$env:RUNNER_TEMP/sensevoice.tar.bz2"
   python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$env:RUNNER_TEMP/asr.json" "$root/PodcastMedia/ffmpeg.exe"
   if ($LASTEXITCODE) { throw 'Installed CPU transcription failed' }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -39,6 +40,6 @@ try {
   }
   Invoke-Setup "$root\uninstall.exe" @('/S', "_?=$root")
 }
-foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe') {
+foreach ($file in 'podcast-desktop.exe','podcastctl.exe','PodcastMedia\ffmpeg.exe','PodcastMedia\ffprobe.exe','PodcastSpeech\podcast-speech.exe','PodcastSpeech\onnxruntime.dll') {
   if (Test-Path "$root\$file") { throw "Uninstall left $file" }
 }
