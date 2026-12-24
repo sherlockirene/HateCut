@@ -80,3 +80,9 @@ A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执�
 ### B · 目录与只读安全验收
 
 [Windows 运行复验](https://github.com/sherlockirene/HateCut/actions/runs/51503009718) 的窗口、CLI 和 8 个用例均通过。复用 Tauri 已锁定的 dirs 库读取 Windows LocalAppData，按发行标识分区。保留 Mac 原数据、缓存目录和外部 Codex 安装位置。Windows 桌面和 CLI 的 storage inspect 共用只读清单，仅汇总本发行版管理的目录，清理、重置、卸载均拒绝。不得跟随目录联接，不依赖环境变量覆盖系统目录。测试只在临时根构造目录联接、目录替换和外部哨兵文件。
+
+### C · Windows 媒体工具与剪辑回归
+
+[B 阶段复验](https://github.com/sherlockirene/HateCut/actions/runs/51506747259) 通过 14 项测试。沿用 Rust 共享 FFmpeg 进程接口，Windows 优先查找可执行文件旁 PodcastMedia，其次查找 PATH 中的绝对目录。只选择同目录完整的 ffmpeg.exe 和 ffprobe.exe，不拼接两个残缺安装。Windows 尚无签名媒体组件，独立工具不申请 Mac 组件目录锁。Mac 查找顺序与组件使用锁不变。
+
+CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/Gyan/FFmpeg/Essentials/8.1.1/Gyan.FFmpeg.Essentials.installer.yaml) 固定的 Gyan Essentials 8.1.1 和 SHA-256，核对发布资产摘要。仅用作测试依赖，不进入产品分发。复用 media_cli 的多轨 MKV、SRT、源轨与成片导出、试听、撤销及工程打包重连测试。另在隔离 PATH 下验证缺件与恢复。音频设备、跨盘迁移和分发许可单独验收。

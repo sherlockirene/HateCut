@@ -37,3 +37,13 @@ test("Windows 执行存储边界和真实 CLI 只读盘点回归", () => {
   expect(workflow).toContain("--test windows_storage_cli");
   expect(workflow).toContain("--lib storage::boundaries");
 });
+
+test("Windows 校验媒体工具包并运行实际剪辑与导出", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("Get-FileHash");
+  expect(workflow).toContain("MEDIA_TOOL_MISSING");
+  expect(workflow).toContain("--test media_cli");
+  expect(workflow).toContain("multitrack_subtitles_edit_preview_export_and_undo_round_trip");
+  expect(workflow).toContain("exports_use_the_edited_sequence_and_never_ignore_scope_flags");
+  expect(workflow).toContain("project_document_backup_cache_and_portable_media");
+});

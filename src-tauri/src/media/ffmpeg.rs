@@ -10,6 +10,44 @@ fn io_error(error: std::io::Error) -> Error {
     Error::new("MEDIA_IO", error.to_string())
 }
 
+// Windows currently uses standalone tools only, outside the component installer.
+pub(crate) fn usage_guard() -> Result<Option<std::fs::File>> {
+    #[cfg(windows)]
+    return Ok(None);
+    #[cfg(not(windows))]
+    crate::components::usage_guard()
+}
+
+#[cfg(any(windows, test))]
+fn windows_tool(tool: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let name = match tool {
+        "ffmpeg" => "ffmpeg.exe",
+        "ffprobe" => "ffprobe.exe",
+        _ => return None,
+    };
+    dirs.into_iter()
+        .find(|dir| {
+            dir.is_absolute()
+                && dir.join("ffmpeg.exe").is_file()
+                && dir.join("ffprobe.exe").is_file()
+        })
+        .map(|dir| dir.join(name))
+}
+
+#[cfg(windows)]
+pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> {
+    let bundled = std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name("PodcastMedia"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    windows_tool(
+        tool,
+        bundled.into_iter().chain(std::env::split_paths(&path)),
+    )
+    .into_iter()
+}
+
+#[cfg(not(windows))]
 pub(crate) fn executables(tool: &str) -> impl Iterator<Item = PathBuf> + '_ {
     let system_paths = [
         PathBuf::from("/opt/homebrew/bin"),
@@ -35,7 +73,7 @@ fn tool_missing(tool: &str) -> Error {
 }
 
 pub(crate) fn run(tool: &str, args: &[&std::ffi::OsStr]) -> Result<Output> {
-    let _usage = crate::components::usage_guard()?;
+    let _usage = usage_guard()?;
     for executable in executables(tool) {
         match Command::new(executable).args(args).output() {
             Ok(output) if output.status.success() => return Ok(output),
@@ -65,7 +103,7 @@ pub(crate) fn encode_pcm(
     write_pcm: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
-    let _usage = crate::components::usage_guard()?;
+    let _usage = usage_guard()?;
     for executable in executables("ffmpeg") {
         let mut child = match Command::new(executable)
             .args(args)
@@ -108,7 +146,7 @@ pub(crate) fn decode_pcm<T>(
     read_pcm: impl FnOnce(&mut dyn Read) -> Result<T>,
 ) -> Result<T> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
-    let _usage = crate::components::usage_guard()?;
+    let _usage = usage_guard()?;
     for executable in executables("ffmpeg") {
         let mut child = match Command::new(executable)
             .args(args)
@@ -196,6 +234,26 @@ pub(crate) fn extract_audio(input: &Path) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_tools_require_one_complete_absolute_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundled = tmp.path().join("内置 工具");
+        let system = tmp.path().join("bin");
+        for dir in [&bundled, &system] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let find = |tool| windows_tool(tool, [PathBuf::from("."), bundled.clone(), system.clone()]);
+        std::fs::write(bundled.join("ffmpeg.exe"), []).unwrap();
+        std::fs::write(system.join("ffprobe.exe"), []).unwrap();
+        assert_eq!(find("ffmpeg"), None);
+        assert_eq!(find("ffprobe"), None);
+        std::fs::write(system.join("ffmpeg.exe"), []).unwrap();
+        assert_eq!(find("ffmpeg"), Some(system.join("ffmpeg.exe")));
+        std::fs::write(bundled.join("ffprobe.exe"), []).unwrap();
+        assert_eq!(find("ffprobe"), Some(bundled.join("ffprobe.exe")));
+        assert_eq!(find("ffmpeg"), Some(bundled.join("ffmpeg.exe")));
+    }
 
     #[test]
     fn extracts_a_real_mkv_and_reports_a_container_without_audio() {

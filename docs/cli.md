@@ -169,6 +169,8 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
+Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
+
 除帮助、版本、Agent 的本机集成与 Skill 管理命令、project current、project create 的目录模式、project from-audio、media probe 和 mark types 外，以下命令都需要 `--project PATH`。示例省略此前缀。
 
 | 命令 | 输入与结果 |

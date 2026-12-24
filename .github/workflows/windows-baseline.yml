@@ -84,3 +84,57 @@ jobs:
       - name: Verify storage boundaries and directory junction rejection
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib storage::boundaries
+      - name: Prepare pinned FFmpeg pair for tests only
+        id: media
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $dest = Join-Path $env:RUNNER_TEMP '媒体 工具'
+          Invoke-WebRequest -Uri 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip' -OutFile $zip -MaximumRetryCount 2
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '6F58CE889F59C311410F7D2B18895B33C03456463486F3B1EBC93D97A0F54541') {
+            throw 'FFmpeg archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dest
+          $bin = Join-Path $dest 'ffmpeg-8.1.1-essentials_build/bin'
+          foreach ($name in 'ffmpeg.exe','ffprobe.exe') {
+            & (Join-Path $bin $name) -version
+            if ($LASTEXITCODE -ne 0) { throw "$name failed" }
+          }
+          $bin >> $env:GITHUB_PATH
+          "bin=$bin" >> $env:GITHUB_OUTPUT
+      - name: Check missing tool and recovery without PATH
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        shell: pwsh
+        env:
+          MEDIA_BIN: ${{ steps.media.outputs.bin }}
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP '独立 CLI'
+          $tools = New-Item -ItemType Directory -Path (Join-Path $folder 'PodcastMedia') -Force
+          $cli = Join-Path $folder 'podcastctl.exe'
+          Copy-Item .\src-tauri\target\debug\podcastctl.exe $cli
+          Copy-Item (Join-Path $env:MEDIA_BIN 'ffprobe.exe') $tools.FullName
+          $sample = Resolve-Path .\src-tauri\resources\intro-demo\recording.flac
+          $env:PATH = ''
+          $missing = & $cli media probe --input $sample | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 1 -or $missing.error.code -ne 'MEDIA_TOOL_MISSING') { throw "Unexpected result: $missing" }
+          Copy-Item (Join-Path $env:MEDIA_BIN 'ffmpeg.exe') $tools.FullName
+          $probe = & $cli media probe --input $sample | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$probe.ok -or !$probe.result.tracks.Count) { throw "Probe failed: $probe" }
+      - name: Test tool selection and MKV extraction
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib media::ffmpeg
+      - name: Import tracks, edit subtitles, preview, export WAV, undo and relink
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        timeout-minutes: 15
+        run: >-
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol
+          --test media_cli -- --exact
+          cli_probes_all_tracks_and_registers_sources_without_resetting_project
+          multitrack_subtitles_edit_preview_export_and_undo_round_trip
+          exports_use_the_edited_sequence_and_never_ignore_scope_flags
+          project_document_backup_cache_and_portable_media
+          waveform_reports_measured_peaks_with_silence_before_delayed_track
+          prepared_pcm_is_reused_across_processes_and_edit_revisions
+          waveform_edit_reopens_undoes_and_exports_the_same_samples_as_preview
+          moving_audio_changes_playback_samples_and_undo_restores_the_old_sequence
