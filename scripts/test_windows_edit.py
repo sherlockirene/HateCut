@@ -15,7 +15,7 @@ def exercise(cli, demo, folder):
     original = hashlib.sha256(source.read_bytes()).digest()
     env = dict(os.environ, PODCAST_SPEECH_CONFIG=str(folder / "missing.json"))
     if os.name == "nt":
-        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        env["PATH"] = str(Path(os.environ["SYSTEMROOT"]) / "System32")
     prefix = [str(cli)]
 
     def run(*args, failure=None):
