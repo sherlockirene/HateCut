@@ -82,7 +82,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     }, error => {
       if (!mounted.current) return;
       setPausing(false);
-      if ((error as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target: "all" });
+      if ((error as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target: download.id === "speech" ? "all" : download.id });
       else report(error);
     });
   }, [result]);
@@ -241,22 +241,23 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   }
   const windows = state?.windowsSpeech;
   const unavailable = platformIssue(state);
-  async function manageWindows(op: "setup" | "repair" | "remove") {
+  async function manageWindows(op: "setup" | "install" | "repair" | "remove", id: Id | "speech" = "speech") {
     if (running || !state) return;
     setConfirm(undefined);
+    setPlan(undefined);
     setPaused(undefined);
     setError("");
     try {
-      const next = await runSpeechDownload(op, state);
+      const next = await runSpeechDownload(op, state, id);
       if (!mounted.current || !next) return;
       setState(next);
-      if (op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
+      if (id === "speech" && op !== "remove" && next.windowsSpeech?.installed && ready.current && !next.override) {
         ref.current?.close();
         ready.current();
       }
     } catch (e) {
       if (!mounted.current) return;
-      if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target: "all" });
+      if ((e as { code?: string })?.code === "COMPONENT_PAUSED") setPaused({ target: id === "speech" ? "all" : id });
       else report(e);
     }
   }
@@ -396,6 +397,12 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
 
   async function apply(target: Target, remove = false, checked?: State, activate?: AsrId) {
     if (running || choosing || (!checked && disabled)) return;
+    if (windows && target !== "all") {
+      const model = items.find(item => item.id === target);
+      const op = remove ? "remove" : model?.installed ? "repair" : "install";
+      if (model?.actions?.includes(op)) await manageWindows(op, target);
+      return;
+    }
     const initial = checked ?? state;
     const initialItems = checked ? rows(checked) : items;
     const initialInstalled = checked ? installedIds(initialItems) : installed;
@@ -517,10 +524,11 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
   function renderRow(item: Item) {
     const { id, installed: present, version, bytes, progress, available } = item;
     const pendingRepair = needsModelRepair(item);
-    const removalReason = state?.removalBusy || item.removeBlocked;
+    const removalReason = state?.removalBusy || item.removeBlocked ||
+      (windows && !item.actions?.includes("remove") ? item.actionBlocked || "不可单独移除" : undefined);
     const row = options[id];
     const { name, icon: Icon, description } = row;
-    const asr = isAsr(id) ? asrPresentation({ ...item, id, needsRepair: pendingRepair },
+    const asr = !windows && isAsr(id) ? asrPresentation({ ...item, id, needsRepair: pendingRepair },
       state?.asrModel, profiles) : undefined;
     const asrId = isAsr(id) ? id : undefined;
     const readyToEnable = !state?.override && profiles?.override !== true &&
@@ -534,7 +542,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     const working = !windows && ((!switching && busy === id) || (batching && !!progress));
     const mayRequest = (referenceLocked || referenceLocalOnly) && id !== "media" && !present;
     const repairNeedsRuntime = present && needsRuntime && modelQueue(id, installed)[0] === "runtime" && id !== "runtime";
-    const blocked = repairNeedsRuntime || (!mayRequest && !canInstall(modelQueue(id, installed)));
+    const blocked = windows ? !item.actions?.includes(present ? "repair" : "install") :
+      repairNeedsRuntime || (!mayRequest && !canInstall(modelQueue(id, installed)));
     const percent = progress?.total ? Math.min(100, Math.floor(100 * progress.received / progress.total)) : undefined;
     const phase = progress?.phase === "load" ? "加载自检" : progress?.phase === "verify" ? "校验中" :
       progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
@@ -554,7 +563,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         : <small className="component-provider">—</small>}
       <small className="component-size" title={item.borrowed ? "正式版已有文件，开发版不重复占用空间" : present ? "已占用空间" : "下载大小"}>{formatCacheBytes(present ? bytes : available?.download)}</small>
       <div className="component-actions">
-        {windows ? <small>随语音组件管理</small> : borrowed ? (item.borrowed && asr?.action === "启用" && asrId ?
+        {windows && !item.actions?.length ? <small>{item.actionBlocked ?? "随语音组件管理"}</small> : borrowed ? (item.borrowed && asr?.action === "启用" && asrId ?
           <button type="button" disabled={disabled || !profiles || !readyToEnable}
             onClick={() => void loadProfiles(asrProfiles[asrId], true)}>启用</button> :
           item.borrowed ? <small>只读</small> : null) : batching ? null : working ? <button type="button" onClick={() => {
@@ -593,7 +602,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
               </button>}
           </>}
       </div>
-      {confirm === id && <small className="component-action-note">
+      {confirm === id && (!windows || item.actions?.includes("remove")) && <small className="component-action-note">
         仅移除「{name}」，不会删除项目、录音或其他模型。
       </small>}
       {plan === id && installingToEnable && <small className="component-action-note">
@@ -651,7 +660,10 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
             void request("pause", "setup").catch(e => { setPausing(false); report(e); });
           }}>暂停全部</button> : windows ? <>
           {!state?.override && <button type="button" className="component-primary" disabled={disabled}
-            onClick={() => void manageWindows(windows.installed || windows.needsRepair ? "repair" : "setup")}>
+            onClick={() => {
+              if (paused && paused.target !== "all") requestInstall(paused.target);
+              else void manageWindows(windows.installed || windows.needsRepair ? "repair" : "setup");
+            }}>
             {paused ? "继续" : windows.installed || windows.needsRepair ? "校验并修复" : "下载并安装"}</button>}
           {(windows.installed || windows.needsRepair) && <button type="button" disabled={disabled}
             onClick={() => confirm === "sensevoice" ? void manageWindows("remove") : setConfirm("sensevoice")}>
@@ -665,8 +677,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       </div>
       {windows && <>
         {download && progress && <progress aria-label="模型下载进度" value={progress.received} max={progress.total} />}
-        <p>转写、字级对齐和智能标点模型一起安装、校验和移除。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
-        {confirm === "sensevoice" && <p>仅移除应用管理的语音模型，保留工程、录音和文稿。
+        <p>转写与字级对齐一起管理。语音检测和智能标点可单独安装或移除。{state?.override && "当前使用自定义配置，安装程序不会覆盖它。"}</p>
+        {confirm === "sensevoice" && <p>移除全部受管语音模型，保留工程、录音和文稿。
           <button type="button" onClick={() => setConfirm(undefined)}>取消</button></p>}
       </>}
       {borrowed && <p role={borrowed.issue ? "alert" : undefined}>{borrowed.issue ??

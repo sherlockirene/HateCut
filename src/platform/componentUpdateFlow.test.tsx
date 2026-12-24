@@ -287,3 +287,44 @@ it("Windows 在新页面暂停后仍可继续原下载", async () => {
   await press("继续");
   expect(panel.element.allText).toContain("语音模型已安装");
 });
+
+it("Windows 复用单项安装和移除确认，不触发整包操作", async () => {
+  let installed = false;
+  fixture.invoke.mockImplementation(async (_, { op }) => {
+    if (op === "install") installed = true;
+    if (op === "remove") installed = false;
+    return { override: false, windowsSpeech: { installed: true, download: 0 },
+      models: [{ id: "vad", installed, bytes: 10, version: "1",
+        actions: installed ? ["repair", "remove"] : ["install"], dependencies: ["speech"],
+        available: { version: "1", urls: [], bytes: 10, download: 10, required: 20 } }] };
+  });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  await press("安装语音检测");
+  expect(requests()[requests().length - 1][1]).toMatchObject({ op: "install", id: "vad" });
+  await press("移除语音检测");
+  expect(requests()[requests().length - 1][1]).toMatchObject({ op: "list" });
+  await press("确认移除");
+  expect(requests()[requests().length - 1][1]).toMatchObject({ op: "remove", id: "vad" });
+});
+
+it("Windows 跨页面暂停智能标点后继续单项下载", async () => {
+  const task = deferred<unknown>();
+  const local = { override: false, models: [{ id: "punctuate", bytes: 0, installed: false,
+    actions: ["install"], available: { urls: [], version: "1", download: 10, bytes: 10, required: 20 } }],
+    windowsSpeech: { installed: true, download: 10, progress: { received: 3, total: 10 } } };
+  fixture.invoke.mockResolvedValueOnce(local).mockReturnValueOnce(task.promise)
+    .mockResolvedValueOnce(local).mockResolvedValueOnce(local);
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  await press("安装智能标点");
+  await panel.render(null);
+  await panel.render(<ComponentManager />);
+  await press("查看下载进度 30%");
+  await press("暂停全部");
+  await act(async () => task.reject({ code: "COMPONENT_PAUSED" }));
+  await press("继续");
+  expect(requests().map(([, args]) => [args.op, args.id])).toEqual([
+    ["list", ""], ["install", "punctuate"], ["pause", "setup"], ["install", "punctuate"],
+  ]);
+});

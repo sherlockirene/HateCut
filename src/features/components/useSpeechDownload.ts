@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { requestComponent, type ComponentCatalog } from "../../platform/nativeComponents";
+import { requestComponent, type ComponentCatalog, type ComponentId } from "../../platform/nativeComponents";
 
-type Operation = "setup" | "repair" | "remove";
-type Task = { op: Operation; catalog: ComponentCatalog; result: Promise<ComponentCatalog> };
+type Operation = "setup" | "install" | "repair" | "remove";
+type Task = { id: ComponentId | "speech"; op: Operation; catalog: ComponentCatalog; result: Promise<ComponentCatalog> };
 let active: Task | undefined;
 const listeners = new Set<() => void>();
 
@@ -21,10 +21,10 @@ export function useSpeechDownload() {
 }
 
 // One native transaction can outlive both the project and the home dialog.
-export async function runSpeechDownload(op: Operation, catalog: ComponentCatalog) {
+export async function runSpeechDownload(op: Operation, catalog: ComponentCatalog, id: Task["id"] = "speech") {
   if (active) return;
-  const result = requestComponent(op, "speech");
-  publish({ op, catalog, result });
+  const result = requestComponent(op, id);
+  publish({ id, op, catalog, result });
   let polling = false;
   let finished = false;
   const timer = globalThis.setInterval(async () => {
@@ -32,7 +32,7 @@ export async function runSpeechDownload(op: Operation, catalog: ComponentCatalog
     polling = true;
     try {
       const next = await requestComponent("list");
-      if (!finished) publish({ op, catalog: next, result });
+      if (!finished) publish({ id, op, catalog: next, result });
     } catch { /* The native operation reports failures. */ }
     finally { polling = false; }
   }, 900);
