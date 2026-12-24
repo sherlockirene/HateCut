@@ -236,14 +236,14 @@ pub fn run() {
         .build(context)
         .expect("failed to start the podcast desktop application");
     mark(Step::Built);
-    app.run(move |app, event| {
+    app.run(move |_app, event| {
         if matches!(event, tauri::RunEvent::Ready) {
             mark(Step::Ready);
             #[cfg(feature = "startup-diagnostics")]
-            startup::observe(app.clone());
+            startup::observe(_app.clone());
         }
         #[cfg(all(target_os = "macos", feature = "startup-diagnostics"))]
-        trial.event(app, &event);
+        trial.event(_app, &event);
         #[cfg(all(target_os = "macos", debug_assertions))]
         if matches!(&event, tauri::RunEvent::Exit) {
             agent::demo::release();
@@ -252,7 +252,7 @@ pub fn run() {
         if let tauri::RunEvent::Opened { urls } = event {
             for url in urls {
                 if let Ok(path) = url.to_file_path() {
-                    project_commands::open_event(app, path);
+                    project_commands::open_event(_app, path);
                 }
             }
         }

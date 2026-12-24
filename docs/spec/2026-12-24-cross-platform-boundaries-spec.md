@@ -6,7 +6,7 @@
 
 ## 耦合清单
 
-路径相对于仓库根，Rust 路径相对于 `src-tauri/src/`。按调用链选取入口，行号用于定位当前版本。下表区分源码已知行为与待验证的系统差异，尚无 Windows 编译结果。
+路径相对于仓库根，Rust 路径相对于 `src-tauri/src/`。按调用链选取入口，行号用于定位当前版本。下表区分源码已知行为与待验证的系统差异，首次 Windows 检查结果见 A 节。
 
 | 位置 | 现状与影响 | 处置 |
 | --- | --- | --- |
@@ -37,6 +37,8 @@ cargo check --manifest-path src-tauri/Cargo.toml --locked --tests
 ```
 
 - 以实际目标编译结果判断阻塞项。区分 cfg! 运行时判断和 #[cfg] 编译隔离。检查生成资源、文件关联、启动参数、第二次启动聚焦。macOS 自动准备继续覆盖旧 Node、中英文环境和 Bash 3.2。
+
+[首次 Windows x64 检查](https://github.com/sherlockirene/HateCut/actions/runs/51498521821) 在 1ed94e8 上通过 TypeScript、Vite 和上述两条 Cargo 检查。发现三条独立 Rust 警告，涉及启动区间报告、事件回调参数与 Unix 测试辅助函数。后续 Windows 基线将未使用变量和死代码视为错误。此检查未链接可执行文件，也未运行测试或启动应用。
 
 ### B · 先保证数据位置和删除边界
 

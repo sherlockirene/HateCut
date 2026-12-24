@@ -594,7 +594,7 @@ pub(super) fn action(dir: &Path, op: &str, id: &str, input: Option<&str>) -> Res
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn registry_at(
     dir: &Path,
     change: Option<&str>,

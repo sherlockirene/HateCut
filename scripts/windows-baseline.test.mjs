@@ -12,3 +12,11 @@ test("Windows 基线直接检查前端、桌面、CLI 和测试目标，不依�
   }
   expect(workflow).not.toMatch(/with-source-tools|pnpm run build|continue-on-error: true/);
 });
+
+test("Windows 编译将未使用变量和死代码视为错误，并使用 Node 24 版操作", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("RUSTFLAGS: -Dunused-variables -Ddead-code");
+  for (const [action, major] of [["actions/checkout", 7], ["actions/setup-node", 7], ["pnpm/action-setup", 6]]) {
+    expect(workflow).toMatch(new RegExp(`${action}@[a-f0-9]{40} # v${major}\\.`));
+  }
+});

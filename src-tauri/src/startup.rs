@@ -136,6 +136,7 @@ impl Record {
         }
     }
 
+    #[cfg(any(target_os = "macos", feature = "startup-diagnostics"))]
     fn gaps(&self, out: &mut String) {
         #[cfg(target_os = "macos")]
         use Step::*;
@@ -225,6 +226,7 @@ impl Record {
             }
             line(&mut text, name, value);
         }
+        #[cfg(any(target_os = "macos", feature = "startup-diagnostics"))]
         self.gaps(&mut text);
         // A webview reload belongs to another navigation. Never identify its
         // first frame with this process's startup.
