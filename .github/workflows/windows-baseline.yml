@@ -178,7 +178,7 @@ jobs:
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol
           --lib -- retained_project_directory retained_space_counts retained_indexed_reuses_hits
-          retained_low_water windows_connection_rejects agent::foreground:: --test-threads=1
+          retained_low_water windows_pipe_launcher windows_connection_rejects agent::foreground:: --test-threads=1
       - name: Check decoder reuse across speech, playback and cancellation
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol

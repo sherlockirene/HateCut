@@ -13,9 +13,13 @@ use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::{Duration, Instant},
 };
+
+#[cfg(not(windows))]
+use std::process::{Command, Stdio};
+#[cfg(windows)]
+mod windows_launch;
 
 const EXTENSION: &str = "hatecut-speech-request";
 const VALID_FOR: Duration = Duration::from_secs(120);
@@ -160,14 +164,7 @@ fn launch(path: &Path, deadline: Instant) -> bool {
     let Some(desktop) = super::windows_bundle::desktop() else {
         return false;
     };
-    Command::new(&desktop)
-        .arg(path)
-        .current_dir(desktop.parent().unwrap())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
+    windows_launch::spawn(&desktop, path)
 }
 
 #[cfg(not(windows))]
