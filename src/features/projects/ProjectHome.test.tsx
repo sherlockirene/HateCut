@@ -11,6 +11,7 @@ test("首页展示历史项目与管理入口，删除须明确确认", () => {
   expect(html).toContain("访谈 A");
   expect(html).toContain("新建项目");
   expect(html).toContain("打开项目");
+  expect(html).toMatch(/title="打开项目 \((Ctrl\+|⌘)O\)"/);
   expect(html).toContain("1.5 KB");
   expect(html).not.toContain("清空缓存");
   expect(html).not.toContain("删除项目文件");

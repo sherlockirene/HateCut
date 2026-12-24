@@ -1,8 +1,14 @@
+import { windowsKeyboard } from "../../platform/hostCapabilities";
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import type { SourceTrack, WaveActions } from "../../shared/multitrack";
 import type { TextSelection } from "../manuscript/selection/useTextSelection";
 import type { useManuscriptMove } from "../manuscript/selection/useManuscriptMove";
 import type { useDraftCommands } from "./useDraftCommands";
+
+function modalOpen() {
+  return typeof document !== "undefined" &&
+    document.querySelector('dialog[open], [role="alertdialog"], [role="dialog"][aria-modal="true"]');
+}
 
 type Transport = { play?: () => void; mark?: (point: "start" | "end") => void };
 
@@ -25,6 +31,7 @@ export function useEditorShortcuts(transport: Transport, { commands, move, selec
           event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('select, textarea, input:not([type=range]), audio, video, [contenteditable]:not(.tiptap), [role="alertdialog"], .cut-audio')) return;
+      if (modalOpen()) return;
       const { play, mark } = transportKeys.current;
       const key = event.key.toLowerCase();
       if (mark && (key === "i" || key === "o")) {
@@ -43,8 +50,8 @@ export function useEditorShortcuts(transport: Transport, { commands, move, selec
   const { copy, paste, canPaste, remove } = commands;
   const { cutSelection, pastingCut, cancelCut, cutMainSelection, pasteMainSelection } = move;
   return function handleKeys(event: KeyboardEvent) {
-    if (event.altKey || event.nativeEvent.isComposing ||
-        event.target instanceof Element && event.target.closest('input, textarea, select, [role="alertdialog"]')) return;
+    if (event.defaultPrevented || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || modalOpen() ||
+        event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not(.tiptap), [role="alertdialog"]')) return;
     const key = event.key.toLowerCase();
     if (key === "escape" && cutSelection && !pastingCut.current) {
       cancelCut();
@@ -61,10 +68,12 @@ export function useEditorShortcuts(transport: Transport, { commands, move, selec
       return;
     }
     if (event.metaKey || event.ctrlKey) {
-      if (key === "z") {
+      const redoAlias = key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey && windowsKeyboard();
+      if (key === "z" || redoAlias) {
+        const redo = event.shiftKey || redoAlias;
         event.preventDefault();
-        if (waveActions) { if (!waveActions.busy) (event.shiftKey ? waveActions.redo : waveActions.undo)(); }
-        else travel(revision + (event.shiftKey ? 1 : -1));
+        if (waveActions) { if (!waveActions.busy) (redo ? waveActions.redo : waveActions.undo)(); }
+        else travel(revision + (redo ? 1 : -1));
       } else if (key === "c" || key === "x" || key === "v") {
         if (key === "v" && !canPaste) return;
         if (key === "x" && !canEdit) return;

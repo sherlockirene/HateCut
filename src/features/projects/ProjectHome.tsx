@@ -1,4 +1,4 @@
-import { HostContext } from "../../platform/hostCapabilities";
+import { HostContext, shortcut } from "../../platform/hostCapabilities";
 import { copyStartup, homeCommitted } from "../../platform/startup";
 import StorageDialog from "./storage/StorageDialog";
 import UpdateDialog from "../updates/UpdateDialog";
@@ -166,7 +166,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
           <button ref={newProjectButton} type="button" className="project-new" disabled={busy} onClick={onImport}>
             <Plus size={16} aria-hidden />新建项目
           </button>
-          {onPick && <button type="button" disabled={busy} onClick={() => void act(onPick)}>
+          {onPick && <button type="button" disabled={busy} title={`打开项目 (${shortcut("O")})`} onClick={() => void act(onPick)}>
             <FolderOpen size={15} aria-hidden />打开项目…
           </button>}
           {onTryExample && <button type="button" disabled={busy || creating} title="打开一份可自由剪辑和导出的虚构访谈"

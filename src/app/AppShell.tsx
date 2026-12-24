@@ -236,6 +236,7 @@ export default function AppShell() {
   }
 
   async function pickProject() {
+    if (opening.current) return;
     opening.current++;
     try {
       const path = await chooseDesktopProjectFile(projectType, projectExtensions);
@@ -268,10 +269,10 @@ export default function AppShell() {
     const subscription = listenForDesktopProjectOpen(() => void receive());
     void subscription.then(() => receive(), () => {});
     function key(event: KeyboardEvent) {
-      if (event.target instanceof Element && event.target.closest('[role="alertdialog"]')) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
-        if (document.querySelector("dialog[open]")) return;
+        if (event.repeat || blockedIntake()) return;
         void pickProject().catch((failure) => setListError(projectError(failure)));
       }
     }

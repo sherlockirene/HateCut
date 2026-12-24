@@ -1,3 +1,4 @@
+import { redoShortcut, shortcut } from "../../../platform/hostCapabilities";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, AudioLines, Copy, FileCheck2, FileText, PanelLeft, PanelRight, Redo2, Scissors, SquareArrowOutUpRight, Undo2 } from "lucide-react";
 import { AppearanceControl } from "../../../shared/theme/AppearanceControl";
@@ -42,8 +43,8 @@ export function EditorToolbar({ layout, title, subtitle, onHome, versionControl,
           {subtitle && <span>{subtitle}</span>}</div>
       </div>
       {(!sourceTrack || waveActions) && <div className="editor-history">
-        <button onClick={() => actions.undo()} disabled={actions.busy || !actions.canUndo} aria-label="撤销" title="撤销"><Undo2 size={16} /></button>
-        <button onClick={() => actions.redo()} disabled={actions.busy || !actions.canRedo} aria-label="重做" title="重做"><Redo2 size={16} /></button>
+        <button onClick={() => actions.undo()} disabled={actions.busy || !actions.canUndo} aria-label="撤销" title={`撤销 (${shortcut("Z")})`}><Undo2 size={16} /></button>
+        <button onClick={() => actions.redo()} disabled={actions.busy || !actions.canRedo} aria-label="重做" title={`重做 (${redoShortcut()})`}><Redo2 size={16} /></button>
       </div>}
       <div className="editor-tools">
         {guide && <CodexGuide recommendation={guide} />}
