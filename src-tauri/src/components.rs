@@ -91,9 +91,10 @@ fn source_error() -> Error {
     )
 }
 fn root() -> Result<PathBuf> {
-    let home = std::env::home_dir().ok_or_else(source_error)?;
-    let dir = crate::distribution::support_root(&home).join("components");
-    if crate::distribution::REFERENCE {
+    let dir = crate::distribution::AppDirs::current()
+        .map_err(|_| source_error())?
+        .components();
+    if cfg!(windows) || crate::distribution::REFERENCE {
         crate::storage::check(&dir)?;
     }
     Ok(dir)

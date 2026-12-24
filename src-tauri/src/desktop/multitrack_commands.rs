@@ -215,14 +215,13 @@ pub async fn multitrack_create_from_media(
     input: PathBuf,
     document: Option<TrackDocument>,
 ) -> Result<CreatedSource> {
-    use tauri::Manager;
-    let root = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| Error::new("PROJECT_IO", error.to_string()))?
+    let root = crate::distribution::AppDirs::desktop(&app)
+        .map_err(|error| Error::new("PROJECT_IO", error.message))?
         .join("sources");
     task(move || {
         let error = |error: std::io::Error| Error::new("PROJECT_IO", error.to_string());
+        #[cfg(windows)]
+        crate::storage::check(&root)?;
         std::fs::create_dir_all(&root).map_err(error)?;
         let folder = tempfile::Builder::new()
             .prefix("source-")

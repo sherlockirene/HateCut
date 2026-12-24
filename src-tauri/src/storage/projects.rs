@@ -126,7 +126,7 @@ fn row(id: &str, path: &Path, home: &Path, scoped: Option<&str>) -> Result<Optio
     if !root.is_dir() {
         return Ok(None);
     }
-    let app = home.join("Library/Application Support").join(ID);
+    let app = AppDirs::resolve(home, ID)?.data;
     let internal = path.starts_with(&app)
         || path.starts_with(home.join(".local/share/podcast-desktop"))
         || ["Caches", "WebKit", "HTTPStorages", "Logs"]

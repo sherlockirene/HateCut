@@ -4,12 +4,6 @@ use super::{
     *,
 };
 
-fn components(home: &Path, id: &str) -> PathBuf {
-    home.join("Library/Application Support")
-        .join(id)
-        .join("components")
-}
-
 pub(super) fn check_action(scope: Option<&str>, op: &str) -> Result<()> {
     if scope.is_some() && !matches!(op, "inspect" | "clean" | "downloads") {
         return Err(Error::new(
@@ -37,7 +31,7 @@ pub(super) fn run(home: &Path, id: &str, op: &str, apply: bool) -> Result<Value>
             &mut None,
         )
         .map(|r| r.0),
-        "downloads" => optional::downloads(&components(home, id), apply),
+        "downloads" => optional::downloads(&AppDirs::resolve(home, id)?.components(), apply),
         _ => Err(Error::new(
             "STORAGE_ARGUMENT",
             "请指定 inspect 或 downloads。",
@@ -59,9 +53,10 @@ pub(super) fn inventory(
     known: &[String],
 ) -> Result<(Vec<Row>, u64, u64)> {
     let library = home.join("Library");
-    let support = library.join("Application Support").join(id);
-    let installed = components(home, id);
-    let cache = library.join("Caches").join(id);
+    let dirs = AppDirs::resolve(home, id)?;
+    let installed = dirs.components();
+    let support = dirs.data;
+    let cache = dirs.cache;
     let network_cache = cache.join("WebKit/NetworkCache");
     let mut seen = HashSet::new();
     let mut rows = optional::rows(&installed, false)?;

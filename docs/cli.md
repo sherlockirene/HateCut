@@ -565,7 +565,9 @@ podcastctl components remove --id media
 
 ## macOS 存储与卸载
 
-公开参考版和公开正式版的 `storage inspect` 仅盘点本版本，返回 `scoped: true`、`bytes`、`projectBytes`、`cleanableBytes` 和 `items[]`（`id`、`name`、`note`、`group`、`paths`、`bytes`）。无窗口的 CLI 不统计外部项目缓存、不清理 WebKit；`storage downloads` 可预览本版本的中断下载，显式 `--apply` 才放弃断点。共享 CLI 和技能不计入总量。公开两版拒绝全量 `models`、`reset`、`uninstall`（`STORAGE_SCOPE`），模型在「模型与组件」管理。以下旧版兼容命令仅适用于非公开构建。
+Windows 仅支持只读 `storage inspect`，按系统 LocalAppData 下的发行标识统计 components、sources、Examples 和 Caches 四个目录，不含外部工程与 WebView 数据。所有条目为 locked，cleanableBytes 为 0；其他存储操作或传入 --apply 返回 STORAGE_SCOPE。
+
+macOS 公开参考版和公开正式版的 `storage inspect` 仅盘点本版本，返回 `scoped: true`、`bytes`、`projectBytes`、`cleanableBytes` 和 `items[]`（`id`、`name`、`note`、`group`、`paths`、`bytes`）。无窗口的 CLI 不统计外部项目缓存、不清理 WebKit；`storage downloads` 可预览本版本的中断下载，显式 `--apply` 才放弃断点。共享 CLI 和技能不计入总量。公开两版拒绝全量 `models`、`reset`、`uninstall`（`STORAGE_SCOPE`），模型在「模型与组件」管理。以下旧版兼容命令仅适用于非公开构建。
 
 不传工程路径。以下命令只预览，返回 `items[]`（`name`、`path`、`bytes`）、合计 `bytes` 和 `applied`。按文件逻辑长度统计，嵌套路径及同一设备上的同一 inode 只计一次；实际释放量可能受其他硬链接、文件系统共享块和快照影响。
 

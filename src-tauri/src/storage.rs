@@ -4,6 +4,7 @@ mod scoped;
 mod selection;
 mod webkit;
 
+use crate::distribution::AppDirs;
 use crate::live::{Error, Result};
 pub(crate) use projects::register_project;
 pub(crate) use selection::Stamp;
@@ -23,10 +24,28 @@ fn failed(err: io::Error) -> Error {
 fn unsafe_path() -> Error {
     Error::new("STORAGE_PATH", "路径异常或含符号链接，已停止清理。")
 }
+pub(crate) fn redirected(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
 pub(crate) fn check(path: &Path) -> Result<()> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err(unsafe_path());
+    }
     for p in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         match fs::symlink_metadata(p) {
-            Ok(m) if m.is_symlink() => return Err(unsafe_path()),
+            Ok(m) if redirected(&m) => return Err(unsafe_path()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => break,
             Err(e) => return Err(failed(e)),
             _ => {}
@@ -40,6 +59,10 @@ fn size(path: &Path, seen: &mut HashSet<(u64, u64)>) -> Result<u64> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(e) => return Err(failed(e)),
     };
+    #[cfg(windows)]
+    if redirected(&meta) {
+        return Err(unsafe_path());
+    }
     if meta.is_file() {
         #[cfg(unix)]
         if !seen.insert((meta.dev(), meta.ino())) {
@@ -133,7 +156,36 @@ const SCOPED: Option<&str> = if crate::distribution::REFERENCE || crate::distrib
     None
 };
 
+fn local_inventory(dirs: &AppDirs, op: &str, apply: bool) -> Result<Value> {
+    if op != "inspect" || apply {
+        return Err(Error::new("STORAGE_SCOPE", "Windows 仅支持只读存储盘点。"));
+    }
+    let mut rows = Vec::new();
+    let mut total = 0_u64;
+    for (id, name, path) in [
+        ("components", "模型与组件", dirs.components()),
+        ("sources", "内部素材", dirs.data.join("sources")),
+        ("examples", "示例工程", dirs.data.join("Examples")),
+        ("cache", "应用缓存", dirs.cache.clone()),
+    ] {
+        check(&path)?;
+        let bytes = size(&path, &mut HashSet::new())?;
+        total = total.saturating_add(bytes);
+        rows.push(selection::Row::info(
+            id,
+            name,
+            "仅展示，不清理。",
+            vec![path],
+            bytes,
+        ));
+    }
+    Ok(json!({"scoped":true,"items":rows,"bytes":total,"projectBytes":0,"cleanableBytes":0}))
+}
+
 pub fn run(op: &str, apply: bool) -> Result<Value> {
+    if cfg!(windows) {
+        return local_inventory(&AppDirs::current()?, op, apply);
+    }
     let home = home()?;
     if let Some(id) = SCOPED {
         scoped::run(&home, id, op, apply)
@@ -160,17 +212,12 @@ fn run_at(home: &Path, op: &str, apply: bool) -> Result<Value> {
     } else {
         None
     };
+    let dirs = AppDirs::resolve(home, ID)?;
+    let components = dirs.components();
     if op == "downloads" {
-        return optional::downloads(
-            &home
-                .join("Library/Application Support")
-                .join(ID)
-                .join("components"),
-            apply,
-        );
+        return optional::downloads(&components, apply);
     }
-    let data = home.join("Library/Application Support").join(ID);
-    let components = data.join("components");
+    let data = dirs.data;
     let agent = home.join(".local/share/podcast-desktop/agent");
     let skill = home.join(".agents/skills/podcast-edit");
     let mut paths = vec![
@@ -318,6 +365,9 @@ pub async fn storage_action(
         None
     };
     let (mut result, disk) = tauri::async_runtime::spawn_blocking(move || {
+        if cfg!(windows) {
+            return run(&op, apply).map(|view| (view, false));
+        }
         let home = home()?;
         let mut pending = selection::PENDING.lock().map_err(|_| busy())?;
         let approval = pending.take();
@@ -379,3 +429,6 @@ fn after_exit(app: tauri::AppHandle, op: String, preview: Value) -> Result<Value
     app.exit(0);
     Ok(preview)
 }
+
+#[cfg(test)]
+mod boundaries;

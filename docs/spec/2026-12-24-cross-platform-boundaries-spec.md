@@ -76,3 +76,7 @@ A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执�
 ### A 回归 · Windows 创建工程的返回路径
 
 [首次运行验收](https://github.com/sherlockirene/HateCut/actions/runs/51500882493) 中桌面窗口、CLI 帮助和 5 项协作测试通过。工程目录测试 2 项失败，Windows 临时目录的短名称被展开，且返回路径增加了扩展长度前缀。目录模式沿用共享服务生成的绝对路径，保持选定目录的写法和净化后的工程名。保留原始精确断言，另验返回路径与规范路径对应同一 projectId。macOS 也复现了 /var 被展开为 /private/var 的同类问题，两端共用同一规则。
+
+### B · 目录与只读安全验收
+
+[Windows 运行复验](https://github.com/sherlockirene/HateCut/actions/runs/51503009718) 的窗口、CLI 和 8 个用例均通过。复用 Tauri 已锁定的 dirs 库读取 Windows LocalAppData，按发行标识分区。保留 Mac 原数据、缓存目录和外部 Codex 安装位置。Windows 桌面和 CLI 的 storage inspect 共用只读清单，仅汇总本发行版管理的目录，清理、重置、卸载均拒绝。不得跟随目录联接，不依赖环境变量覆盖系统目录。测试只在临时根构造目录联接、目录替换和外部哨兵文件。

@@ -108,3 +108,30 @@ fn delete_previews_scope_and_requires_the_same_confirmed_target() {
     assert_eq!(run(&[])["result"]["directory"], false);
     assert!(project.is_file() && second.is_file());
 }
+
+#[test]
+fn moved_project_reopens_but_rejects_the_old_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let name = "第 2 期";
+    let receipt = create(root.path(), name);
+    let moved = root.path().join("新目录");
+    fs::rename(root.path().join(name), &moved).unwrap();
+    let path = moved.join(format!("{name}.podedit"));
+    let current = podcast_desktop_lib::agent::identity(&path).unwrap();
+    let previous = receipt["result"]["projectId"].as_str().unwrap();
+    assert_ne!(previous, current);
+    let info = |id: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_podcastctl"))
+            .env("HOME", root.path())
+            .env("USERPROFILE", root.path())
+            .arg("--project")
+            .arg(&path)
+            .args(["document", "info", "--project-id", id])
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(info(previous)["error"]["code"], "PROJECT_CHANGED");
+    let reopened = info(&current);
+    assert_eq!(reopened["ok"], true, "{reopened}");
+}

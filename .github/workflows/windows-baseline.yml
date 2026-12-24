@@ -78,3 +78,9 @@ jobs:
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
         timeout-minutes: 15
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --no-fail-fast --test collaboration --test project_folder_cli
+      - name: Verify read-only LocalAppData inventory via CLI
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_storage_cli
+      - name: Verify storage boundaries and directory junction rejection
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib storage::boundaries

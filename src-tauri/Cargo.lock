@@ -3105,6 +3105,7 @@ dependencies = [
  "base64 0.23.1",
  "block2",
  "cpal",
+ "dirs",
  "flate2",
  "libc",
  "minisign-verify",

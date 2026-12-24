@@ -27,7 +27,7 @@ pub(crate) struct Stamp {
 impl Stamp {
     pub fn new(path: &Path) -> Result<Self> {
         let m = fs::symlink_metadata(path).map_err(failed)?;
-        if !m.is_file() && !m.is_dir() {
+        if redirected(&m) || (!m.is_file() && !m.is_dir()) {
             return Err(unsafe_path());
         }
         Ok(Self {
@@ -368,10 +368,7 @@ fn execute(
     let mut locks = Vec::<File>::new();
     let mut idle_projects = Vec::new();
 
-    let components = home
-        .join("Library/Application Support")
-        .join(scoped.unwrap_or(ID))
-        .join("components");
+    let components = AppDirs::resolve(home, scoped.unwrap_or(ID))?.components();
     let changes_components = rows
         .iter()
         .any(|r| matches!(&r.target, Target::Optional { .. } | Target::Downloads(_)));

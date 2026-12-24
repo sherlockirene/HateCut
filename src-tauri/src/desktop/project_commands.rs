@@ -156,11 +156,11 @@ pub fn intro_demo_available(app: tauri::AppHandle) -> bool {
 pub async fn intro_demo_create(app: tauri::AppHandle) -> Result<PathBuf> {
     let resources = intro_demo_resource(&app)
         .map_err(|error| Error::new("DEMO_ASSET_INVALID", error.to_string()))?;
-    let folder = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| Error::new("DEMO_IO", error.to_string()))?
+    let folder = crate::distribution::AppDirs::desktop(&app)
+        .map_err(|error| Error::new("DEMO_IO", error.message))?
         .join("Examples");
+    #[cfg(windows)]
+    crate::storage::check(&folder)?;
     task(move || crate::project::intro_demo::create(&folder, &resources)).await
 }
 

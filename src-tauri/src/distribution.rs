@@ -17,8 +17,87 @@ pub(crate) const BUNDLE: &str = if REFERENCE {
 };
 pub(crate) const REFERENCE_TERMS: &str = "funasr-model-license-1.1-reference";
 
-pub(crate) fn support_root(home: &Path) -> PathBuf {
-    home.join("Library/Application Support").join(BUNDLE)
+pub(crate) struct AppDirs {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+}
+
+impl AppDirs {
+    pub fn resolve(home: &Path, id: &str) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            let _ = home;
+            Self::windows(id)
+        }
+        #[cfg(not(windows))]
+        Self::mac(home, id)
+    }
+
+    pub fn current() -> Result<Self> {
+        #[cfg(windows)]
+        return Self::windows(BUNDLE);
+        #[cfg(not(windows))]
+        Self::resolve(&std::env::home_dir().ok_or_else(Self::invalid)?, BUNDLE)
+    }
+
+    pub fn desktop(app: &tauri::AppHandle) -> Result<PathBuf> {
+        use tauri::Manager;
+        let data = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|_| Self::invalid())?;
+        #[cfg(windows)]
+        if data != Self::windows(BUNDLE)?.data {
+            return Err(Self::invalid());
+        }
+        Ok(data)
+    }
+
+    #[cfg(windows)]
+    pub fn windows(id: &str) -> Result<Self> {
+        let base = dirs::data_local_dir().ok_or_else(Self::invalid)?;
+        Self::local(&base, id)
+    }
+
+    fn invalid() -> Error {
+        Error::new("STORAGE_PATH", "无法确认应用数据目录。")
+    }
+
+    fn validate(base: &Path, id: &str) -> Result<()> {
+        if !base.is_absolute()
+            || base.parent().is_none()
+            || !matches!(
+                id,
+                "com.hatecut.desktop" | "com.hatecut.reference" | "com.podcasteditor.desktop"
+            )
+        {
+            return Err(Self::invalid());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(not(windows), test))]
+    pub fn mac(home: &Path, id: &str) -> Result<Self> {
+        Self::validate(home, id)?;
+        Ok(Self {
+            data: home.join("Library/Application Support").join(id),
+            cache: home.join("Library/Caches").join(id),
+        })
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn local(base: &Path, id: &str) -> Result<Self> {
+        Self::validate(base, id)?;
+        let data = base.join(id);
+        Ok(Self {
+            cache: data.join("Caches"),
+            data,
+        })
+    }
+
+    pub fn components(&self) -> PathBuf {
+        self.data.join("components")
+    }
 }
 
 pub(crate) fn reference_consent_path(components: &Path) -> PathBuf {

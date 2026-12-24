@@ -74,7 +74,7 @@ pub(super) fn record_origin(db: &Connection, staged: &Path, folder: Option<&Path
 
 fn present(path: &Path) -> Result<bool> {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.is_symlink() => Err(unsafe_path()),
+        Ok(m) if storage::redirected(&m) => Err(unsafe_path()),
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(io(e)),
@@ -582,6 +582,12 @@ impl Store {
     }
 
     pub(crate) fn home_clear(path: &Path, owner: &str) -> Result<u64> {
+        if cfg!(windows) {
+            return Err(Error::new(
+                "STORAGE_SCOPE",
+                "Windows 暂不支持清理工程缓存。",
+            ));
+        }
         let path = checked(path)?;
         let guard = Maintenance::lock(&path, owner)?;
         ensure_detached(&path)?;

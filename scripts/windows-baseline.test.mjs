@@ -31,3 +31,9 @@ test("Windows 链接内嵌前端并实际运行桌面窗口和工程回归", () 
   expect(workflow).toContain("$desktop.Responding");
   expect(workflow).toContain("finally {");
 });
+
+test("Windows 执行存储边界和真实 CLI 只读盘点回归", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("--test windows_storage_cli");
+  expect(workflow).toContain("--lib storage::boundaries");
+});
