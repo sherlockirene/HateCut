@@ -168,3 +168,11 @@ test("仅显式手动评测运行长音频和资源采样，默认验证独立 C
   expect(smoke).toContain("$track.transcription.done -and $track.alignment.done -and $track.punctuation.done");
   expect(smoke).toContain("speech-*.hatecut-speech-request");
 });
+
+test("安装验收先准备隔离用户目录并检查系统实际解析的存储路径", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toMatch(/\$env:USERPROFILE = \(New-Item[^\n]*\n[^]*?AppData\\Local[^]*?AppData\\Roaming[^]*?storage inspect[^]*?\.paths\[0\][^]*?test_windows_edit\.py/);
+  for (const name of ["USERPROFILE", "LOCALAPPDATA", "APPDATA"]) {
+    expect(smoke).toContain("$env:" + name + " = $original");
+  }
+});
