@@ -520,6 +520,9 @@ pub(crate) fn benchmark() -> Result<Route> {
             "未找到已验证的原生 ONNX 全套组件。请在「模型与组件」检查安装。",
         )
     };
+    if !MANAGED {
+        return Err(missing());
+    }
     let dir = root().map_err(|_| missing())?;
     let trusted = models::trust().map_err(|_| missing())?;
     let route = resolve(&dir, trusted.as_ref()).ok_or_else(missing)?;
@@ -541,6 +544,9 @@ pub(crate) fn benchmark() -> Result<Route> {
 }
 
 pub(crate) fn effective() -> Result<Option<Profiles>> {
+    if !MANAGED {
+        return Ok(None);
+    }
     if dev_borrow::ENABLED {
         return dev_borrow::effective().map(Some);
     }

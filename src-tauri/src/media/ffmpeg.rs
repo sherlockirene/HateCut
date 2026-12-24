@@ -10,14 +10,6 @@ fn io_error(error: std::io::Error) -> Error {
     Error::new("MEDIA_IO", error.to_string())
 }
 
-// Windows currently uses standalone tools only, outside the component installer.
-pub(crate) fn usage_guard() -> Result<Option<std::fs::File>> {
-    #[cfg(windows)]
-    return Ok(None);
-    #[cfg(not(windows))]
-    crate::components::usage_guard()
-}
-
 #[cfg(any(windows, test))]
 fn windows_tool(tool: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     let name = match tool {
@@ -73,7 +65,7 @@ fn tool_missing(tool: &str) -> Error {
 }
 
 pub(crate) fn run(tool: &str, args: &[&std::ffi::OsStr]) -> Result<Output> {
-    let _usage = usage_guard()?;
+    let _usage = crate::components::usage_guard()?;
     for executable in executables(tool) {
         match Command::new(executable).args(args).output() {
             Ok(output) if output.status.success() => return Ok(output),
@@ -103,7 +95,7 @@ pub(crate) fn encode_pcm(
     write_pcm: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
-    let _usage = usage_guard()?;
+    let _usage = crate::components::usage_guard()?;
     for executable in executables("ffmpeg") {
         let mut child = match Command::new(executable)
             .args(args)
@@ -146,7 +138,7 @@ pub(crate) fn decode_pcm<T>(
     read_pcm: impl FnOnce(&mut dyn Read) -> Result<T>,
 ) -> Result<T> {
     let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
-    let _usage = usage_guard()?;
+    let _usage = crate::components::usage_guard()?;
     for executable in executables("ffmpeg") {
         let mut child = match Command::new(executable)
             .args(args)

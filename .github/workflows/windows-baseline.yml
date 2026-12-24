@@ -138,3 +138,9 @@ jobs:
           prepared_pcm_is_reused_across_processes_and_edit_revisions
           waveform_edit_reopens_undoes_and_exports_the_same_samples_as_preview
           moving_audio_changes_playback_samples_and_undo_restores_the_old_sequence
+      - name: Check Windows component and update isolation
+        if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test windows_distribution_cli
+      - name: Retry speech without models and preserve imported text
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --test media_cli -- --exact windows_missing_models_preserve_queue_and_document speech_prepare_queues_untranscribed_main_audio_without_restarting_cancelled_work

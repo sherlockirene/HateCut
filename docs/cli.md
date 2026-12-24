@@ -169,6 +169,8 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
+Windows 暂无受管语音模型和应用更新包。默认 `components list` 和 `components catalog` 离线返回不可用原因，指定源或操作组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。`update check` 默认返回 disabled，指定源、下载或验证 Mac 包返回 `UPDATE_SOURCE`。
+
 Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
 
 除帮助、版本、Agent 的本机集成与 Skill 管理命令、project current、project create 的目录模式、project from-audio、media probe 和 mark types 外，以下命令都需要 `--project PATH`。示例省略此前缀。

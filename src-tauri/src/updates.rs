@@ -196,8 +196,21 @@ fn parse(data: &Value, root: &str) -> Result<Release> {
     Ok(Release { info, package })
 }
 
+fn require_update_channel() -> Result<()> {
+    if cfg!(windows) {
+        return Err(Error::new(
+            "UPDATE_SOURCE",
+            "Windows 暂无配套的应用更新包。",
+        ));
+    }
+    Ok(())
+}
+
 fn lookup(input: Option<&str>) -> Result<Release> {
-    if input.is_none() && github::UPDATE_REPO.is_empty() {
+    if input.is_some() {
+        require_update_channel()?;
+    }
+    if input.is_none() && (cfg!(windows) || github::UPDATE_REPO.is_empty()) {
         return Ok(Release {
             info: json!({"channel":"disabled","current":CURRENT,"arch":ARCH,"available":false,
                         "automatic":false,"version":CURRENT,"changes":[]}),
@@ -407,6 +420,9 @@ fn download(release: &Release, progress: impl FnMut(u8)) -> Result<(Value, Vec<u
 }
 
 pub fn cli(input: Option<&str>, output: Option<&str>) -> Result<Value> {
+    if output.is_some() {
+        require_update_channel()?;
+    }
     let release = lookup(input)?;
     if let Some(path) = output {
         let (_, bytes) = download(&release, |_| {})?;
@@ -468,6 +484,7 @@ fn imported(dir: &Path, key: &str) -> Result<(Value, Value, Vec<u8>)> {
 }
 
 pub fn verify_directory(path: &str) -> Result<Value> {
+    require_update_channel()?;
     Ok(imported(Path::new(path), &public_key())?.0)
 }
 
@@ -496,6 +513,7 @@ pub async fn update_download(
     progress: tauri::ipc::Channel<u8>,
 ) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_update_channel()?;
         let release = lookup(local().as_deref())?;
         if release.info["version"] != version || release.info["available"] != true {
             return Err(invalid());
@@ -512,6 +530,7 @@ pub async fn update_download(
 
 #[tauri::command]
 pub async fn update_install(app: tauri::AppHandle, version: String) -> Result<()> {
+    require_update_channel()?;
     let install_error = || {
         Error::new(
             "UPDATE_INSTALL",

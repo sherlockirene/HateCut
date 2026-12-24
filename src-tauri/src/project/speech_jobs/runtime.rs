@@ -282,6 +282,8 @@ impl Store {
         let _usage = crate::components::usage_guard()?;
         let mut profiles = match Profiles::load() {
             Ok(profiles) => profiles,
+            // A missing standalone configuration is recoverable without retrying each chunk.
+            Err(error) if !crate::components::MANAGED => return Err(error),
             Err(error) => {
                 db.execute(
                     "UPDATE speech_chunks SET status='failed',error=?1 WHERE status='queued'

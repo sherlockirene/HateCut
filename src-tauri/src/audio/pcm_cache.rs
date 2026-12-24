@@ -860,7 +860,7 @@ impl<'a> StreamingPcm<'a> {
         pipe: bool,
     ) -> Result<Decoder> {
         let diagnostic = tempfile::tempfile().map_err(io_error)?;
-        let usage = crate::media::ffmpeg::usage_guard()?;
+        let usage = crate::components::usage_guard()?;
         for executable in crate::media::ffmpeg::executables("ffmpeg") {
             match Command::new(executable)
                 .args(&args)

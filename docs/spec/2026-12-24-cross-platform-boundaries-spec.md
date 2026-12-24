@@ -86,3 +86,7 @@ A 先行，B、C 通过后接入 D、E 的能力判断。每次 Rust 修改执�
 [B 阶段复验](https://github.com/sherlockirene/HateCut/actions/runs/51506747259) 通过 14 项测试。沿用 Rust 共享 FFmpeg 进程接口，Windows 优先查找可执行文件旁 PodcastMedia，其次查找 PATH 中的绝对目录。只选择同目录完整的 ffmpeg.exe 和 ffprobe.exe，不拼接两个残缺安装。Windows 尚无签名媒体组件，独立工具不申请 Mac 组件目录锁。Mac 查找顺序与组件使用锁不变。
 
 CI 在临时目录使用 [WinGet 清单](https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/Gyan/FFmpeg/Essentials/8.1.1/Gyan.FFmpeg.Essentials.installer.yaml) 固定的 Gyan Essentials 8.1.1 和 SHA-256，核对发布资产摘要。仅用作测试依赖，不进入产品分发。复用 media_cli 的多轨 MKV、SRT、源轨与成片导出、试听、撤销及工程打包重连测试。另在隔离 PATH 下验证缺件与恢复。音频设备、跨盘迁移和分发许可单独验收。
+
+### D · Windows 首版能力边界
+
+[C 阶段](https://github.com/sherlockirene/HateCut/actions/runs/51509356736) 通过 24 项 Rust 测试和工具缺件恢复。复用现有组件行错误、语音配置和禁用更新响应，不引入新 UI 或推理依赖。Windows 未提供受管模型和应用更新包。列表仅返回不可用状态，不能读写或执行 macOS 安装目录、解析外部清单或发起下载。独立 FFmpeg 不计为已安装组件。保留用户配置的 JSON Lines 适配器。缺配置或配置解析失败时保留排队任务、文稿和版本，重试不触发安装。Mac 继续使用原有签名、选择与更新流程。

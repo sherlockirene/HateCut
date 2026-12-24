@@ -658,3 +658,67 @@ for line in sys.stdin:
     );
     assert_eq!(repeated.lines().count(), trace.lines().count() + 1);
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_missing_models_preserve_queue_and_document() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("保留队列.podedit");
+    let media = tmp.path().join("测试.mkv");
+    mix_fixture(&media);
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_podcastctl"))
+            .env_remove("PODCAST_SPEECH_CONFIG")
+            .env("XDG_CONFIG_HOME", tmp.path())
+            .arg("--project")
+            .arg(&db)
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(run(&["project", "create"])["ok"], true);
+    assert_eq!(
+        run(&["asset", "add", "--input", media.to_str().unwrap()])["ok"],
+        true
+    );
+    let srt = tmp.path().join("原稿.srt");
+    std::fs::write(&srt, "1\n00:00:00,030 --> 00:00:00,200\n保留这一句\n").unwrap();
+    let imported = run(&[
+        "track",
+        "import-srt",
+        "--asset",
+        "asset-1",
+        "--stream",
+        "0",
+        "--input",
+        srt.to_str().unwrap(),
+    ]);
+    assert_eq!(imported["ok"], true, "{imported}");
+    let queue = run(&["speech", "prepare"]);
+    assert_eq!(queue["result"][0]["queued"], 1);
+    let doc = run(&["timeline", "document"]);
+    assert_eq!(doc["result"]["words"][0]["text"], "保留这一句", "{doc}");
+    let config = tmp.path().join("podcast-desktop/speech.json");
+    std::fs::create_dir(config.parent().unwrap()).unwrap();
+    for _ in 0..2 {
+        assert_eq!(run(&["speech", "run"])["error"]["code"], "SPEECH_CONFIG");
+        assert_eq!(run(&["speech", "status"]), queue);
+        assert_eq!(run(&["timeline", "document"]), doc);
+        std::fs::write(&config, b"{").unwrap();
+    }
+    std::fs::write(
+        &config,
+        serde_json::json!({
+            "transcribe":{"program":"custom","model":"local-asr"},
+            "align":{"program":"custom","model":"local-align"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        run(&["speech", "models"])["result"]["transcribe"],
+        "local-asr"
+    );
+    assert_eq!(run(&["speech", "status"]), queue);
+}

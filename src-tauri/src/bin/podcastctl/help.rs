@@ -10,9 +10,9 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   storage downloads [--apply]             仅清理中断下载，放弃续传
   storage models|reset|uninstall [--apply]  仅旧版兼容构建；默认预览，保留 Codex 技能和集成
   update verify --input DIRECTORY        验证本地签名更新包
-  update check [--input LOOPBACK_URL]     检查构建时指定的更新源（未配置时不联网）
+  update check [--input LOOPBACK_URL]     检查构建时指定的更新源（Windows 禁用，不联网）
   update download --output FILE [--input LOOPBACK_URL]  下载并验证升级包
-  components setup [--id speech] [--input DIRECTORY_OR_URL]  在线最多四路下载语音和标点，指定 speech 仅安装语音
+  components setup [--id speech] [--input DIRECTORY_OR_URL]  Windows 暂无组件包；在线最多四路下载语音和标点，指定 speech 仅安装语音
   components catalog [--input DIRECTORY_OR_URL]  检查签名、版本与下载大小
   components repair [--id ID] [--input DIRECTORY_OR_URL]  校验并修复模型
   components list                         查看本机模型与组件和逐项进度
@@ -59,7 +59,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   speech repair-start --asset ID --stream INDEX
   speech apply-start-repairs --asset ID --stream INDEX --input PROJECT
   speech handoff --project FILE --project-id ID   交给桌面转写，不等待完成
-  speech run [--keep-warm]
+  speech run [--keep-warm]                 Windows 需自配语音适配器，缺配置时保留队列
   track add-mark --asset ID --stream INDEX --base-revision N --input mark.json
   track set-structure --asset ID --stream INDEX --base-revision N --input entry.json
   track delete-words --asset ID --stream INDEX --base-revision N --input ids.json

@@ -10,7 +10,7 @@ use std::{
 };
 
 const EMBEDDED: &str = env!("HATECUT_CLIENT_SPEECH_METADATA");
-pub(crate) const ENABLED: bool = !EMBEDDED.is_empty();
+pub(crate) const ENABLED: bool = super::MANAGED && !EMBEDDED.is_empty();
 pub(super) const LIBRARIES: [&str; 2] = ["libonnxruntime.dylib", "libsherpa-onnx-c-api.dylib"];
 const WORKER: &str = "podcast-speech";
 const COREML_WORKER: &str = "podcast-coreml-asr";

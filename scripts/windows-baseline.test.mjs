@@ -47,3 +47,9 @@ test("Windows 校验媒体工具包并运行实际剪辑与导出", () => {
   expect(workflow).toContain("exports_use_the_edited_sequence_and_never_ignore_scope_flags");
   expect(workflow).toContain("project_document_backup_cache_and_portable_media");
 });
+
+test("Windows 验证分发隔离与无模型任务恢复", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
+  expect(workflow).toContain("--test windows_distribution_cli");
+  expect(workflow).toContain("windows_missing_models_preserve_queue_and_document");
+});

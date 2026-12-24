@@ -9,6 +9,9 @@ mod metadata_transport;
 mod models;
 pub(crate) mod profiles;
 mod removal;
+mod standalone;
+
+pub(crate) const MANAGED: bool = !cfg!(windows);
 pub(crate) mod worker_bundle;
 use crate::github;
 use crate::live::{Error, Result};
@@ -746,6 +749,9 @@ pub(crate) fn operation_lock(dir: &Path) -> Result<File> {
 }
 
 pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
+    if !MANAGED {
+        return standalone::action(op, id, input);
+    }
     let dir = root()?;
     if dev_borrow::ENABLED {
         return dev_borrow::action(&dir, op, id, input);
@@ -921,6 +927,9 @@ mod batch_tests;
 // Hold a shared lease through the worker/decoder lifetime. Unlike the installer
 // lock this does not block downloading or validating replacement components.
 pub(crate) fn usage_guard() -> Result<Option<File>> {
+    if !MANAGED {
+        return Ok(None);
+    }
     if dev_borrow::ENABLED {
         return dev_borrow::usage_guard();
     }
