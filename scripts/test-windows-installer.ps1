@@ -68,11 +68,26 @@ function Measure-DesktopIdle($Desktop, [int]$Seconds) {
 Invoke-Setup $Installer @('/S', "/D=$root")
 $originalPath = $env:PATH
 $originalProfile = $env:USERPROFILE
+$originalLocal = $env:LOCALAPPDATA
+$originalRoaming = $env:APPDATA
 $isolated = Join-Path $env:RUNNER_TEMP "Codex 用户 $PID"
 $agent = Join-Path $isolated '.local/share/podcast-desktop/agent/podcastctl.exe'
 $desktop = $null
 try {
   $env:USERPROFILE = (New-Item -ItemType Directory -Path $isolated).FullName
+  # SHGetKnownFolderPath verifies that the profile's known folders exist.
+  $env:LOCALAPPDATA = (New-Item -ItemType Directory -Path "$isolated\AppData\Local" -Force).FullName
+  $env:APPDATA = (New-Item -ItemType Directory -Path "$isolated\AppData\Roaming" -Force).FullName
+  $inventory = & "$root/podcastctl.exe" storage inspect | ConvertFrom-Json
+  if ($LASTEXITCODE -or !$inventory.ok -or $inventory.result.items.Count -ne 4) {
+    throw "Cannot inspect isolated app storage: $($inventory.error.code) $($inventory.error.message)"
+  }
+  foreach ($row in $inventory.result.items) {
+    $path = [IO.Path]::GetFullPath($row.paths[0])
+    if (!$path.StartsWith("$env:LOCALAPPDATA\", [StringComparison]::OrdinalIgnoreCase)) {
+      throw "Storage outside isolated profile: $path"
+    }
+  }
   python -X utf8 "$PSScriptRoot/test_windows_edit.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac"
   if ($LASTEXITCODE) { throw 'Installed edit regression failed' }
   & "$root/PodcastSpeech/setup-windows-asr.ps1" -Root "$env:RUNNER_TEMP/本地 模型" -Output "$env:RUNNER_TEMP/asr.json" -Archive "$env:RUNNER_TEMP/语音 归档.tar.bz2" -AlignArchive "$env:RUNNER_TEMP/对齐 模型.onnx.gz"
@@ -175,6 +190,8 @@ try {
 } finally {
   $env:PATH = $originalPath
   $env:USERPROFILE = $originalProfile
+  $env:LOCALAPPDATA = $originalLocal
+  $env:APPDATA = $originalRoaming
   if ($desktop -and !$desktop.HasExited) {
     $null = $desktop.CloseMainWindow()
     if (!$desktop.WaitForExit(5000)) { $desktop.Kill($true); $desktop.WaitForExit() }
