@@ -8,7 +8,7 @@ function Invoke-Setup([string]$File, [string[]]$Options) {
 }
 # Snapshot descendants, including WebView2. Do not count unrelated browser processes.
 function Get-DesktopTree([int]$RootId) {
-  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize)
+  $all = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,KernelModeTime,UserModeTime,WorkingSetSize)
   $nodes = @{}
   foreach ($item in $all) {
     if ($item.ProcessId -eq $RootId) { $nodes[$RootId] = $item }
@@ -24,6 +24,46 @@ function Get-DesktopTree([int]$RootId) {
     }
   } while ($nodes.Count -gt $before)
   return $nodes
+}
+function Measure-DesktopIdle($Desktop, [int]$Seconds) {
+  $desktop.Refresh()
+  $first = Get-DesktopTree $desktop.Id
+  $cpu = $desktop.TotalProcessorTime
+  $idle = [Diagnostics.Stopwatch]::StartNew()
+  Start-Sleep -Seconds $Seconds
+  $desktop.Refresh()
+  if ($desktop.HasExited -or !$desktop.Responding) { throw 'Desktop stopped responding while idle' }
+  $idle.Stop()
+  $mainCpu = $desktop.TotalProcessorTime - $cpu
+  $last = Get-DesktopTree $desktop.Id
+  $webTicks = 0L
+  $webBytes = 0L
+  $ticks = 0L
+  $bytes = 0L
+  foreach ($key in $last.Keys) {
+    $item = $last[$key]
+    $bytes += [long]$item.WorkingSetSize
+    $delta = [long]$item.KernelModeTime + [long]$item.UserModeTime
+    $prior = $first[$key]
+    if ($prior -and $prior.CreationDate -eq $item.CreationDate) {
+      $delta -= [long]$prior.KernelModeTime + [long]$prior.UserModeTime
+    }
+    $ticks += $delta
+    if ($item.Name -eq 'msedgewebview2.exe') {
+      $webTicks += $delta
+      $webBytes += [long]$item.WorkingSetSize
+    }
+  }
+  return @{
+    webViewCpuMs = [math]::Round($webTicks / 10000, 1)
+    webViewWorkingMiB = [math]::Round($webBytes / 1MB, 1)
+    idleMs = $idle.ElapsedMilliseconds
+    cpuMs = [math]::Round($mainCpu.TotalMilliseconds)
+    treeCpuMs = [math]::Round($ticks / 10000, 1)
+    treeWorkingMiB = [math]::Round($bytes / 1MB, 1)
+    treeProcesses = $last.Count
+    workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
+  }
 }
 Invoke-Setup $Installer @('/S', "/D=$root")
 $originalPath = $env:PATH
@@ -78,37 +118,12 @@ try {
   }
   if ($i -eq 60) { throw 'Installed desktop did not respond' }
   $startup.Stop()
-  $first = Get-DesktopTree $desktop.Id
-  $cpu = $desktop.TotalProcessorTime
-  $idle = [Diagnostics.Stopwatch]::StartNew()
-  Start-Sleep -Seconds 5
-  $desktop.Refresh()
-  if ($desktop.HasExited -or !$desktop.Responding) { throw 'Desktop stopped responding while idle' }
-  $idle.Stop()
-  $mainCpu = $desktop.TotalProcessorTime - $cpu
-  $last = Get-DesktopTree $desktop.Id
-  $ticks = 0L
-  $bytes = 0L
-  foreach ($key in $last.Keys) {
-    $item = $last[$key]
-    $bytes += [long]$item.WorkingSetSize
-    $ticks += [long]$item.KernelModeTime + [long]$item.UserModeTime
-    $prior = $first[$key]
-    if ($prior -and $prior.CreationDate -eq $item.CreationDate) {
-      $ticks -= [long]$prior.KernelModeTime + [long]$prior.UserModeTime
-    }
-  }
   $metrics = Get-Content -Raw $report | ConvertFrom-Json -AsHashtable
-  $metrics.desktop = @{
-    startupMs = $startup.ElapsedMilliseconds
-    idleMs = $idle.ElapsedMilliseconds
-    cpuMs = [math]::Round($mainCpu.TotalMilliseconds)
-    treeCpuMs = [math]::Round($ticks / 10000, 1)
-    treeWorkingMiB = [math]::Round($bytes / 1MB, 1)
-    treeProcesses = $last.Count
-    workingMiB = [math]::Round($desktop.WorkingSet64 / 1MB, 1)
-  }
-  $metrics | ConvertTo-Json -Depth 5 | Set-Content $report -Encoding utf8
+  $metrics.desktop = Measure-DesktopIdle $desktop 5
+  $metrics.desktop.startupMs = $startup.ElapsedMilliseconds
+  Start-Sleep -Seconds 55
+  $metrics.desktop.steady = Measure-DesktopIdle $desktop 15
+  $metrics | ConvertTo-Json -Depth 9 | Set-Content $report -Encoding utf8
 } finally {
   $env:PATH = $originalPath
   if ($desktop -and !$desktop.HasExited) {

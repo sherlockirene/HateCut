@@ -166,7 +166,7 @@ jobs:
       - name: Check decoder reuse across speech, playback and cancellation
         run: >-
           cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol
-          --lib -- speech_cache_reuses_decoder_output cancellation_and_source_changes_leave_no_partial_blocks_or_locks
+          --lib -- windows_speech_seek_matches_continuous_pcm speech_cache_reuses_decoder_output cancellation_and_source_changes_leave_no_partial_blocks_or_locks
           --nocapture --test-threads=1
       - name: Verify Windows project recovery boundaries, cache cleanup and locked files
         run: >-
@@ -278,7 +278,7 @@ jobs:
           path: ${{ runner.temp }}/对齐 模型.onnx.gz
           key: windows-align-${{ hashFiles('scripts/native-speech/neutral-speech.lock.json') }}
       - name: Install, exercise packaged binaries and uninstall
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
           $packages = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
           if ($packages.Count -ne 1) { throw 'Expected one NSIS installer' }
@@ -298,7 +298,7 @@ jobs:
           if (!(Test-Path $path)) { return }
           $data = Get-Content -Raw $path | ConvertFrom-Json -AsHashtable
           @(
-            '### Windows x64 · 60 秒录音'
+            '### Windows x64 · 线程对照取三轮耗时中位数，另测 5 和 30 分钟录音'
             "语音队列 RTF $($data.speech.rtf) · 逻辑处理器 $env:NUMBER_OF_PROCESSORS"
             ''
             '| 阶段 | 墙钟 ms | CPU ms | 累计峰值 MiB | CLI 子进程启动 | 残留 |'
@@ -309,15 +309,17 @@ jobs:
               "| $phase | $($m.wallMs) | $($m.cpuMs) | $($m.peakMiBToDate) | $($m.childStarts) | $($m.remaining) |"
             }
             ''
-            foreach ($key in 'speech','threads1','threads2','threads4','long') {
+            foreach ($key in 'speech','threads1','threads2','threads4','long','stress') {
               $row = $data[$key]
               if (!$row) { continue }
-              "- $key · $($row.seconds)s · RTF $($row.rtf) · ASR/对齐 $($row.threads.transcribe)/$($row.threads.align) 线程 · 媒体启动 $($row.media | ConvertTo-Json -Compress) · 模型加载 $($row.modelLoads | ConvertTo-Json -Compress) · 未归类 $($row.unclassified) · PCM 请求重叠 $($row.pcmOverlapMs) ms"
+              "- $key · $($row.seconds)s · RTF $($row.rtf) · ASR/对齐 $($row.threads.transcribe)/$($row.threads.align) 线程 · 媒体启动 $($row.media | ConvertTo-Json -Compress) · 模型加载 $($row.modelLoads | ConvertTo-Json -Compress) · 未归类 $($row.unclassified) · 前缀与预滚 $($row.pcmPrefixMs) ms · 含 CLI 的进程 $($row.imagesIncludingCli | ConvertTo-Json -Compress) · PCM 请求重叠 $($row.pcmOverlapMs) ms"
             }
             ''
             if ($data.desktop) {
               $d = $data.desktop
               "桌面进程树末次采样 $($d.treeProcesses) 个进程，CPU $($d.treeCpuMs) ms，工作集合计 $($d.treeWorkingMiB) MiB。"
+              $steady = $d.steady
+              "启动一分钟后采样 $($steady.idleMs) ms，进程树 CPU $($steady.treeCpuMs) ms，工作集 $($steady.treeWorkingMiB) MiB，其中 WebView2 CPU $($steady.webViewCpuMs) ms，工作集 $($steady.webViewWorkingMiB) MiB。"
               "桌面首次响应 $($d.startupMs) ms。主进程空闲 $($d.idleMs) ms 内消耗 CPU $($d.cpuMs) ms，工作集 $($d.workingMiB) MiB。"
             }
           ) >> $env:GITHUB_STEP_SUMMARY

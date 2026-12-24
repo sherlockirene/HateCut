@@ -143,3 +143,13 @@ test("Windows 长录音与线程对照检查模型复用和进程释放", () => 
   expect(bench.includes("modelLoads")).toBe(true);
   expect(read("./test-windows-installer.ps1").includes("treeWorkingMiB")).toBe(true);
 });
+
+test("Windows 稳态采样、线程中位数与长录音压力测试接入安装验收", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const bench = read("./benchmark-windows-speech.py");
+  for (const token of ["seconds=1800", "median(", "GetQueuedCompletionStatus", "pcmPrefixMs"]) {
+    expect(bench.includes(token), token).toBe(true);
+  }
+  expect(read("./test-windows-installer.ps1").includes("webViewCpuMs")).toBe(true);
+  expect(read("../.github/workflows/windows-baseline.yml").includes("windows_speech_seek_matches_continuous_pcm")).toBe(true);
+});
