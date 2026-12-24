@@ -5,6 +5,30 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import wave
+
+
+def check_detector(run, native, audio, folder, env):
+    inventory = run("storage", "inspect")
+    root = next(Path(item["paths"][0]) for item in inventory["items"]
+                if Path(item["paths"][0]).name == "components") / "windows-speech"
+    active = (root / "win-speech.active").read_text(encoding="utf-8")
+    assert active.startswith("win-speech-") and Path(active).name == active
+    silent = folder / "静音.wav"
+    with wave.open(str(silent), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(bytes(32000))
+    requests = "".join(json.dumps({"op": "vad", "audio": str(p)}) + "\n"
+                       for p in (audio, silent, audio))
+    probe = subprocess.run([native, "vad", root / active], input=requests.encode(),
+                           env=env, stdout=subprocess.PIPE, timeout=30, check=True)
+    first, empty, repeat = [json.loads(line)["spans"] for line in probe.stdout.splitlines()]
+    assert first and first == repeat and empty == [], (first, empty, repeat)
+    end = 0
+    for span in first:
+        assert end <= span["startMs"] < span["endMs"] <= 9000, span
+        end = span["endMs"]
+    print("Silero VAD speech / silence / repeat:", len(first), len(empty), len(repeat))
 
 
 def check(cli, source, config, ffmpeg, agent=None):
@@ -52,7 +76,13 @@ def check(cli, source, config, ffmpeg, agent=None):
         if managed:
             catalog = run("components", "list")
             assert catalog["windowsSpeech"]["installed"] and not catalog["override"], catalog
-            assert run("components", "profiles")["nativeReady"]
+            ready = run("components", "profiles")
+            assert ready["nativeReady"] and ready["vadReady"], ready
+            rows = {item["id"]: item for item in catalog["models"]}
+            for name in ("vad", "punctuate"):
+                assert rows[name]["actions"] == ["repair", "remove"], rows[name]
+                assert rows[name]["dependencies"] == ["speech"]
+            check_detector(run, native, audio, folder, env)
         created = run("project", "from-audio", "--input", audio, "--output", folder)
         assert created["state"] == "queued", created
         command.extend(["--project", created["path"]])

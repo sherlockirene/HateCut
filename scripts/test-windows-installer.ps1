@@ -100,7 +100,7 @@ try {
     if (!$reply.ok) { throw "Component $Operation failed: $($reply.error.message)" }
     if ($Operation -eq 'list') {
       $models = @($reply.result.models)
-      if ($models.Count -ne 3 -or ($models.id -join ',') -ne 'sensevoice,align,punctuate') { throw 'Unexpected model list' }
+      if ($models.Count -ne 4 -or ($models.id -join ',') -ne 'sensevoice,align,vad,punctuate') { throw 'Unexpected model list' }
       foreach ($model in $models) {
         if (!$model.available.version -or !$model.available.urls -or $model.available.download -le 0) {
           throw "Missing model details for $($model.id)"
@@ -112,6 +112,17 @@ try {
   if ((Invoke-SpeechComponent list).installed) { throw 'Expected clean model store' }
   if (!(Invoke-SpeechComponent setup).installed) { throw 'Automatic setup failed' }
   if (!(Invoke-SpeechComponent repair).installed) { throw 'Model verification failed' }
+  $withoutVad = Invoke-Step 'remove detector' 30 "$root/podcastctl.exe" components remove --id vad | ConvertFrom-Json
+  if (!$withoutVad.result.windowsSpeech.installed -or $withoutVad.result.windowsSpeech.vadReady -or
+      !($withoutVad.result.models | Where-Object id -eq 'punctuate').installed) { throw 'Detector removal affected existing models' }
+  $legacy = Invoke-Step 'legacy profile' 30 "$root/podcastctl.exe" components profiles | ConvertFrom-Json
+  if (!$legacy.result.nativeReady -or $legacy.result.vadReady) { throw 'Legacy profile not usable' }
+  $restored = Invoke-Step 'install detector' 90 "$root/podcastctl.exe" components install --id vad | ConvertFrom-Json
+  if (!$restored.result.windowsSpeech.vadReady) { throw 'Detector reinstall failed' }
+  $verified = Invoke-Step 'verify punctuation' 60 "$root/podcastctl.exe" components repair --id punctuate | ConvertFrom-Json
+  if (!$verified.result.windowsSpeech.vadReady -or !($verified.result.models | Where-Object id -eq 'punctuate').installed) {
+    throw 'Single model repair affected another model'
+  }
   foreach ($pass in 1,2) {
     $connected = Invoke-Step "agent install $pass" 60 "$root/podcastctl.exe" agent install | ConvertFrom-Json
     if (!$connected.result.compatible -or !(Test-Path $agent)) { throw "Agent install $pass failed: $($connected.error.code)" }
