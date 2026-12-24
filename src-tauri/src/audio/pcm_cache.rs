@@ -242,9 +242,14 @@ fn decode_args(asset: &Asset, stream: usize, frames: u64, path: &Path) -> Vec<st
 }
 
 #[cfg(windows)]
-fn trace_range(range: Range) {
+fn trace_range(range: Range, anchor: u64) {
     if std::env::var_os("HATECUT_BENCH_THREADS").is_some() {
-        eprintln!("HC_RANGE {} {}", range.start, range.end);
+        eprintln!(
+            "HC_RANGE {} {} {}",
+            range.start,
+            range.end,
+            range.start - anchor
+        );
     }
 }
 
@@ -255,7 +260,7 @@ fn sequential_args(
     path: &Path,
 ) -> Vec<std::ffi::OsString> {
     #[cfg(windows)]
-    trace_range(range);
+    trace_range(range, 0);
     let Range { start, end: frames } = range;
     let trim = if start == 0 {
         String::new()
@@ -304,9 +309,9 @@ fn seek_decode_args<'a>(
         .to_vec();
     let mut outputs = Vec::<std::ffi::OsString>::new();
     for (index, (range, path)) in blocks.into_iter().enumerate() {
-        #[cfg(windows)]
-        trace_range(range);
         let anchor = range.start.saturating_sub(SEEK_PREROLL);
+        #[cfg(windows)]
+        trace_range(range, anchor);
         let start = range.start - anchor;
         let end = range.end - anchor;
         let seconds = format!(
@@ -315,6 +320,8 @@ fn seek_decode_args<'a>(
             (anchor % RATE) * 1_000_000 / RATE
         );
         let timestamp_filter = match clock {
+            #[cfg(any(windows, test))]
+            SeekClock::Voice16k => String::new(),
             SeekClock::Exact => String::new(),
             SeekClock::AacLc(offset) => format!(
                 "asettb=1/48000,asetpts=PTS+round((STARTPTS-({offset}))/1024)*1024-(STARTPTS-({offset})),"
@@ -341,9 +348,15 @@ fn seek_decode_args<'a>(
         }
         args.extend(["-i".into(), asset.path.as_os_str().to_owned()]);
         let stereo = "aformat=sample_fmts=flt:channel_layouts=stereo";
+        // aresample first_pts uses the input rate. atrim counts output frames.
+        let first_pts = match clock {
+            #[cfg(any(windows, test))]
+            SeekClock::Voice16k => anchor / 3,
+            _ => anchor,
+        };
         let filter = if pad {
             format!(
-                "{timestamp_filter}aresample={RATE}:async=1:first_pts={anchor},{stereo},apad=whole_len={end},atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS"
+                "{timestamp_filter}aresample={RATE}:async=1:first_pts={first_pts},{stereo},apad=whole_len={end},atrim=start_sample={start}:end_sample={end},asetpts=PTS-STARTPTS"
             )
         } else {
             // Trim on the resampled source clock. Starting the sample count
@@ -371,6 +384,8 @@ fn seek_decode_args<'a>(
 
 #[derive(Clone, Copy)]
 enum SeekClock {
+    #[cfg(any(windows, test))]
+    Voice16k,
     Exact,
     AacLc(i64),
 }

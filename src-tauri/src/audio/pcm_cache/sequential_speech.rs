@@ -1,4 +1,4 @@
-//! Keep the original sample clock. Only trim *after* normalization, never seek.
+//! Keep the original sample clock. Trim after normalization. Only seek verified PCM clocks.
 //! Only the blocks covered by this speech window are retained for other readers.
 use super::*;
 use std::{
@@ -37,6 +37,33 @@ pub(super) fn retire_covered(root: &Path, key: &str, through: u64, source_end: u
             let _ = fs::remove_file(entry.path());
         }
     }
+}
+
+// Four-second block boundaries and two seconds of pre-roll align exactly
+// with both the 16 kHz input and 48 kHz output clocks.
+#[cfg(any(windows, test))]
+fn windows_window_args(
+    asset: &Asset,
+    stream: usize,
+    region: Range,
+    path: &Path,
+) -> Vec<std::ffi::OsString> {
+    if asset.media.tracks.len() == 1
+        && asset
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        && let Ok(track) = asset.track(stream)
+        && track.codec.as_deref() == Some("pcm_s16le")
+        && track.sample_rate == Some(16000)
+        && track.time_base.as_deref() == Some("1/16000")
+        && track.start_pts.unwrap_or(0) == 0
+        && track.start_us.unwrap_or(0) == 0
+        && track.channels == Some(1)
+    {
+        return seek_decode_args(asset, stream, SeekClock::Voice16k, [(region, path)], true);
+    }
+    sequential_args(asset, stream, region, path)
 }
 
 impl StreamingPcm<'_> {
@@ -118,6 +145,9 @@ impl StreamingPcm<'_> {
             end: missing.last().unwrap().end,
         };
         let expected = region.len() * FRAME_BYTES;
+        #[cfg(windows)]
+        let args = windows_window_args(self.asset, self.stream, region, Path::new("pipe:1"));
+        #[cfg(not(windows))]
         let args = sequential_args(self.asset, self.stream, region, Path::new("pipe:1"));
         let new_file = || {
             tempfile::Builder::new()
@@ -193,6 +223,64 @@ impl StreamingPcm<'_> {
 mod tests {
     use super::super::*;
     use std::fs;
+
+    #[test]
+    fn windows_speech_seek_matches_continuous_pcm() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("voice.wav");
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anoisesrc=r=16000:d=39.173:seed=7",
+                    "-c:a",
+                    "pcm_s16le"
+                ])
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let asset = Asset {
+            id: "fixture".into(),
+            media: crate::media::probe(&path).unwrap(),
+            path,
+            alignment_status: crate::media::AlignmentStatus::Pending,
+            aligned_streams: vec![],
+        };
+        let end = source_frames(&asset).unwrap();
+        let (mut full, _) = open(&dir.path().join("full"), &asset, 0, end).unwrap();
+        for part in [
+            Range {
+                start: 0,
+                end: 4 * RATE,
+            },
+            Range {
+                start: 12 * RATE,
+                end: 24 * RATE,
+            },
+            Range {
+                start: 32 * RATE,
+                end,
+            },
+        ] {
+            let args = super::windows_window_args(&asset, 0, part, Path::new("pipe:1"));
+            assert!(args.iter().any(|arg| arg == "-ss"));
+            let output = Command::new("ffmpeg").args(args).output().unwrap();
+            assert!(output.status.success());
+            let mut expected = vec![0; (part.len() * FRAME_BYTES) as usize];
+            read_bytes(&mut full.file, part.start, &mut expected).unwrap();
+            assert!(
+                output.stdout == expected,
+                "different samples at {}",
+                part.start
+            );
+        }
+    }
 
     fn fixture(root: &Path) -> Asset {
         let path = root.join("offset.mka");
