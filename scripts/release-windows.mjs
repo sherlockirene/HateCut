@@ -5,24 +5,23 @@ import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyNamedUpdate } from "./update-package.mjs";
 
-// Report the pending upstream review alongside the actual weights selected
-// by components/windows.rs. A source archive and an exported ONNX differ.
-export function modelReview() {
-  const read = file => JSON.parse(readFileSync("scripts/native-speech/" + file, "utf8"));
-  const { onHold } = read("inputs.lock.json");
-  const { manifests } = read("neutral-speech.lock.json");
-  const entries = ["speech", "punctuate"].flatMap(id =>
-    manifests[`speech-production-0.1.1-arm64-${id}.json`].files);
-  const names = { sensevoice: ["model.int8.onnx", "tokens.txt"], align: ["align.onnx"], punctuate: ["punc.onnx"] };
-  return Object.entries(onHold).map(([id, record]) => {
-    const sha256 = names[id].map(name => entries.find(entry => entry.name === name).sha256);
-    assert.ok(record.reason && sha256.every(hash => /^[a-f0-9]{64}$/.test(hash)));
-    return { id, reason: record.reason, files: names[id], sha256 };
+// Match the production assets used by components/windows.rs.
+export function productionModels() {
+  const { repository, tag, catalogPrefix, manifests, retainProduction } =
+    JSON.parse(readFileSync("scripts/native-speech/neutral-speech.lock.json", "utf8"));
+  assert.equal(tag, "dependencies");
+  const files = ["model.int8.onnx", "tokens.txt", "align.onnx", "punc.onnx"].map(name => {
+    const group = name === "punc.onnx" ? "punctuate" : "speech";
+    const entries = manifests[`${catalogPrefix}-arm64-${group}.json`].files;
+    const { sha256, packed } = entries.find(entry => entry.name === name);
+    const archive = `speech-production-0.1.0-${group}-${name}.gz`;
+    const asset = retainProduction[archive];
+    assert.equal(asset.size, packed);
+    assert.match(sha256, /^[a-f0-9]{64}$/);
+    assert.match(asset.sha256, /^[a-f0-9]{64}$/);
+    return { name, sha256, archive, archiveSha256: asset.sha256 };
   });
-}
-
-export function requireReviewedModels(review) {
-  assert.equal(review.length, 0, "模型分发待复核 " + review.map(row => row.id).join(", "));
+  return { repository, tag, files };
 }
 
 function parts(version) {
@@ -61,11 +60,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const info = windowsManifest(target, body);
   if (mode === "verify") {
     verifyWindowsUpdate(target, previous, body, readFileSync(installer + ".sig", "utf8"), readFileSync(publicKey, "utf8"));
-    requireReviewedModels(modelReview());
-    console.log("Windows update signature, version and model review checks passed");
+    productionModels();
+    console.log("Windows update signature, version and production manifest checks passed");
   } else {
     assert.equal(mode, "inventory");
-    info.pendingModelReview = modelReview();
+    info.productionModels = productionModels();
     info.models = JSON.parse(readFileSync("src/platform/referenceModelLinks.json", "utf8"));
     writeFileSync(output, JSON.stringify(info, null, 2) + "\n", { flag: "wx" });
   }

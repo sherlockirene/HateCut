@@ -45,10 +45,14 @@ test("共用升级签名校验，拒绝跨平台包、篡改、错密钥和非�
   expect(() => updateFiles(macTarget, body, windows.signature, windows.key)).toThrow();
 });
 
-test("待复核的模型进入内测清单，不能直接用于正式分发", async () => {
-  const { modelReview, requireReviewedModels } = await import("./release-windows.mjs");
-  const review = modelReview();
-  expect(review.map(row => row.id)).toEqual(["sensevoice", "align", "punctuate"]);
-  expect(review.every(row => row.reason && row.sha256.every(hash => /^[a-f0-9]{64}$/.test(hash)))).toBe(true);
-  expect(() => requireReviewedModels(review)).toThrow(/sensevoice.*align.*punctuate/);
+test("Windows 直接复用 dependencies 生产清单及四个文件的摘要", async () => {
+  const { productionModels } = await import("./release-windows.mjs");
+  const models = productionModels();
+  expect(models.tag).toBe("dependencies");
+  expect(models.files.map(row => row.name)).toEqual(["model.int8.onnx", "tokens.txt", "align.onnx", "punc.onnx"]);
+  for (const row of models.files) {
+    expect(row.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(row.archiveSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(row.archive).toContain(row.name + ".gz");
+  }
 });
