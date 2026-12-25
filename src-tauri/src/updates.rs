@@ -296,7 +296,6 @@ fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
     let current = Version::parse(CURRENT).unwrap();
     let mut best = None;
     let windows = track == GithubTrack::Windows;
-    let prefix = if windows { "windows-v" } else { "v" };
     for item in items.as_array().ok_or_else(invalid)? {
         if item["draft"] != false
             || (windows && item["prerelease"] != false)
@@ -308,10 +307,7 @@ fn github_release(items: &Value, track: GithubTrack) -> Result<Release> {
         let Some(tag) = item["tag_name"].as_str() else {
             continue;
         };
-        let Some(mut v) = tag
-            .strip_prefix(prefix)
-            .and_then(|s| Version::parse(s).ok())
-        else {
+        let Some(mut v) = tag.strip_prefix('v').and_then(|s| Version::parse(s).ok()) else {
             continue;
         };
         let allowed_version = match track {

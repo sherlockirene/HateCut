@@ -73,7 +73,7 @@ fn reference_updates_only_use_normal_signed_reference_app_assets() {
 fn windows_release_requires_a_complete_new_stable_pair() {
     let item = |v: &str| {
         let name = format!("HateCut_{v}_x64-setup.exe");
-        json!({"tag_name":format!("windows-v{v}"),"draft":false,"prerelease":false,
+        json!({"tag_name":format!("v{v}"),"draft":false,"prerelease":false,
             "assets":[{"name":name,"size":2048},{"name":format!("{name}.sig"),"size":400}]})
     };
     let mut unsigned = item("4.0.0");
@@ -82,15 +82,15 @@ fn windows_release_requires_a_complete_new_stable_pair() {
     preview["prerelease"] = json!(true);
     let mut draft = item("6.0.0");
     draft["draft"] = json!(true);
-    let mut mac = item("7.0.0");
-    mac["tag_name"] = json!("v7.0.0");
+    let mut legacy = item("7.0.0");
+    legacy["tag_name"] = json!("windows-v7.0.0");
     let mut items = json!([
         item(CURRENT),
         item("0.0.0"),
         unsigned,
         preview,
         draft,
-        mac,
+        legacy,
         item("8.0.0-beta.1"),
         item("9.0.0+test"),
         item("65536.0.0")
@@ -127,4 +127,23 @@ fn windows_signature_binds_installer_and_version() {
     let mut wrong = raw;
     wrong["version"] = json!("2.11.0");
     assert!(verify_named(b"MZfixture", &wrong, key, name).is_err());
+}
+
+#[test]
+fn same_stable_release_selects_native_package() {
+    let mac = format!("podcast-update-3.0.0-{ARCH}.zip");
+    let win = "HateCut_3.0.0_x64-setup.exe";
+    let items = json!([{"tag_name":"v3.0.0","draft":false,"prerelease":false,
+        "body":"- Shared notes","assets":[{"name":mac,"size":123},
+        {"name":win,"size":456},{"name":format!("{win}.sig"),"size":300}]}]);
+    for (track, name) in [
+        (GithubTrack::Stable, mac.as_str()),
+        (GithubTrack::Windows, win),
+    ] {
+        let result = github_release(&items, track).unwrap();
+        assert_eq!(result.info["changes"], json!(["Shared notes"]));
+        let package = result.package.unwrap();
+        assert_eq!(package["name"], name);
+        assert_eq!(package["tag"], "v3.0.0");
+    }
 }

@@ -226,7 +226,6 @@ pub fn resolve(repo: &'static str, tag: &str, name: &str) -> Result<(String, Opt
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
         || (!tag.starts_with('v')
-            && !(cfg!(windows) && repo == UPDATE_REPO && tag.starts_with("windows-v"))
             && !(tag == "dependencies"
                 && CATALOG_TAG == tag
                 && !COMPONENT_PREFIX.is_empty()
