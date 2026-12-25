@@ -1,10 +1,10 @@
-# HateCut · AI podcast editor for macOS
+# HateCut · AI podcast editor for macOS and Windows
 
 [简体中文](README.md) · **Love podcasts. Hate editing.**
 
 Edit Mandarin podcasts and long interviews by editing the transcript. Delete a sentence to cut the matching audio, or move a story from the end to the opening. Press play to hear the result. Your original recording stays intact.
 
-[**Download for Mac**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the demo](#hear-the-difference) · [Edit with Codex](#edit-with-codex) · [Contribute](CONTRIBUTING.md)
+[**Download HateCut**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the demo](#hear-the-difference) · [Edit with Codex](#edit-with-codex) · [Contribute](CONTRIBUTING.md)
 
 <!-- screenshots -->
 
@@ -25,7 +25,7 @@ Edit Mandarin podcasts and long interviews by editing the transcript. Delete a s
 
 ## Hear the difference
 
-Under **Assets** on the [latest release](https://github.com/sherlockirene/HateCut/releases/latest), choose the file ending in `arm64.dmg` for Apple silicon or `x64.dmg` for Intel. Open the disk image and drag HateCut into Applications.
+Under **Assets** on the [latest release](https://github.com/sherlockirene/HateCut/releases/latest), choose the file ending in `arm64.dmg` for Apple silicon or `x64.dmg` for Intel. Open the disk image and drag HateCut into Applications. On Windows x64, choose the file ending in `_x64-setup.exe` on the same page. Older releases may only include Mac builds.
 
 1. Select **体验示例** on the home screen to open a five-minute fictional Mandarin interview. The demo works without your own audio, a speech model, or Codex.
 2. Open **版本** and compare the original with the rough cut. A line about a personal rule moves from the end of the interview to the opening.
@@ -46,7 +46,7 @@ Choose **安装 Skill** (Install Skill) the first time, or **连接 Codex** (Con
 
 > Make a 40-minute rough cut. The guest tells the same story twice. Keep the version where the host asks a follow-up question.
 
-Listen back in HateCut and adjust the cuts. Transcription runs locally on your Mac. The [editing skill](skills/podcast-edit/SKILL.md) sends transcript text and editing results from the [CLI](docs/cli.md) to your Codex conversation. It does not require uploading the original audio.
+Listen back in HateCut and adjust the cuts. Transcription runs locally on your computer. The [editing skill](skills/podcast-edit/SKILL.md) sends transcript text and editing results from the [CLI](docs/cli.md) to your Codex conversation. It does not require uploading the original audio.
 
 <p align="center">
   <a href="docs/screenshots/07-cli-activity.png"><img src="docs/screenshots/07-cli-activity.png" width="100%" alt="Editor edge glow and completion notification from a CLI operation"></a>

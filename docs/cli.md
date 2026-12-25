@@ -173,7 +173,7 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 
 ## 命令与返回值
 
-Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。离线安装只支持本地目录，指定网络地址返回 `COMPONENT_SOURCE`。操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。Windows x64 官方安装版的 `update check` 检查 windows-vX.Y.Z 正式版，`update download --output FILE` 验签后写入新文件，不安装。开发版检查返回 disabled，下载返回 `UPDATE_SOURCE`。Windows 拒绝指定源和验证 Mac 目录。
+Windows 安装版支持受管语音模型。默认 `components list` 和 `components catalog` 只读取本机状态，未附带原生程序的开发版仍返回不可用原因。离线安装只支持本地目录，指定网络地址返回 `COMPONENT_SOURCE`。操作不支持的组件返回 `COMPONENT_PLATFORM`。原生后端不可选（`PROFILE_UNAVAILABLE`），显式配置仍优先（`PROFILE_OVERRIDE`）。`speech run` 可使用原有 speech.json 或 PODCAST_SPEECH_CONFIG，配置缺失或解析失败时返回 `SPEECH_CONFIG`，保留排队任务和原稿，修复配置后可重新运行。Windows x64 官方安装版的 `update check` 与 macOS 共用 vX.Y.Z 正式发布，检查 x64 安装器和签名，`update download --output FILE` 验签后写入新文件，不安装。开发版检查返回 disabled，下载返回 `UPDATE_SOURCE`。Windows 拒绝指定源和验证 Mac 目录。
 
 Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedia`，其次依次查找 PATH 中的绝对目录。请将同一版本的 `ffmpeg.exe` 和 `ffprobe.exe` 放在同一目录。未找到完整工具对时返回 `MEDIA_TOOL_MISSING`。
 

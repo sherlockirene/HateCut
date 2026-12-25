@@ -21,19 +21,9 @@ if ((Get-FileHash -LiteralPath $info.name -Algorithm SHA256).Hash -ne $info.sha2
 ## 正式发布前
 
 1. Windows 沿用 macOS 已确认的转写、对齐、标点模型分发结论。由 [dependencies](https://github.com/sherlockirene/HateCut/releases/tag/dependencies) 统一管理，windows-release.json 的 productionModels 记录生产文件和压缩包摘要。上游原始输入的 onHold 不用于判断生产模型的发布状态。
-2. 递增 package.json、Cargo.toml 及锁文件版本。官方安装版启动后在首页自动检查，也可手动检查。开发版不联网。推送产物的 unsigned-test 表示它本身不能作为更新分发。旧版没有此能力，需要手动安装一次支持更新的版本。
-3. 使用 macOS 正式版相同的 Tauri 签名密钥。公钥文件来自构建时的 HATECUT_UPDATER_PUBLIC_KEY 仓库变量，不能改用开发公钥或待验证下载中的公钥。私钥仅在受控签名环境使用。暂不购买 Authenticode 证书，Windows 可能提示未知发布者。若以后启用，先完成 Authenticode 签名及时间戳，再做 Tauri 签名，预检时追加 -PublisherSha256。
-4. 在已核对的发布提交，用 PowerShell 7 和 Node 24 执行。$installer 指向最终 NSIS 安装器，$previous 是上一正式版本。签名后不得修改安装器。
-
-```powershell
-$env:GITHUB_SHA = git rev-parse HEAD
-$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-pnpm exec tauri signer sign -f $privateKeyFile --app-version $version $installer
-if ($LASTEXITCODE) { throw 'Signing failed' }
-./scripts/verify-windows-release.ps1 -Installer $installer -PreviousVersion $previous -PublicKey $trustedPublicKeyFile
-```
-
-5. 人工验收后，将 HateCut_X.Y.Z_x64-setup.exe 和同名 .exe.sig 一起放入 windows-vX.Y.Z 正式 Release。版本说明以 `- ` 开头。客户端与 Mac 共用 GitHub 最近一页发布列表，跳过草稿、预发布和缺少配套签名的版本。没有签名版本时不会提示升级。构建及预检均不会上传。
+2. 按[统一发布流程](release-channels.md)准备同一个版本号和更新说明。既有 macOS 签名任务同时为 Windows 安装器生成 .exe.sig。正式工作流核对签名、版本、文件名和摘要，自动将两端附件放入同一份正式发布。不要单独上传内测包。
+3. 早期 Windows 0.1.32 内测包不识别统一标签。实测前先覆盖安装支持统一发布的 0.1.32，再从首页检查下一正式版本。macOS 0.1.32 正式版可直接检查。两端应显示同一更新说明、各自的下载大小。
+4. Tauri 更新签名不替代 Authenticode，Windows 可能提示未知发布者。当前不要求购买证书。安装器签名后不能修改。正式发布后可用 scripts/verify-windows-release.ps1 结合受信公钥独立复核。
 
 ## K5 双平台验收
 

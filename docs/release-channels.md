@@ -4,11 +4,17 @@
 
 本地可用 `pnpm run build` 构建前端、`cargo build --locked --manifest-path src-tauri/Cargo.toml --bins` 构建桌面程序和 CLI。旧的本地 `release:mac`、`release:publish` 是独立的签名、分发工具，不是普通构建，也不会自动绑定 GitHub 更新仓。不要用它们替代下述正式发布流程。
 
-## Windows x64 安装版
+## macOS 和 Windows 统一发布
 
-官方 Windows 工作流只在安装包任务显式开启 HATECUT_WINDOWS_UPDATES，共用正式版 HATECUT_UPDATER_PUBLIC_KEY。仓库固定为 sherlockirene/HateCut。只读取 windows-vX.Y.Z 正式发布的安装器及对应签名。基线构建不发布，详见 [Windows 发布与验收](windows-release.md)。
+在审定的 main 最新提交上同步 package.json、Cargo.toml、锁文件和 scripts/release-notes.json，推送一个对应的轻量标签 `vX.Y.Z`。[正式工作流](../.github/workflows/macos-public.yml) 并行构建两套 Mac DMG 和 [Windows x64 安装包](../.github/workflows/windows-baseline.yml)。三项均验收通过后，沿用 public-release-signing 环境的 HATECUT_PUBLIC_UPDATER_PRIVATE_KEY，仅向隔离签名步骤提供私钥。客户端共用 HATECUT_UPDATER_PUBLIC_KEY。无需单独发布 Windows 标签。
 
-## Apple Silicon 正式发布
+同一份更新说明和 SHA256SUMS.txt 覆盖全部平台。Mac 客户端按架构读取 podcast-update-X.Y.Z-arm64.zip 或 podcast-update-X.Y.Z-x64.zip，Windows 客户端读取 HateCut_X.Y.Z_x64-setup.exe 和同名 .exe.sig。发布任务只创建一个草稿，核对整个附件集合后公开并设为 Latest。FFmpeg 源码共享一份，两端分别附构建脚本。
+
+普通 Windows 分支构建用于内测，不接触正式私钥。仅官方安装包任务显式开启 HATECUT_WINDOWS_UPDATES。参见 [Windows 升级验收](windows-release.md)。
+
+## 旧版单架构流程
+
+以下 arm64 工作流说明仅供维护原有渠道使用，当前公开桌面版使用上面的统一流程。
 
 现有流程面向 GitHub.com 上以 `main` 为默认分支的个人独立仓库，由仓库所有者手动授权签名。Fork、组织成员代发和 PR 不走此流程。
 

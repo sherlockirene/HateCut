@@ -1,6 +1,6 @@
 # 架构约定
 
-提供可以用文字操作的媒体剪辑基础能力。桌面和本地 CLI 共用一个编辑服务。产品覆盖从整集选材、结构重组、局部精修到组装另一版成片的整个剪辑过程。目前是 macOS 音频剪辑，支持 Intel 和 Apple Silicon。
+提供可以用文字操作的媒体剪辑基础能力。桌面和本地 CLI 共用一个编辑服务。产品覆盖从整集选材、结构重组、局部精修到组装另一版成片的整个剪辑过程。桌面版支持 macOS Intel、Apple Silicon 和 Windows x64。
 
 | 组件 | 职责 |
 | --- | --- |
@@ -11,7 +11,7 @@
 | CPAL、Rubato、rtrb | 设备输出、后台采样率转换、有界单生产者单消费者缓冲 |
 | 本地语音模型适配层 | 语音检测、转写和给定文本强制对齐。模型通过真实素材和分发测试选型 |
 
-Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，存在时由 `components/windows.rs` 按项管理转写、对齐、语音检测和标点模型，离线目录只读取内置清单匹配的原始模型，否则返回不可用状态。用户自配转写仍沿用 JSON Lines 适配器。首页与工程页通过 `useSpeechDownload.ts` 订阅同一安装任务，复用 ComponentManager 的模型列表和详情。应用更新由 `updates.rs` 共用版本选择、进度、签名校验和 Tauri 安装流程。Windows 仅选 windows-v 正式版 NSIS，macOS 继续使用原 ZIP。应用和组件下载经 `github::system_curl` 在 Windows 隐藏控制台，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
+Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，存在时由 `components/windows.rs` 按项管理转写、对齐、语音检测和标点模型，离线目录只读取内置清单匹配的原始模型，否则返回不可用状态。用户自配转写仍沿用 JSON Lines 适配器。首页与工程页通过 `useSpeechDownload.ts` 订阅同一安装任务，复用 ComponentManager 的模型列表和详情。应用更新由 `updates.rs` 共用版本选择、进度、签名校验和 Tauri 安装流程。同一个 vX.Y.Z 正式发布中，Windows 选 x64 NSIS 和配套签名，macOS 按架构选原 ZIP。应用和组件下载经 `github::system_curl` 在 Windows 隐藏控制台，独立 FFmpeg 按 `media/ffmpeg.rs` 查找。
 
 ## 目录与依赖规范
 

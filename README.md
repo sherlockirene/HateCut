@@ -4,7 +4,7 @@
 
 HateCut 是一款面向中文播客和长篇访谈的 桌面音频编辑器。录音在本机转成文字，删掉一句话，对应的音频就跟着剪掉。想把结尾的精彩片段挪到开场？移动那段文字，按播放键就能听到效果。原始录音始终保留。
 
-[**下载 Mac 版**](https://github.com/sherlockirene/HateCut/releases/latest) · [体验示例](docs/first-edit.md) · [用 Codex 剪辑](#用-codex-剪辑) · [参与开发](CONTRIBUTING.md)
+[**下载桌面版**](https://github.com/sherlockirene/HateCut/releases/latest) · [体验示例](docs/first-edit.md) · [用 Codex 剪辑](#用-codex-剪辑) · [参与开发](CONTRIBUTING.md)
 
 <!-- screenshots -->
 
@@ -25,7 +25,7 @@ HateCut 是一款面向中文播客和长篇访谈的 桌面音频编辑器。�
 
 ## 第一次用，先听听剪辑前后的区别
 
-在[下载页](https://github.com/sherlockirene/HateCut/releases/latest)的 **Assets** 里选一个安装包。M 系列 Mac 选 `arm64.dmg`，Intel Mac 选 `x64.dmg`。打开 DMG，把 HateCut 拖进「应用程序」。
+在[下载页](https://github.com/sherlockirene/HateCut/releases/latest)的 **Assets** 里选一个安装包。M 系列 Mac 选 `arm64.dmg`，Intel Mac 选 `x64.dmg`。打开 DMG，把 HateCut 拖进「应用程序」。Windows x64 在同页选择以 `_x64-setup.exe` 结尾的安装器。若该版本仅列出 DMG，请参阅 [Windows 内测说明](docs/windows-speech.md)。
 
 1. 在首页点 **体验示例**，打开约五分钟的中文双人访谈《街角的声音》。无需准备录音、安装语音模型或连接 Codex。
 2. 打开 **版本**，分别试听原始访谈和粗剪的开头。原本在结尾的「我给自己定过一条规则」，在粗剪里成了开场白。
@@ -50,7 +50,7 @@ HateCut 是一款面向中文播客和长篇访谈的 桌面音频编辑器。�
 
 首页「更多」中，「显示 Codex 公开进度消息」默认开启，「跟随 Codex 阅读位置」默认关闭。前者会在本机读取本轮相关的 Codex 会话记录，显示公开进度和结束状态，消息不写入工程。没有适用记录时仍显示 CLI 操作提示。后者只在核对文稿位置后滚动，试听和手动浏览时暂停。切换开发版和发行版后，可在「连接 Codex」中选择「同步本版 CLI」。
 
-本地转写在 Mac 上完成。使用 Codex 剪辑时，相关文稿和剪辑结果会进入 Codex 对话，无需上传原始录音。[了解剪辑技能](skills/podcast-edit/SKILL.md) · [命令行参考](docs/cli.md)
+转写在本机完成。使用 Codex 剪辑时，相关文稿和剪辑结果会进入 Codex 对话，无需上传原始录音。[了解剪辑技能](skills/podcast-edit/SKILL.md) · [命令行参考](docs/cli.md)
 
 <p align="center">
   <a href="docs/screenshots/07-cli-activity.png"><img src="docs/screenshots/07-cli-activity.png" width="100%" alt="CLI 操作触发的边缘呼吸光和完成通知"></a>
