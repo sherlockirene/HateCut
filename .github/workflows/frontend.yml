@@ -15,6 +15,15 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Rehearse the shared desktop release offline
+        env:
+          PYTHONPATH: scripts
+        run: >-
+          python3 -B -m unittest
+          test_public_macos_release.PublicRelease.test_one_draft_promoted_only_after_both_platforms_upload
+          test_public_macos_release.PublicRelease.test_windows_and_mac_share_one_signed_release
+          test_public_macos_release.PublicRelease.test_windows_inventory_matches_the_release_commit
+          test_ci_release_watchdog
       - run: pnpm test
       - run: pnpm run build
 

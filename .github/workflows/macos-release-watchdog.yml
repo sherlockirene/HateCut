@@ -2,7 +2,7 @@ name: Recover transient public macOS release jobs
 
 on:
   workflow_run:
-    workflows: [Verified public macOS release (Intel + Apple Silicon)]
+    workflows: [Verified desktop release (macOS + Windows)]
     types: [completed]
   schedule:
     # GITHUB_TOKEN side effects need not deliver another workflow_run event.

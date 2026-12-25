@@ -26,8 +26,10 @@ ARTIFACT_DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
 ARM = "Build credential-free arm64 DMG"
 X64 = "Build credential-free x64 DMG"
 FOLLOWING = ("verify", "sign", "publish")
-JOB_NAMES = ("gate", ARM, X64, *FOLLOWING)
+WINDOWS = ("windows / check", "windows / media", "windows / installer")
+JOB_NAMES = ("gate", ARM, X64, *WINDOWS, *FOLLOWING)
 STEPS = {
+    "windows / installer": ("Install, exercise packaged binaries and uninstall",),
     ARM: ("Verify unsigned artifact inventory",),
     X64: ("Verify unsigned artifact inventory",),
     "verify": ("Validate source and readonly DMG; recreate deterministic archives without a key",),
@@ -84,11 +86,13 @@ def successful(job):
     return bool(job and job["status"] == "completed" and job["conclusion"] == "success")
 
 
-def reused_artifacts(run, job, artifacts, now, prior_job):
+def reused_artifacts(run, job, artifacts, now, prior_job, unified=False):
     """Use immutable receipts from the actual producing attempt, not a cloned job."""
     stage = job["name"]
-    kinds = ([("release-dmg", "arm64" if stage == ARM else "x64")] if stage in (ARM, X64) else
-             [("unsigned" if stage == "verify" else "signature", arch) for arch in ("arm64", "x64")])
+    arches = ("arm64", "x64", "windows") if unified else ("arm64", "x64")
+    kinds = ([("release-nsis", "windows")] if stage == "windows / installer" else
+             [("release-dmg", "arm64" if stage == ARM else "x64")] if stage in (ARM, X64) else
+             [("unsigned" if stage == "verify" else "signature", arch) for arch in arches])
     stems = [f"{kind}-{arch}-" for kind, arch in kinds]
     attempts = {int(a["name"][len(stem):]) for a in artifacts for stem in stems
                 if re.fullmatch(re.escape(stem) + r"[1-9][0-9]{0,3}", a.get("name") or "")
@@ -166,6 +170,9 @@ def decide(run, jobs, artifacts, annotations, logs, *, now, already_released=Fal
                 or job["head_sha"] != run["head_sha"] or not 1 <= job["run_attempt"] <= run["run_attempt"]
                 or job["status"] != "completed"):
             return Decision("Unexpected or non-terminal job metadata.")
+    unified = any(name in jobs for name in WINDOWS)
+    if unified and not all(successful(jobs.get(name)) for name in WINDOWS):
+        return Decision("Windows jobs incomplete. No automatic Mac retry.")
     failed = [jobs[name] for name in (ARM, X64, *FOLLOWING) if name in jobs
               and jobs[name]["conclusion"] not in {"success", "skipped"}]
     if not failed:
@@ -180,7 +187,7 @@ def decide(run, jobs, artifacts, annotations, logs, *, now, already_released=Fal
     if len(failed) > MAX_ATTEMPT_TO_RETRY + 1 - run["run_attempt"]:
         return Decision("Remaining retry budget cannot recover all failed jobs.")
     for name, job in jobs.items():
-        if name in STEPS and successful(job) and not reused_artifacts(run, job, artifacts, now, prior_job):
+        if name in STEPS and successful(job) and not reused_artifacts(run, job, artifacts, now, prior_job, unified):
             return Decision(f"{name} prerequisite artifact missing, stale or not verified.")
     proven = []
     timeout_job = None

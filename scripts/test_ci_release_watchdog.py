@@ -60,6 +60,16 @@ def timeouts(*numbers):
 
 
 class Recovery(unittest.TestCase):
+    def test_mac_retry_with_completed_windows_build(self):
+        jobs = [passed_stage("gate", 1), passed_stage(watch.X64, 2),
+                done(watch.ARM, 3, result="cancelled", runner=None)]
+        jobs.extend(passed_stage("windows / "+name, i) for i,name in enumerate(
+            ("check", "media", "installer"), 4))
+        artifacts = [action_artifact("release-dmg-x64-1"), action_artifact("release-nsis-windows-1")]
+        self.assertEqual(self.decide(completed_run(), jobs, artifacts, {3: infra()}).job_id, 3)
+        jobs[-1]["conclusion"] = "failure"
+        self.assertIsNone(self.decide(completed_run(), jobs, artifacts, {3: infra()}).job_id)
+
     def decide(self, run, jobs, artifacts=(), annotations=None, logs=None, **override):
         return watch.decide(
             run, {j["name"]: j for j in jobs}, list(artifacts),

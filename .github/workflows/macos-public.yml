@@ -1,4 +1,4 @@
-name: Verified public macOS release (Intel + Apple Silicon)
+name: Verified desktop release (macOS + Windows)
 on:
   push:
     tags:
@@ -40,6 +40,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ci_public_macos.py gate
+
+  windows:
+    needs: gate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-baseline.yml
+    with:
+      release: true
 
   package:
     needs: gate
@@ -101,8 +109,8 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: [gate, package]
-    if: always() && needs.gate.result == 'success' && needs.package.result == 'success'
+    needs: [gate, package, windows]
+    if: always() && needs.gate.result == 'success' && needs.package.result == 'success' && needs.windows.result == 'success'
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -110,6 +118,8 @@ jobs:
       contents: read
     outputs:
       sha_arm64: ${{ steps.archive.outputs.sha_arm64 }}
+      sha_windows: ${{ steps.archive.outputs.sha_windows }}
+      artifact_windows: ${{ steps.artifact_windows.outputs.artifact-id }}
       sha_x64: ${{ steps.archive.outputs.sha_x64 }}
       artifact_arm64: ${{ steps.artifact_arm64.outputs.artifact-id }}
       artifact_x64: ${{ steps.artifact_x64.outputs.artifact-id }}
@@ -122,7 +132,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for arch in arm64 x64; do python3 -B scripts/ci_public_macos.py verify "$arch"; done
+          for arch in arm64 x64 windows; do python3 -B scripts/ci_public_macos.py verify "$arch"; done
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         id: artifact_arm64
         with:
@@ -136,6 +146,14 @@ jobs:
         with:
           name: unsigned-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/unsigned-x64/x64.app.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: artifact_windows
+        with:
+          name: unsigned-windows-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned-windows/HateCut_*_x64-setup.exe
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -176,6 +194,15 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           VERSION="$version" python3 -I -B scripts/ci_sign.py public-fetch
+      - name: Verify exact windows archive and pinned signing CLI without the secret
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact_windows }}
+          ARCHIVE_SHA: ${{ needs.verify.outputs.sha_windows }}
+          RELEASE_ARCH: windows
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-fetch
       - name: Sign only verified arm64 bytes
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
@@ -198,6 +225,17 @@ jobs:
           ulimit -c 0
           version="${GITHUB_REF_NAME#v}"
           VERSION="$version" python3 -I -B scripts/ci_sign.py public-sign
+      - name: Sign only verified windows bytes
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HATECUT_PUBLIC_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          ARCHIVE_SHA: ${{ needs.verify.outputs.sha_windows }}
+          RELEASE_ARCH: windows
+        run: |
+          set +x
+          ulimit -c 0
+          version="${GITHUB_REF_NAME#v}"
+          VERSION="$version" python3 -I -B scripts/ci_sign.py public-sign
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-arm64-${{ github.run_attempt }}
@@ -208,6 +246,12 @@ jobs:
         with:
           name: signature-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signed/x64.app.tar.gz.sig
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: signature-windows-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed/HateCut_*_x64-setup.exe.sig
           if-no-files-found: error
           retention-days: 1
 

@@ -252,3 +252,21 @@ test("安装器先走 Tauri 的升级模式，再走普通重装，并单独验�
   expect(workflow).toContain("vars.HATECUT_UPDATER_PUBLIC_KEY");
   expect(workflow).not.toContain("TAURI_SIGNING_PRIVATE_KEY");
 });
+
+test("一个正式标签同时构建 Windows 和 Mac，集中签名后只发布一个草稿", () => {
+  const read = name => readFileSync(new URL("../.github/workflows/" + name, import.meta.url), "utf8");
+  const windows = read("windows-baseline.yml");
+  const release = read("macos-public.yml");
+  expect(windows).toContain("workflow_call:");
+  expect(windows).toContain("release-nsis-windows-");
+  expect(windows).not.toMatch(/contents: write|secrets\.|gh release/);
+  expect(release).toContain("uses: ./.github/workflows/windows-baseline.yml");
+  expect(release).toContain("needs: [gate, package, windows]");
+  expect(release).toContain("needs.windows.result == 'success'");
+  for (const arch of ["arm64", "x64", "windows"]) {
+    expect(release).toContain("unsigned-" + arch + "-");
+    expect(release).toContain("signature-" + arch + "-");
+    expect(release).toContain("Sign only verified " + arch + " bytes");
+  }
+  expect(release.match(/ci_public_macos.py publish/g)).toHaveLength(1);
+});
