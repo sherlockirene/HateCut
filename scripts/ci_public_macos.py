@@ -1,4 +1,4 @@
-"""Same-run, dual-architecture public release with isolated signing and a complete draft."""
+"""Same-run, desktop public release with isolated signing and a complete draft."""
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import ci_arm_release as package
+from ci_sign import archive_name
 import release_catalog
 import release_channel as channel
 
@@ -124,6 +125,7 @@ def passed_artifact_attempt(kind, arch, artifacts, run_id, current, commit):
         return current
     candidate = attempts[0]
     job_name, step_prefix = {
+        'release-nsis': ('windows / installer', 'Install, exercise packaged binaries and uninstall'),
         'release-dmg': (f'Build credential-free {arch} DMG','Verify unsigned artifact inventory'),
         'unsigned': ('verify','Validate source and readonly DMG'),
         'signature': ('sign',f'Sign only verified {arch} bytes'),
@@ -189,16 +191,39 @@ def restore(v, arch, commit, folder):
     return archive, app, media, recipe
 
 
+WINDOWS_BUILD = 'build-media-windows.sh'
+
+
+def windows_installer(v, commit):
+    name = archive_name('windows', v)
+    names = (name, 'windows-release.json', 'windows-speech.md', 'SHA256SUMS', WINDOWS_BUILD, package.MEDIA)
+    files = artifact('release-nsis', 'windows', names)
+    info = json.loads(files['windows-release.json'])
+    body = files[name]
+    require(info['commit'] == commit and info['version'] == v and info['name'] == name
+            and info['platform'] == 'windows' and info['arch'] == 'x64'
+            and info['channel'] == 'unsigned-test' and info['bytes'] == len(body)
+            and info['sha256'] == package.sha(body) and body.startswith(b'MZ')
+            and package.sha(files[package.MEDIA]) == package.MEDIA_SHA
+            and files[WINDOWS_BUILD] == Path('scripts', WINDOWS_BUILD).read_bytes(),
+            'Windows installer inventory, commit and FFmpeg source')
+    return body
+
+
 def verify(v, arch):
     commit = exact_commit(v)
     folder = Path(os.environ['RUNNER_TEMP'])/f'unsigned-{arch}'
     folder.mkdir()
-    archive, _, _, _ = restore(v, arch, commit, folder)
-    (folder/f'{arch}.dmg').unlink()
+    if arch == 'windows':
+        archive = folder/archive_name(arch, v)
+        archive.write_bytes(windows_installer(v, commit))
+    else:
+        archive, _, _, _ = restore(v, arch, commit, folder)
+        (folder/f'{arch}.dmg').unlink()
     digest = package.sha(archive.read_bytes())
     with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
         print(f'sha_{arch}={digest}', file=out)
-    print(f'Verified read-only {arch} DMG and deterministic update SHA-256: {digest}')
+    print(f'Verified {arch} update SHA-256: {digest}')
 
 
 def assemble(v, commit, folder, signed_artifact=artifact, *, restore_build=None):
@@ -216,6 +241,16 @@ def assemble(v, commit, folder, signed_artifact=artifact, *, restore_build=None)
         for file, data in ((package.MEDIA, media), (package.BUILD, recipe)):
             require(all_files.get(file, data) == data, 'cross-architecture corresponding source mismatch')
             all_files[file] = data
+    if not channel.reference():
+        name = archive_name('windows', v)
+        installer = folder/name
+        body = signed_artifact('unsigned', 'windows', (name,))[name]
+        installer.write_bytes(body)
+        sig = signed_artifact('signature', 'windows', (name+'.sig',))[name+'.sig']
+        package.verify_signature(installer, v, sig.decode(), arch='windows')
+        all_files[name] = body
+        all_files[name+'.sig'] = sig
+        all_files[WINDOWS_BUILD] = Path('scripts', WINDOWS_BUILD).read_bytes()
     all_files['SHA256SUMS.txt'] = ''.join(f'{package.sha(all_files[n])}  {n}\n' for n in sorted(all_files)).encode()
     return all_files
 
@@ -233,7 +268,12 @@ def upload_complete_draft(v, commit, folder, files, source_check=None):
     expected = {package.MEDIA, package.BUILD, 'SHA256SUMS.txt'}
     for arch in ARCHES:
         expected.update((release_dmg(v, arch), f'podcast-update-{v}-{arch}.zip'))
-    require(set(files) == expected and all(files.values()), 'complete two-architecture asset set')
+    platforms = 'Intel / Apple Silicon'
+    if not reference:
+        name = archive_name('windows', v)
+        expected.update((name, name+'.sig', WINDOWS_BUILD))
+        platforms = 'macOS Intel / Apple Silicon / Windows x64'
+    require(set(files) == expected and all(files.values()), 'complete two-architecture asset set and all required platform assets')
     notes = json.loads(Path('scripts/release-notes.json').read_text()).get(tag[1:])
     require(isinstance(notes, list) and 1 <= len(notes) <= 7 and all(
         isinstance(line, str) and 0 < len(line) <= 220 and '\n' not in line for line in notes),
@@ -241,7 +281,7 @@ def upload_complete_draft(v, commit, folder, files, source_check=None):
     require(source_check(v) == commit, 'unchanged source before draft')
     fresh(v, releases())
     rel = package.gh('/releases', 'POST', dict(tag_name=tag,
-        name=f'{package.PRODUCT if reference else identity()[0]} {v}（Intel / Apple Silicon）',
+        name=f'{package.PRODUCT if reference else identity()[0]} {v}（{platforms}）',
         body='\n'.join('- '+line for line in notes), draft=True, prerelease=reference))
     url = f'/releases/{rel["id"]}'
 
@@ -269,7 +309,7 @@ def upload_complete_draft(v, commit, folder, files, source_check=None):
     require(latest['id'] == rel['id'] and latest['tag_name'] == tag
             and not latest['draft'] and latest['prerelease'] == reference, 'complete release on expected track')
     package.verify_assets(latest['assets'], files)
-    print(f'Published both architectures; validated {len(files)} assets for {tag}.')
+    print(f'Published {tag} with {len(files)} assets.')
 
 
 def releases():
@@ -291,7 +331,7 @@ def run(action, arch=None):
             folder = Path(tmp)
             upload_complete_draft(v, commit, folder, assemble(v, commit, folder))
     else:
-        require(arch in ARCHES and action == 'verify', 'known release stage')
+        require((arch in ARCHES or (arch == 'windows' and not channel.reference())) and action == 'verify', 'known release stage')
         verify(v, arch)
 
 

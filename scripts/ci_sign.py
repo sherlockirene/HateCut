@@ -45,10 +45,19 @@ def signer(folder, *args, local=False, env=None):
     require(result.returncode == 0)
 
 
+def archive_name(arch, version):
+    if arch == 'windows':
+        require(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version))
+        return f'HateCut_{version}_x64-setup.exe'
+    require(arch in ('arm64', 'x64'))
+    return f'{arch}.app.tar.gz'
+
+
 def sign(archive, version, **kwargs):
-    require(archive.name in (ARCHIVE, 'x64.app.tar.gz') and not archive.is_symlink())
+    require(not archive.is_symlink() and (archive.name in (ARCHIVE, 'x64.app.tar.gz')
+            or archive.name == archive_name('windows', version)))
     signer(archive.parent, 'sign', '--app-version', version, archive.name, **kwargs)
-    signature = archive.with_suffix('.gz.sig').read_text().strip()
+    signature = archive.with_name(archive.name+'.sig').read_text().strip()
     require(len(signature) < 4096 and re.fullmatch('[A-Za-z0-9+/]+={0,2}', signature))
     return signature
 
@@ -72,7 +81,7 @@ def fetch_unsigned(folder, arch='arm64', public=False):
     repo = os.environ['GITHUB_REPOSITORY']
     path = f'repos/{repo}/actions/artifacts/{artifact}'
     meta = json.loads(subprocess.check_output(['gh', 'api', path]))
-    archive = f'{arch}.app.tar.gz'
+    archive = archive_name(arch, os.environ.get('VERSION', ''))
     prefix = f'unsigned-{arch}-' if public else 'unsigned-'
     attempt = os.environ['GITHUB_RUN_ATTEMPT']
     if public and meta['name'] != prefix + attempt:
@@ -118,7 +127,8 @@ def public(action):
         'refs/tags/v' + version + ('-reference' if reference else ''))
     approved = env.get('HATECUT_REFERENCE_PREVIEW_ENABLED') == '1' if reference else (
         mode == 'public' and env.get('HATECUT_PUBLIC_RELEASE_ENABLED') == 'true')
-    require(arch in ('arm64', 'x64') and re.fullmatch(r'\d+\.\d+\.\d+', version)
+    require((arch in ('arm64', 'x64') or (arch == 'windows' and mode == 'public' and not recovery))
+            and re.fullmatch(r'\d+\.\d+\.\d+', version)
             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', repo)
             and env.get('GITHUB_REPOSITORY_ID', '').isdigit()
             and env.get('GITHUB_ACTOR') == repo.split('/')[0]
@@ -136,12 +146,12 @@ def public(action):
     else:
         require(action == 'sign' and 'GH_TOKEN' not in env and 'GITHUB_TOKEN' not in env
                 and env.get('TAURI_SIGNING_PRIVATE_KEY'))
-        archive = folder/f'{arch}.app.tar.gz'
+        archive = folder/archive_name(arch, version)
         require(sha256(archive.read_bytes()).hexdigest() == env['ARCHIVE_SHA'])
         signature = sign(archive, version)
         dest = Path(env['RUNNER_TEMP'])/'signed'
         dest.mkdir(exist_ok=True)
-        (dest/f'{arch}.app.tar.gz.sig').write_text(signature)
+        (dest/(archive.name+'.sig')).write_text(signature)
         print(f'Signed verified {arch} bytes without executing app content.')
 
 

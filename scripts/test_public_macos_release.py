@@ -160,6 +160,115 @@ class PublicCatalog(unittest.TestCase):
 
 
 class PublicRelease(unittest.TestCase):
+    def test_one_draft_promoted_only_after_both_platforms_upload(self):
+        version = json.loads(Path('package.json').read_text())['version']
+        exe = f'HateCut_{version}_x64-setup.exe'
+        files = {name:b'fixture' for name in (
+            package.MEDIA, package.BUILD, 'build-media-windows.sh', 'SHA256SUMS.txt', exe, exe+'.sig',
+            *(ci.release_dmg(version, a) for a in ci.ARCHES),
+            *(f'podcast-update-{version}-{a}.zip' for a in ci.ARCHES))}
+        calls, assets = [], []
+        release = dict(id=7, assets=assets)
+
+        def github(path, method='GET', payload=None):
+            if method == 'POST':
+                self.assertEqual(path, '/releases')
+                self.assertTrue(payload['draft'])
+                self.assertEqual(payload['tag_name'], 'v'+version)
+                self.assertIn('Windows', payload['name'])
+                self.assertIn('Apple Silicon', payload['name'])
+            elif method == 'PATCH':
+                self.assertEqual(path, '/releases/7')
+                self.assertEqual({a['name'] for a in assets}, set(files))
+                self.assertEqual(payload, dict(draft=False, prerelease=False, make_latest='true'))
+            else:
+                self.assertIn(path, ('/releases/7', '/releases/latest'))
+                return release
+            calls.append(method)
+            release.update(payload)
+            return release
+
+        def upload(args, check):
+            self.assertEqual(args[:4], ['gh', 'release', 'upload', 'v'+version])
+            path = Path(args[-1])
+            data = path.read_bytes()
+            assets.append(dict(name=path.name, state='uploaded', size=len(data),
+                               digest='sha256:'+package.sha(data)))
+
+        with TemporaryDirectory() as tmp, patch.object(package, 'gh', side_effect=github), \
+                patch.object(ci, 'releases', return_value=[]), patch.object(ci, 'check_catalogs'), \
+                patch.object(ci.channel, 'repository', return_value=REPO), \
+                patch.object(subprocess, 'run', side_effect=upload):
+            ci.upload_complete_draft(version, SHA, Path(tmp), files, source_check=lambda _: SHA)
+        self.assertEqual(calls, ['POST', 'PATCH'])
+
+    def test_windows_and_mac_share_one_signed_release(self):
+        from ci_sign import test_sign
+        version = '0.1.33'
+        name = 'HateCut_0.1.33_x64-setup.exe'
+        body = b'MZsynthetic test installer'
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder/name
+            path.write_bytes(body)
+            sig, key = test_sign(path, version, local=True)
+            with patch.object(package.channel, 'verification_key', return_value=key):
+                package.verify_signature(path, version, sig, arch='windows')
+                for wrong in ('x64', 'arm64'):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        package.verify_signature(path, version, sig, arch=wrong)
+                path.write_bytes(body+b'changed')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    package.verify_signature(path, version, sig, arch='windows')
+
+            def restore(v, arch, commit, directory):
+                archive = directory/f'{arch}.app.tar.gz'
+                archive.write_bytes(arch.encode())
+                return archive, b'dmg', b'media', b'mac recipe'
+
+            def get(kind, arch, names):
+                return {n: (sig.encode() if kind == 'signature' else
+                            body if arch == 'windows' else arch.encode()) for n in names}
+
+            with patch.object(package, 'verify_signature') as verify:
+                files = ci.assemble(version, SHA, folder, get, restore_build=restore)
+                self.assertEqual(verify.call_count, 3)
+                self.assertEqual(files[name], body)
+                self.assertEqual(files[name+'.sig'], sig.encode())
+                self.assertIn('build-media-windows.sh', files)
+                self.assertIn('podcast-update-0.1.33-x64.zip', files)
+                for n, data in files.items():
+                    if n != 'SHA256SUMS.txt':
+                        self.assertIn(f'{package.sha(data)}  {n}\n'.encode(), files['SHA256SUMS.txt'])
+                with patch.object(package, 'gh') as gh:
+                    for missing in (name, name+'.sig', 'build-media-windows.sh'):
+                        with self.assertRaises(ValueError):
+                            ci.upload_complete_draft(version, SHA, folder,
+                                {n:data for n,data in files.items() if n != missing})
+                    gh.assert_not_called()
+                with patch.object(ci.channel, 'reference', return_value=True):
+                    reference = ci.assemble(version, SHA, folder, get, restore_build=restore)
+                    self.assertNotIn(name, reference)
+                    self.assertNotIn('build-media-windows.sh', reference)
+
+    def test_windows_inventory_matches_the_release_commit(self):
+        name = 'HateCut_0.1.33_x64-setup.exe'
+        body = b'MZinstaller'
+        info = dict(name=name, version='0.1.33', commit=SHA, sha256=package.sha(body),
+                    bytes=len(body), platform='windows', arch='x64', channel='unsigned-test')
+        with patch.object(package, 'MEDIA_SHA', package.sha(b'source')):
+            def read(**changes):
+                files = {name:body, package.MEDIA:b'source',
+                         'build-media-windows.sh':Path('scripts/build-media-windows.sh').read_bytes(),
+                         'windows-release.json':json.dumps(dict(info, **changes)).encode()}
+                with patch.object(ci, 'artifact', return_value=files):
+                    return ci.windows_installer('0.1.33', SHA)
+            self.assertEqual(read(), body)
+            for wrong in (dict(commit='0'*40), dict(arch='arm64'), dict(version='0.1.32'),
+                          dict(sha256='b'*64), dict(bytes=1)):
+                with self.assertRaises(ValueError):
+                    read(**wrong)
+
     def test_only_complete_catalog_can_enter_publisher(self):
         with patch.object(ci,'context',return_value='0.1.17'), patch.object(ci,'exact_commit',return_value=SHA), \
                 patch.object(ci,'releases',return_value=[]), patch.object(ci,'check_catalogs',side_effect=ValueError('missing catalog')), \

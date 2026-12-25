@@ -2,15 +2,21 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { updateFiles } from "./update-package.mjs";
+import { basename, join } from "node:path";
+import { updateFiles, verifyNamedUpdate } from "./update-package.mjs";
 
 const [, , file, version, arch = "arm64"] = process.argv;
-assert.ok(["arm64", "x64"].includes(arch));
+assert.ok(["arm64", "x64", "windows"].includes(arch));
 const { signature, trial, publicKey } = JSON.parse(readFileSync(0, "utf8"));
 const archive = readFileSync(file);
 const target = { version, arch };
-if (trial === null) {
+if (arch === "windows") {
+  assert.equal(trial, null);
+  assert.ok(publicKey?.trim());
+  const name = `HateCut_${version}_x64-setup.exe`;
+  assert.equal(basename(file), name);
+  verifyNamedUpdate(name, version, archive, signature, publicKey.trim());
+} else if (trial === null) {
   updateFiles(target, archive, signature, publicKey);
 } else {
   assert.throws(() => updateFiles(target, archive, signature, publicKey), "Test key must not match the app");
