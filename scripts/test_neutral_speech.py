@@ -66,7 +66,8 @@ class NeutralSpeechTests(unittest.TestCase):
                 return value
             with patch.object(n,'loaded',return_value=lock):
                 n.validate_catalog(get,lambda url,size:heads.append((url,size)),arch,key)
-                self.assertEqual(len(heads),4)
+                self.assertEqual(len(heads),5)
+                self.assertIn((n.BASE+"/speech-production-0.1.0-speech-vad.onnx",1245151),heads)
                 self.assertTrue(all('/speech-production-0.1.0-' in url for url,_ in heads))
                 wrong=stable_names[0]
                 bodies[wrong]=n.encode(dict(lock['manifests'][wrong],arch='x86_64'))

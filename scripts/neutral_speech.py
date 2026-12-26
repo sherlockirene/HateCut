@@ -81,6 +81,10 @@ def validate_catalog(get, asset_head, arch, key, shared=None):
                 require(row['size'] == 1245151 and row['sha256'] ==
                         '4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2',
                         'same official Silero VAD')
+                asset = 'speech-production-0.1.0-speech-vad.onnx'
+                if asset not in shared:
+                    asset_head(f'{BASE}/{asset}', row['size'])
+                    shared.add(asset)
             else:
                 asset = f'speech-production-0.1.0-{group}-{fname}.gz'
                 pin = lock['retainProduction'][asset]

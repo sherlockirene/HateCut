@@ -58,7 +58,7 @@ export function verifyPublicSpeech(cli, reference = false, installedHome) {
         ]);
         assert.deepEqual(punc.urls, [`${root}/${weightPrefix}-punctuate-punc.onnx.gz`]);
       }
-      assert.ok(plans.vad.urls.length === 1 && plans.vad.urls.every(url => url.startsWith("https://raw.githubusercontent.com/SYSTRAN/faster-whisper/")));
+      assert.deepEqual(plans.vad.urls, [`${root}/speech-production-0.1.0-speech-vad.onnx`]);
       console.log(`Actual signed component plans use only shared project release and pinned vendor URLs: ${arch}.`);
     } else {
       assert.match(ready.source, /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v\d/);

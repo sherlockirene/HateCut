@@ -70,12 +70,15 @@ pub(crate) fn component_asset_tag(name: &str) -> &str {
     BASE.rsplit('/').next().unwrap_or("")
 }
 
+pub(crate) const SPEECH_DEPENDENCIES: &str =
+    "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
+pub(crate) const VAD_ASSET: &str = "speech-production-0.1.0-speech-vad.onnx";
 const PRODUCTION_DEPENDENCIES: &str = "speech-production-0.1.1";
 const PRODUCTION_WEIGHTS: &str = "speech-production-0.1.0";
 const PRODUCTION_RUNTIME: &str = "speech-runtime-0.1.0";
 
 fn dependency_name<'a>(prefix: &str, arch: &str, name: &'a str) -> std::borrow::Cow<'a, str> {
-    if prefix.is_empty() {
+    if prefix.is_empty() || name == VAD_ASSET {
         return name.into();
     }
     if prefix == PRODUCTION_DEPENDENCIES {
@@ -381,5 +384,13 @@ fn dependency_asset_names_keep_signed_architectures_separate() {
         );
         assert!(auth.is_none());
         assert!(component_asset("../speech.json").is_err());
+    }
+}
+
+#[test]
+fn vad_asset_is_shared_across_architectures() {
+    let name = "speech-production-0.1.0-speech-vad.onnx";
+    for arch in ["arm64", "x64"] {
+        assert_eq!(dependency_name(PRODUCTION_DEPENDENCIES, arch, name), name);
     }
 }

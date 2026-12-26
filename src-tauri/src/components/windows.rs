@@ -3,8 +3,6 @@
 use super::*;
 use crate::{speech::Profiles, storage::check};
 
-pub(super) const SOURCE: &str =
-    "https://github.com/sherlockirene/HateCut/releases/download/dependencies";
 const SLOT: &str = "win-speech";
 const FILES: [&str; 5] = [
     "model.int8.onnx",
@@ -334,7 +332,9 @@ fn install(
     let mut transfer = Transfer {
         dir,
         id: SLOT,
-        source: offline.and_then(Path::to_str).unwrap_or(SOURCE),
+        source: offline
+            .and_then(Path::to_str)
+            .unwrap_or(github::SPEECH_DEPENDENCIES),
         done: 0,
         total: files.iter().map(|e| e.packed).sum(),
         batch: false,
@@ -575,9 +575,9 @@ pub(super) fn action(
             .iter()
             .map(|e| {
                 if e.name == "vad.onnx" {
-                    format!("{}/silero_vad_v6.onnx", models::VAD_BASE)
+                    models::vad_url()
                 } else {
-                    format!("{SOURCE}/{}", asset_name(e))
+                    format!("{}/{}", github::SPEECH_DEPENDENCIES, asset_name(e))
                 }
             })
             .collect();

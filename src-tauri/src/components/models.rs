@@ -23,8 +23,9 @@ pub(super) const ROWS: [&str; 6] = [
     "punctuate",
     "media",
 ];
-pub(super) const VAD_BASE: &str =
-    "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets";
+pub(super) fn vad_url() -> String {
+    format!("{}/{}", github::SPEECH_DEPENDENCIES, github::VAD_ASSET)
+}
 pub(super) fn package(id: &str) -> &str {
     if GROUP.contains(&id) { "speech" } else { id }
 }
@@ -120,7 +121,7 @@ pub(super) fn plans(package: &Package, source: &str) -> Value {
                     u.bytes,
                 )
             } else if online && id == "vad" {
-                (format!("{VAD_BASE}/silero_vad_v6.onnx"), e.size)
+                (vad_url(), e.size)
             } else {
                 let name = format!("{}-{}.gz", package.id, e.name);
                 let url = if online {

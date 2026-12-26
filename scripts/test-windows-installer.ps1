@@ -106,6 +106,11 @@ try {
       $models = @($reply.result.models)
       if ($models.Count -ne 4 -or ($models.id -join ',') -ne 'sensevoice,align,vad,punctuate') { throw 'Unexpected model list' }
       foreach ($model in $models) {
+        foreach ($url in $model.available.urls) {
+          if ($url -notlike 'https://github.com/sherlockirene/HateCut/releases/download/dependencies/*') {
+            throw "Unexpected model source: $url"
+          }
+        }
         if (!$model.available.version -or !$model.available.urls -or $model.available.download -le 0) {
           throw "Missing model details for $($model.id)"
         }

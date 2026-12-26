@@ -386,7 +386,7 @@ impl Transfer<'_> {
             .stdin(Stdio::piped());
         }
         if github::component_source(base)
-            || base == windows::SOURCE
+            || base == github::SPEECH_DEPENDENCIES
             || base.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
         {
             cmd.args(["--location", "--max-redirs", "5", "--proto-redir", "=https"]);
@@ -444,15 +444,15 @@ impl Transfer<'_> {
         }
         let dest = part_path(self.dir, self.id, entry, remote);
         if (github::component_source(self.source)
-            || (cfg!(windows) && self.source == windows::SOURCE))
+            || (cfg!(windows) && self.source == github::SPEECH_DEPENDENCIES))
             && group == "speech"
             && entry.name == "vad.onnx"
         {
             return Transfer {
-                source: models::VAD_BASE,
+                source: github::SPEECH_DEPENDENCIES,
                 ..*self
             }
-            .fetch("silero_vad_v6.onnx", &dest, entry.size, true);
+            .fetch(github::VAD_ASSET, &dest, entry.size, true);
         }
         if let Some(upstream) = remote {
             let base = format!(
