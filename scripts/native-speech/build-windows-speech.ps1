@@ -52,15 +52,17 @@ foreach ($dll in 'onnxruntime.dll','onnxruntime_providers_shared.dll','sherpa-on
   Copy-Item "$work/lib/$dll" $out
 }
 Copy-Item "$PSScriptRoot/setup-windows-asr.ps1" $out
-$name = 'speech-production-0.1.0-speech-align.onnx.gz'
-$file = $lock.manifests.'speech-production-0.1.1-arm64-speech.json'.files | Where-Object name -eq 'align.onnx'
-if (!$file.sha256 -or !$lock.retainProduction.$name.sha256) { throw 'Missing alignment hashes' }
+function Get-ModelAsset($FileName) {
+  $name = "speech-production-0.1.0-speech-$FileName.gz"
+  $file = $lock.manifests.'speech-production-0.1.1-arm64-speech.json'.files | Where-Object name -eq $FileName
+  $packed = $lock.retainProduction.$name.sha256
+  if (!$file.sha256 -or !$packed) { throw "Missing hashes for $FileName" }
+  return @{url="$base/$name"; packed=$packed; sha256=$file.sha256}
+}
 @{
-  url = $inputs.onHold.sensevoice.url
+  # Preserve validation of existing offline archives only.
   sha256 = $inputs.onHold.sensevoice.sha256
-  align = @{
-    url = "https://github.com/$($lock.repository)/releases/download/$($lock.tag)/$name"
-    packed = $lock.retainProduction.$name.sha256
-    sha256 = $file.sha256
-  }
+  model = Get-ModelAsset 'model.int8.onnx'
+  tokens = Get-ModelAsset 'tokens.txt'
+  align = Get-ModelAsset 'align.onnx'
 } | ConvertTo-Json -Depth 4 | Set-Content "$out/model.json" -Encoding utf8

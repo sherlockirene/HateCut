@@ -343,8 +343,8 @@ jobs:
           ./scripts/test-windows-update.ps1 -Installer $installer.FullName
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/语音 归档.tar.bz2
-          key: windows-asr-${{ hashFiles('scripts/native-speech/inputs.lock.json') }}
+          path: ${{ runner.temp }}/语音 归档.tar.bz2.*.gz
+          key: windows-asr-production-${{ hashFiles('scripts/native-speech/neutral-speech.lock.json') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/对齐 模型.onnx.gz

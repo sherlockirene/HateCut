@@ -14,51 +14,63 @@ $Root = (Resolve-Path -LiteralPath $Root).Path
 if (!$Archive) { $Archive = Join-Path $Root 'sensevoice-20240717.tar.bz2' }
 $dir = Join-Path $Root ("sensevoice-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
-try {
-  if (!(Test-Path -LiteralPath $Archive)) {
-    $ProgressPreference = 'SilentlyContinue'
-    Invoke-WebRequest -UseBasicParsing -Uri $lock.url -OutFile "$dir/model.download"
-    Move-Item -LiteralPath "$dir/model.download" -Destination $Archive
+function Expand-ModelAsset($Asset, $Cache, $Destination) {
+  $ProgressPreference = 'SilentlyContinue'
+  if (!(Test-Path -LiteralPath $Cache)) {
+    $partial = "$Cache.part-$([guid]::NewGuid())"
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri $Asset.url -OutFile $partial
+      if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Asset.packed) {
+        throw "Download checksum mismatch: $Cache"
+      }
+      Move-Item -LiteralPath $partial -Destination $Cache
+    } finally {
+      if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
+    }
+  } elseif ((Get-FileHash -LiteralPath $Cache -Algorithm SHA256).Hash -ne $Asset.packed) {
+    throw "Archive checksum mismatch: $Cache"
   }
-  # Windows tar can lose Unicode in both -C and -f arguments. Let PowerShell
-  # set the working directory and verify the exact copy we will extract.
-  $localArchive = Join-Path $dir 'model.tar.bz2'
-  Copy-Item -LiteralPath $Archive -Destination $localArchive
-  if ((Get-FileHash -LiteralPath $localArchive -Algorithm SHA256).Hash -ne $lock.sha256) {
-    throw "Model checksum mismatch: $Archive"
-  }
-  Push-Location -LiteralPath $dir
+  $packed = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Cache).Path)
   try {
-    tar.exe -xf model.tar.bz2 --strip-components 1 '*/model.int8.onnx' '*/tokens.txt'
-    if ($LASTEXITCODE) { throw 'Model extraction failed' }
-  } finally {
-    Pop-Location
+    $gzip = [IO.Compression.GZipStream]::new($packed, [IO.Compression.CompressionMode]::Decompress)
+    try {
+      $target = [IO.File]::Create($Destination)
+      try { $gzip.CopyTo($target) } finally { $target.Dispose() }
+    } finally { $gzip.Dispose() }
+  } finally { $packed.Dispose() }
+  if ((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Asset.sha256) {
+    throw "Model checksum mismatch: $Destination"
   }
-  Remove-Item -LiteralPath $localArchive
+}
+try {
+  if (Test-Path -LiteralPath $Archive) {
+    # Windows tar can lose Unicode in both -C and -f arguments. Let PowerShell
+    # set the working directory and verify the exact copy we will extract.
+    $localArchive = Join-Path $dir 'model.tar.bz2'
+    Copy-Item -LiteralPath $Archive -Destination $localArchive
+    if ((Get-FileHash -LiteralPath $localArchive -Algorithm SHA256).Hash -ne $lock.sha256) {
+      throw "Model checksum mismatch: $Archive"
+    }
+    Push-Location -LiteralPath $dir
+    try {
+      tar.exe -xf model.tar.bz2 --strip-components 1 '*/model.int8.onnx' '*/tokens.txt'
+      if ($LASTEXITCODE) { throw 'Model extraction failed' }
+    } finally {
+      Pop-Location
+    }
+    Remove-Item -LiteralPath $localArchive
+    $modelHash = $lock.sha256
+  } else {
+    Expand-ModelAsset $lock.model "$Archive.model.gz" "$dir/model.int8.onnx"
+    Expand-ModelAsset $lock.tokens "$Archive.tokens.gz" "$dir/tokens.txt"
+    $modelHash = $lock.model.sha256
+  }
   & $worker --check $dir
   if ($LASTEXITCODE -ne 0) { throw 'Model loading failed' }
-  $config = @{asrOnly=$true; transcribe=@{program=$worker; args=@('transcribe',$dir); model="SenseVoiceSmall INT8 / sherpa-onnx 1.13.4 / $($lock.sha256)"}}
+  $config = @{asrOnly=$true; transcribe=@{program=$worker; args=@('transcribe',$dir); model="SenseVoiceSmall INT8 / sherpa-onnx 1.13.4 / $modelHash"}}
   if (!$AsrOnly) {
     if (!$AlignArchive) { $AlignArchive = Join-Path $Root 'fa-zh-0.1.0.onnx.gz' }
-    if (!(Test-Path -LiteralPath $AlignArchive)) {
-      $ProgressPreference = 'SilentlyContinue'
-      Invoke-WebRequest -UseBasicParsing -Uri $lock.align.url -OutFile "$dir/align.download"
-      Move-Item -LiteralPath "$dir/align.download" -Destination $AlignArchive
-    }
-    if ((Get-FileHash -LiteralPath $AlignArchive -Algorithm SHA256).Hash -ne $lock.align.packed) {
-      throw "Alignment archive checksum mismatch: $AlignArchive"
-    }
-    $packed = [IO.File]::OpenRead((Resolve-Path -LiteralPath $AlignArchive).Path)
-    try {
-      $gzip = [IO.Compression.GZipStream]::new($packed, [IO.Compression.CompressionMode]::Decompress)
-      try {
-        $target = [IO.File]::Create("$dir/align.onnx")
-        try { $gzip.CopyTo($target) } finally { $target.Dispose() }
-      } finally { $gzip.Dispose() }
-    } finally { $packed.Dispose() }
-    if ((Get-FileHash -LiteralPath "$dir/align.onnx" -Algorithm SHA256).Hash -ne $lock.align.sha256) {
-      throw 'Alignment model checksum mismatch'
-    }
+    Expand-ModelAsset $lock.align $AlignArchive "$dir/align.onnx"
     & $worker --check-align $dir
     if ($LASTEXITCODE -ne 0) { throw 'Alignment model loading failed' }
     $config.Remove('asrOnly')

@@ -292,3 +292,13 @@ test("Windows 原生语音构建只取 dependencies 的固定附件并校验缓�
   expect(lock.tag).toBe("dependencies");
   expect(Object.keys(lock.runtimeCopies).filter(n => /LICENSE$|Notices.txt$/.test(n))).toHaveLength(5);
 });
+
+test("独立语音配置使用共享的生产模型", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const build = read("./native-speech/build-windows-speech.ps1");
+  expect(build).not.toContain("$inputs.onHold.sensevoice.url");
+  for (const file of ["model.int8.onnx", "tokens.txt", "align.onnx"]) {
+    expect(build).toContain(`Get-ModelAsset '${file}'`);
+  }
+  expect(read("./native-speech/setup-windows-asr.ps1")).not.toContain("$lock.url");
+});
