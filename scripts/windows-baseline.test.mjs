@@ -279,3 +279,16 @@ test("冷启动前检查遗留交接，分开诊断响应与领取状态", () =>
   expect(smoke).toContain("$wait.Elapsed.TotalSeconds -lt 45");
   expect(smoke).toContain("!$pendingFiles.Count -and $responding");
 });
+
+test("Windows 原生语音构建只取 dependencies 的固定附件并校验缓存", () => {
+  const read = name => readFileSync(new URL("./native-speech/" + name, import.meta.url), "utf8");
+  const script = read("build-windows-speech.ps1");
+  const lock = JSON.parse(read("neutral-speech.lock.json"));
+  expect(script).not.toMatch(/raw\.githubusercontent|github\.com\/k2-fsa|\.ortHeader\.url|\$notice\.url/);
+  expect(script).toContain("windows-speech-1.13.4-");
+  expect(script).toContain("$lock.runtimeCopies");
+  expect(script).toContain("Get-FileHash");
+  expect(script).toContain("Write-Host");
+  expect(lock.tag).toBe("dependencies");
+  expect(Object.keys(lock.runtimeCopies).filter(n => /LICENSE$|Notices.txt$/.test(n))).toHaveLength(5);
+});

@@ -2,25 +2,40 @@ $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP 'native-asr'
 $out = Join-Path $PWD 'src-tauri/target/PodcastSpeech'
 New-Item -ItemType Directory -Force -Path $work,$out | Out-Null
-function Get-VerifiedFile($Url, $Path, $Digest) {
-  if (!(Test-Path $Path)) { Invoke-WebRequest $Url -OutFile $Path -MaximumRetryCount 2 }
-  if ((Get-FileHash $Path -Algorithm SHA256).Hash -ne $Digest) { throw "Checksum mismatch: $Path" }
-}
+$lock = Get-Content "$PSScriptRoot/neutral-speech.lock.json" -Raw | ConvertFrom-Json
 $inputs = Get-Content "$PSScriptRoot/inputs.lock.json" -Raw | ConvertFrom-Json
-Get-VerifiedFile $inputs.ortHeader.url "$work/ort.h" $inputs.ortHeader.sha256
-$sherpa = 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.4'
-$json = 'https://raw.githubusercontent.com/nlohmann/json/v3.12.0'
-$ort = 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.27.0'
-Get-VerifiedFile 'https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-v1.13.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2' "$work/sdk.tar.bz2" 'dec41ab3944985cce39e596cb757732f1b275720d62f117fc5afe10f51c4bf7d'
-Get-VerifiedFile "$sherpa/sherpa-onnx/c-api/c-api.h" "$work/c-api.h" '587e1039cc4ee242169494f3c0ba5baecc22482341168d88d57db965e1e77fa9'
-Get-VerifiedFile "$json/single_include/nlohmann/json.hpp" "$work/json.hpp" 'aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63'
-Get-VerifiedFile "$json/LICENSE.MIT" "$out/json-LICENSE" '46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603'
-Get-VerifiedFile "$sherpa/LICENSE" "$out/sherpa-LICENSE" 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
-Get-VerifiedFile "$ort/LICENSE" "$out/ort-LICENSE" '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c'
-Get-VerifiedFile "$ort/ThirdPartyNotices.txt" "$out/ort-ThirdPartyNotices.txt" '0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2'
-foreach ($name in 'silero-vad-LICENSE','faster-whisper-LICENSE') {
-  $notice = $inputs.runtimeNotices.$name
-  Get-VerifiedFile $notice.url "$out/$name" $notice.sha256
+$base = "https://github.com/$($lock.repository)/releases/download/$($lock.tag)"
+$cache = Join-Path $env:RUNNER_TEMP 'windows-speech-inputs'
+New-Item -ItemType Directory -Force -Path $cache | Out-Null
+function Get-VerifiedFile($Name, $Path, $Digest) {
+  if ($Digest -notmatch '^[a-f0-9]{64}$') { throw "Missing SHA256 for $Name" }
+  $file = Join-Path $cache $Name
+  if ((Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file).Hash -eq $Digest) {
+    Write-Host "Verified cached $Name"
+  } else {
+    Write-Host "Downloading $base/$Name"
+    $partial = "$file.part"
+    try {
+      Invoke-WebRequest "$base/$Name" -OutFile $partial -MaximumRetryCount 3 -RetryIntervalSec 5
+      if ((Get-FileHash -LiteralPath $partial).Hash -ne $Digest) { throw "SHA256 mismatch: $Name" }
+      Move-Item -LiteralPath $partial -Destination $file -Force
+    } finally {
+      if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
+    }
+  }
+  Copy-Item -LiteralPath $file -Destination $Path -Force
+}
+# sherpa-onnx 1.13.4 SDK and C API, ONNX Runtime 1.18.0 header, nlohmann/json 3.12.0.
+$prefix = 'windows-speech-1.13.4-'
+Get-VerifiedFile "${prefix}ort.h" "$work/ort.h" $inputs.ortHeader.sha256
+Get-VerifiedFile "${prefix}sdk.tar.bz2" "$work/sdk.tar.bz2" 'dec41ab3944985cce39e596cb757732f1b275720d62f117fc5afe10f51c4bf7d'
+Get-VerifiedFile "${prefix}c-api.h" "$work/c-api.h" '587e1039cc4ee242169494f3c0ba5baecc22482341168d88d57db965e1e77fa9'
+Get-VerifiedFile "${prefix}json.hpp" "$work/json.hpp" 'aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63'
+Get-VerifiedFile "${prefix}json-LICENSE" "$out/json-LICENSE" '46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603'
+foreach ($name in 'sherpa-LICENSE','onnxruntime-LICENSE','onnxruntime-ThirdPartyNotices.txt','silero-vad-LICENSE','faster-whisper-LICENSE') {
+  $asset = "$($lock.runtimePrefix)-$name"
+  $target = $name -replace '^onnxruntime-', 'ort-'
+  Get-VerifiedFile $asset "$out/$target" $lock.runtimeCopies.$asset.sha256
 }
 tar -xf "$work/sdk.tar.bz2" -C $work --strip-components 1
 if ($LASTEXITCODE) { throw 'SDK extraction failed' }
@@ -37,7 +52,6 @@ foreach ($dll in 'onnxruntime.dll','onnxruntime_providers_shared.dll','sherpa-on
   Copy-Item "$work/lib/$dll" $out
 }
 Copy-Item "$PSScriptRoot/setup-windows-asr.ps1" $out
-$lock = Get-Content "$PSScriptRoot/neutral-speech.lock.json" -Raw | ConvertFrom-Json
 $name = 'speech-production-0.1.0-speech-align.onnx.gz'
 $file = $lock.manifests.'speech-production-0.1.1-arm64-speech.json'.files | Where-Object name -eq 'align.onnx'
 if (!$file.sha256 -or !$lock.retainProduction.$name.sha256) { throw 'Missing alignment hashes' }
