@@ -317,3 +317,14 @@ test("独立 DirectML 程序随 Windows 安装包验收，保留 CPU 路径", ()
   expect(smoke).toContain("components select --id directml");
   expect(smoke).toContain("components select --id onnx-cpu");
 });
+
+test("DirectML 与 CPU 共用 vswhere 选中的工具链，按实际版本匹配 CMake", () => {
+  const read = name => readFileSync(new URL("./native-speech/" + name, import.meta.url), "utf8");
+  const cpu = read("build-windows-speech.ps1");
+  const gpu = read("build-directml.ps1");
+  expect(gpu).not.toMatch(/Visual Studio \d+ \d{4}/);
+  expect(cpu).toContain("installationVersion");
+  expect(gpu).toContain("cmake -E capabilities");
+  expect(gpu).toContain("CMAKE_GENERATOR_INSTANCE=$vs");
+  expect(gpu).toContain("'-G',$generator,'-A','x64'");
+});

@@ -39,8 +39,10 @@ foreach ($name in 'sherpa-LICENSE','onnxruntime-LICENSE','onnxruntime-ThirdParty
 }
 tar -xf "$work/sdk.tar.bz2" -C $work --strip-components 1
 if ($LASTEXITCODE) { throw 'SDK extraction failed' }
-$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (!$vs) { throw 'MSVC x64 missing' }
+$instance = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json -utf8 | ConvertFrom-Json | Select-Object -First 1
+$vs = $instance.installationPath
+$vsMajor = ([version]$instance.installationVersion).Major
+if (!$vs -or !$vsMajor) { throw 'MSVC x64 missing' }
 @"
 @echo off
 call "$vs\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1

@@ -15,7 +15,7 @@ inline std::vector<float> vad_input(const float *samples, int n) {
       if (k >= 0 && k < n)
         x[i * 576 + j] = samples[k];
     }
-  std::fill(x.begin() + (frames - 1) * 576 + 512, x.end(), 0);
+  std::fill(x.begin() + (frames - 1) * 576 + 512, x.end(), 0.0f);
   return x;
 }
 

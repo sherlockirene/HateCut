@@ -41,8 +41,13 @@ $code = $code.Replace($ordinal, 'char index_text[16]{}; if (!GetEnvironmentVaria
 $code = $code.Replace($failure, 'SHERPA_ONNX_LOGE("DirectML: %s", msg); std::exit(1);')
 Set-Content $session ("#include <cstdlib>`n" + $code) -Encoding utf8NoBOM
 $build = "$work/dml-build"
+# Match the CPU worker's selected installation even on multi-version runners.
+$capabilities = cmake -E capabilities | ConvertFrom-Json
+$generator = $capabilities.generators.name | Where-Object { $_ -like "Visual Studio $vsMajor *" } | Select-Object -First 1
+if (!$generator) { throw "CMake $($capabilities.version.string) has no generator for Visual Studio $vsMajor at $vs" }
+Write-Host "DirectML x64: $generator ($vs)"
 $cmakeArgs = @(
-  '-G','Visual Studio 17 2022','-A','x64','-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+  '-G',$generator,'-A','x64',"-DCMAKE_GENERATOR_INSTANCE=$vs",'-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
   '-DSHERPA_ONNX_ENABLE_DIRECTML=ON','-DSHERPA_ONNX_USE_STATIC_CRT=OFF','-DBUILD_SHARED_LIBS=ON',
   '-DSHERPA_ONNX_ENABLE_TTS=OFF','-DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF',
   '-DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF','-DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF',
