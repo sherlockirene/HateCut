@@ -257,6 +257,14 @@ test("一个正式标签同时构建 Windows 和 Mac，集中签名后只发布�
   const read = name => readFileSync(new URL("../.github/workflows/" + name, import.meta.url), "utf8");
   const windows = read("windows-baseline.yml");
   const release = read("macos-public.yml");
+  expect(release.split("on:\n")[1].split("permissions:")[0].trim()).toBe(
+    "push:\n    tags:\n      - 'v[0-9]+.[0-9]+.[0-9]+'"
+  );
+  for (const action of ["actions/checkout", "actions/setup-node", "pnpm/action-setup"]) {
+    const pins = workflow => workflow.split("uses: " + action + "@").slice(1).map(line => line.slice(0, 40));
+    expect(pins(release).length).toBeGreaterThan(0);
+    expect(new Set(pins(release))).toEqual(new Set(pins(windows)));
+  }
   expect(windows).toContain("workflow_call:");
   expect(windows).toContain("release-nsis-windows-");
   expect(windows).not.toMatch(/contents: write|secrets\.|gh release/);
