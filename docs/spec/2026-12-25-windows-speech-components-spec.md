@@ -10,3 +10,6 @@ Windows 原生语音程序构建只从同仓 dependencies 取固定开发文件�
 
 ### 固定下载源
 两平台在线安装共用 dependencies 中的原始 VAD，校验签名清单中的大小及摘要。Windows 独立配置从同一发布页下载识别、词表和对齐 gzip，校验压缩及解压摘要，保留已有本地归档和中文路径支持，无需 Python。
+
+### Windows 原生推理设备
+复用组件管理页、components select、原生 worker、sherpa-onnx DirectML 和 ONNX Runtime。自动模式使用有独立显存的硬件适配器，GPU 优先允许集显，CPU 模式不启动 DirectML。识别、对齐各自按请求回退一次，取消不重试，标点与 VAD 仍用 CPU。仅受管 Windows 配置生效。显示偏好与最近成功请求的设备，无法判断算子分配时只标记已启用的提供程序。CPU 安装路径、macOS 模型和推理选项不变。不依赖 Python。CI 验证设备切换、缺失 GPU 回退、打包与推理，真实吞吐由用户实测。

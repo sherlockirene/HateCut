@@ -13,6 +13,8 @@ function Assert-InstalledWindowsBundle([string]$Root, [string]$Version) {
   $versionText = Invoke-Step 'packaged CLI version' 15 "$Root/podcastctl.exe" --version
   if ($versionText.Trim() -ne "podcastctl $Version") { throw "CLI version mismatch: $versionText" }
   foreach ($relative in 'podcast-desktop.exe','podcastctl.exe','PodcastSpeech/podcast-speech.exe',
+    'PodcastSpeech/directml/podcast-speech.exe','PodcastSpeech/directml/onnxruntime.dll',
+    'PodcastSpeech/directml/DirectML.dll','PodcastSpeech/directml/sherpa-onnx-c-api.dll',
     'PodcastSpeech/sherpa-onnx-c-api.dll','PodcastSpeech/onnxruntime.dll','PodcastSpeech/onnxruntime_providers_shared.dll',
     'PodcastMedia/ffmpeg.exe','PodcastMedia/ffprobe.exe') {
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $Root $relative)))
@@ -24,6 +26,8 @@ function Assert-InstalledWindowsBundle([string]$Root, [string]$Version) {
     } finally { $reader.Dispose() }
   }
   foreach ($relative in 'PodcastMedia/COPYING.LGPLv2.1','PodcastMedia/LICENSE.md','PodcastMedia/build-media-windows.sh',
+    'PodcastSpeech/directml/LICENSE.txt','PodcastSpeech/directml/DirectML-ThirdPartyNotices.txt',
+    'PodcastSpeech/directml/LICENSE','PodcastSpeech/directml/ThirdPartyNotices.txt',
     'PodcastSpeech/json-LICENSE','PodcastSpeech/sherpa-LICENSE','PodcastSpeech/ort-LICENSE',
     'PodcastSpeech/ort-ThirdPartyNotices.txt','PodcastSpeech/silero-vad-LICENSE','PodcastSpeech/faster-whisper-LICENSE',
     'intro-demo/NOTICE.md') {

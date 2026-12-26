@@ -3,6 +3,7 @@
 use super::*;
 use crate::{speech::Profiles, storage::check};
 
+pub(crate) mod device;
 const SLOT: &str = "win-speech";
 const FILES: [&str; 5] = [
     "model.int8.onnx",
@@ -150,6 +151,8 @@ fn native_profiles(worker: PathBuf, path: &Path, files: &[Entry]) -> Profiles {
         )
         .into(),
     });
+    profiles.transcribe.windows_device = true;
+    profiles.align.windows_device = true;
     // Retain existing model identities across upgrades and optional changes.
     profiles.transcribe.model = format!("SenseVoiceSmall ONNX / {}", files[0].sha256);
     profiles.align.model = format!("fa-zh ONNX / {}", files[2].sha256);
@@ -438,6 +441,15 @@ pub(super) fn action(
     id: &str,
     input: Option<&str>,
 ) -> Result<Option<Value>> {
+    if op == "select" && input.is_none() {
+        device::select(
+            &directory()?,
+            id,
+            std::env::var_os("PODCAST_SPEECH_CONFIG").is_some()
+                || Profiles::default_path().is_some_and(|p| p.exists()),
+        )?;
+        return action(worker, "list", "", None);
+    }
     let offline = input.map(offline_directory).transpose()?;
     if op == "pause" && id == "setup" {
         let dir = directory()?;
@@ -592,7 +604,7 @@ pub(super) fn action(
         json!({"source":input.unwrap_or(""),"override":custom,"hasSpeechPreference":false,
         "items":[row("speech",&files)],
         "models":[row("sensevoice",&files[..2]),row("align",&files[2..3]),row("vad",&files[4..]),row("punctuate",&files[3..4])],
-        "windowsSpeech":{"installed":installed,"vadReady":vad,"needsRepair":path.is_some() && !installed,
+        "windowsSpeech":{"inference":device::describe(&dir),"installed":installed,"vadReady":vad,"needsRepair":path.is_some() && !installed,
         "download":files.iter().map(|e|e.packed).sum::<u64>(),"progress":progress}}),
     ))
 }

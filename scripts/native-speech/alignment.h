@@ -1,5 +1,8 @@
 #pragma once
 #include "ort.h"
+#ifdef HATECUT_DIRECTML
+#include "directml.h"
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +31,11 @@ public:
     ok(o->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "podcast", &env));
     ok(o->CreateSessionOptions(&opts));
     ok(o->SetIntraOpNumThreads(opts, threads));
+#ifdef HATECUT_DIRECTML
+    ok(o->DisableMemPattern(opts));
+    ok(o->SetSessionExecutionMode(opts, ORT_SEQUENTIAL));
+    ok(OrtSessionOptionsAppendExecutionProvider_DML(opts, speech_dml::device));
+#endif
     ok(o->CreateSession(env, path, opts, &session));
     ok(o->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &mem));
   }

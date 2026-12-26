@@ -1,5 +1,6 @@
 mod python;
 use super::{Annotation, Item, Request, SpeechResult, performance};
+use crate::components::windows::device;
 use crate::live::{Error, Result};
 use serde::Deserialize;
 use std::{
@@ -27,6 +28,8 @@ pub(crate) struct Profiles {
 pub(crate) struct Profile {
     #[serde(skip)]
     pub(crate) missing: bool,
+    #[serde(skip)]
+    pub(crate) windows_device: bool,
     #[serde(skip)]
     identity: Option<std::sync::Arc<str>>,
     program: PathBuf,
@@ -63,6 +66,7 @@ impl Profiles {
             let missing = dir.is_none();
             let dir = dir.unwrap_or_else(|| root.clone());
             Profile {
+                windows_device: false,
                 missing,
                 identity: Some(route.identity.clone()),
                 program: program.clone(),
@@ -202,6 +206,7 @@ pub(crate) struct Span {
 
 #[derive(Deserialize)]
 struct Response {
+    adapter: Option<String>,
     #[serde(rename = "asrTrace")]
     asr_trace: Option<serde_json::Value>,
     #[serde(rename = "configuredThreads")]
@@ -217,6 +222,8 @@ struct Response {
 }
 
 pub(crate) struct Worker {
+    retry: Option<Box<Profile>>,
+    receipt: Option<(String, &'static str)>,
     backend: performance::Backend,
     first: bool,
     child: Child,
@@ -240,6 +247,39 @@ impl Worker {
                 format!("本地语音组件暂不可用，{}。", profile.model),
             ));
         }
+        if cfg!(windows) && profile.windows_device {
+            return Self::accelerated(profile, &device::mode());
+        }
+        Self::spawn(profile, None)
+    }
+
+    fn accelerated(profile: &Profile, mode: &str) -> Result<Self> {
+        let op = profile.args[0].clone();
+        if mode != "onnx-cpu" {
+            let mut gpu = profile.clone();
+            gpu.program = profile
+                .program
+                .with_file_name("directml")
+                .join("podcast-speech.exe");
+            if let Ok(mut worker) = Self::spawn(&gpu, Some(mode)) {
+                worker.retry = Some(Box::new(profile.clone()));
+                worker.receipt = Some((op, "DirectML"));
+                return Ok(worker);
+            }
+        }
+        let mut cpu = Self::spawn(profile, None)?;
+        cpu.receipt = Some((
+            op,
+            if mode == "onnx-cpu" {
+                "CPU"
+            } else {
+                "CPU 回退"
+            },
+        ));
+        Ok(cpu)
+    }
+
+    fn spawn(profile: &Profile, mode: Option<&str>) -> Result<Self> {
         let _spawn = if crate::perf::scope::active() {
             profile
                 .args
@@ -255,6 +295,9 @@ impl Worker {
             {
                 command.env_remove(name);
             }
+        }
+        if let Some(mode) = mode {
+            command.env("HATECUT_DEVICE", mode);
         }
         let mut child = command
             .args(&profile.args)
@@ -283,6 +326,8 @@ impl Worker {
             }
         });
         Ok(Self {
+            retry: None,
+            receipt: None,
             backend: profile
                 .identity
                 .clone()
@@ -348,11 +393,33 @@ impl Worker {
         &mut self,
         request: Request<'_>,
         cancelled: impl Fn() -> bool,
+        extract: impl Fn(Response) -> Option<T>,
+    ) -> Result<T> {
+        let result = self.exchange_once(&request, &cancelled, &extract);
+        if self.retry.is_some()
+            && result.as_ref().is_err_and(|e| e.code != "SPEECH_CANCELLED")
+            && !cancelled()
+            && !crate::perf::scope::cancelled()
+            && let Some(profile) = self.retry.take()
+        {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            *self = Self::spawn(&profile, None)?;
+            self.receipt = Some((profile.args[0].clone(), "CPU 回退"));
+            return self.exchange_once(&request, cancelled, extract);
+        }
+        result
+    }
+
+    fn exchange_once<T>(
+        &mut self,
+        request: &Request<'_>,
+        cancelled: impl Fn() -> bool,
         extract: impl FnOnce(Response) -> Option<T>,
     ) -> Result<T> {
         let started = performance::start();
         let first = std::mem::replace(&mut self.first, false);
-        let _request = crate::perf::timeline::request(&request, first);
+        let _request = crate::perf::timeline::request(request, first);
         let input = self.child.stdin.as_mut().expect("piped stdin");
         serde_json::to_writer(&mut *input, &request)?;
         input
@@ -366,7 +433,7 @@ impl Worker {
                     .transcriptions
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-            performance::full::sent(&request);
+            performance::full::sent(request);
         }
         let deadline = Instant::now() + Duration::from_secs(180);
         loop {
@@ -401,7 +468,13 @@ impl Worker {
                         t.count.worker_peak[lane].fetch_max(peak, Ordering::Relaxed);
                     }
                     let trace = response.asr_trace.take();
+                    let adapter = response.adapter.take();
                     let result = extract(response).ok_or_else(missing_response)?;
+                    if let Some((op, provider)) = self.receipt.take() {
+                        let label = adapter
+                            .map_or_else(|| provider.into(), |a| format!("{provider} · {a}"));
+                        device::record(&op, &label);
+                    }
                     if let Some(started) = started {
                         let elapsed = started.elapsed();
                         if matches!(request, Request::Transcribe { .. })
@@ -410,7 +483,7 @@ impl Worker {
                         {
                             asr.record(first, elapsed.ms(), trace)?;
                         }
-                        performance::received(&request, self.backend.clone(), first, elapsed);
+                        performance::received(request, self.backend.clone(), first, elapsed);
                     }
                     return Ok(result);
                 }
@@ -441,6 +514,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gpu_exit_replays_the_same_request_once_on_cpu() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let gpu = root.path().join("directml");
+        std::fs::create_dir(&gpu).unwrap();
+        let exe = gpu.join("podcast-speech.exe");
+        std::fs::write(&exe, "#!/bin/sh\nread q\nexit 1\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cpu = root.path().join("cpu");
+        std::fs::write(
+            &cpu,
+            r#"#!/bin/sh
+while read -r q; do
+  case "$q" in *sample.wav*) echo '{"items":[]}' ;; *) exit 2 ;; esac
+done
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cpu, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let profile = Profile {
+            windows_device: false,
+            program: cpu,
+            args: vec!["align".into()],
+            identity: None,
+            missing: false,
+            model: "test".into(),
+            max_input_ms: None,
+        };
+        let mut worker = Worker::accelerated(&profile, "directml").unwrap();
+        assert!(worker.retry.is_some());
+        for _ in 0..2 {
+            worker
+                .infer(
+                    Request::Align {
+                        audio: std::path::Path::new("sample.wav"),
+                        units: &[],
+                    },
+                    || false,
+                )
+                .unwrap();
+            assert!(worker.retry.is_none());
+        }
+        assert!(
+            Worker::accelerated(&profile, "onnx-cpu")
+                .unwrap()
+                .retry
+                .is_none()
+        );
+    }
+
+    #[test]
     fn python_fingerprints_do_not_grant_native_capabilities() {
         let stage = serde_json::json!({"program":"python3","model":"custom"});
         let data =
@@ -457,6 +581,7 @@ mod tests {
         performance::snapshot(&project, performance::Action::Start);
         let _scope = performance::enter(&project);
         let profile = Profile {
+            windows_device: false,
             program: "/bin/sh".into(),
             args: vec![
                 "-c".into(),

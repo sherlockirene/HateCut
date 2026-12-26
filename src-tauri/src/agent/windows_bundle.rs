@@ -44,6 +44,20 @@ impl Bundle {
                 file_digest(&speech.join(name))?.ok_or_else(missing)?,
             );
         }
+        let gpu = speech.join("directml");
+        if gpu.try_exists().map_err(io)? {
+            crate::storage::check(&gpu)?;
+            for name in [
+                "podcast-speech.exe",
+                "onnxruntime.dll",
+                "sherpa-onnx-c-api.dll",
+                "DirectML.dll",
+            ] {
+                if let Some(hash) = file_digest(&gpu.join(name))? {
+                    files.insert(format!("directml/{name}"), hash);
+                }
+            }
+        }
         Ok(Some(Self {
             root: root.to_owned(),
             desktop,

@@ -174,7 +174,20 @@ try {
   } finally { Move-Item "$dll.saved" $dll }
   $healthy = Invoke-Step 'restored DLL' 30 $agent agent status | ConvertFrom-Json
   if (!$healthy.result.connected) { throw 'Agent did not recover' }
+  $providers = Invoke-Step 'DirectML provider' 15 "$root/PodcastSpeech/directml/podcast-speech.exe" --providers
+  if ($providers.Trim() -ne 'DirectML') { throw 'DirectML is missing' }
+  $cpu = Invoke-Step 'CPU only' 15 "$root/podcastctl.exe" components select --id onnx-cpu | ConvertFrom-Json
+  if ($cpu.result.windowsSpeech.inference.device -ne 'onnx-cpu') { throw 'CPU selection failed' }
+  $gpu = Invoke-Step 'GPU preferred' 15 "$root/podcastctl.exe" components select --id directml | ConvertFrom-Json
+  if ($gpu.result.windowsSpeech.inference.device -ne 'directml') { throw 'GPU selection failed' }
   Invoke-Step 'managed transcription' 180 $python -X utf8 "$PSScriptRoot/test_windows_asr.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" --managed "$root/PodcastMedia/ffmpeg.exe" $agent
+  $inference = (Invoke-SpeechComponent list).inference
+  foreach ($lane in 'transcribe','align') {
+    if ($inference.$lane -notmatch '^(DirectML · .+|CPU 回退)$') { throw "Missing $lane receipt" }
+    Write-Host "$lane used $($inference.$lane)"
+  }
+  $auto = Invoke-Step 'restore automatic' 15 "$root/podcastctl.exe" components select --id auto | ConvertFrom-Json
+  if ($auto.result.windowsSpeech.inference.device -ne 'auto') { throw 'Device reset failed' }
   $report = Join-Path $env:RUNNER_TEMP 'windows-performance.json'
   if ($Performance) {
     Invoke-Step 'manual benchmark' 1800 $python -X utf8 "$PSScriptRoot/benchmark-windows-speech.py" "$root/podcastctl.exe" "$root/intro-demo/recording.flac" "$root/PodcastMedia/ffmpeg.exe" $report

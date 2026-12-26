@@ -90,6 +90,22 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+#ifdef HATECUT_DIRECTML
+  if (argc == 2 && fs::path(argv[1]) == "--providers") {
+    char **providers = nullptr;
+    int count = 0;
+    auto api = speech_onnx::o;
+    if (!api) return 2;
+    speech_onnx::ok(api->GetAvailableProviders(&providers, &count));
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
+      if (std::string(providers[i]) == "DmlExecutionProvider") found = true;
+    }
+    speech_onnx::ok(api->ReleaseAvailableProviders(providers, count));
+    if (found) std::cout << "DirectML" << std::endl;
+    return found ? 0 : 2;
+  }
+#endif
   if (argc != 3) return 2;
   const fs::path mode(argv[1]);
   bool punctuation = mode == "punctuate" || mode == "--check-punctuate";
@@ -106,6 +122,10 @@ int main(int argc, char **argv) {
   int threads = trial.threads(cores ? std::clamp(int(cores / 2), 1, 4) : 4);
   auto config = sensevoice::config();
   config.model_config.num_threads = threads;
+#ifdef HATECUT_DIRECTML
+  if (punctuation || vad || !speech_dml::select()) return 2;
+  config.model_config.provider = "directml";
+#endif
   std::unique_ptr<speech_onnx::Session> align;
   if (vad) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("vad.onnx"), 1);
   if (alignment) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("align.onnx"), threads);
@@ -126,7 +146,11 @@ int main(int argc, char **argv) {
         if (!output) throw std::runtime_error("punctuation failed");
         std::cout << json{{"text", output.get()}}.dump() << std::endl;
       } else {
-        std::cout << infer(r, align.get(), vad, q).dump() << std::endl;
+        auto reply = infer(r, align.get(), vad, q);
+#ifdef HATECUT_DIRECTML
+        reply["adapter"] = speech_dml::adapter;
+#endif
+        std::cout << reply.dump() << std::endl;
       }
     } catch (const std::exception &) {
       std::cout << R"({"error":"Speech input or inference failed"})" << std::endl;

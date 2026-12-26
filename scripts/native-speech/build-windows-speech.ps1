@@ -7,16 +7,16 @@ $inputs = Get-Content "$PSScriptRoot/inputs.lock.json" -Raw | ConvertFrom-Json
 $base = "https://github.com/$($lock.repository)/releases/download/$($lock.tag)"
 $cache = Join-Path $env:RUNNER_TEMP 'windows-speech-inputs'
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
-function Get-VerifiedFile($Name, $Path, $Digest) {
+function Get-VerifiedFile($Name, $Path, $Digest, $Url = "$base/$Name") {
   if ($Digest -notmatch '^[a-f0-9]{64}$') { throw "Missing SHA256 for $Name" }
   $file = Join-Path $cache $Name
   if ((Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file).Hash -eq $Digest) {
     Write-Host "Verified cached $Name"
   } else {
-    Write-Host "Downloading $base/$Name"
+    Write-Host "Downloading $Url"
     $partial = "$file.part"
     try {
-      Invoke-WebRequest "$base/$Name" -OutFile $partial -MaximumRetryCount 3 -RetryIntervalSec 5
+      Invoke-WebRequest $Url -OutFile $partial -MaximumRetryCount 3 -RetryIntervalSec 5
       if ((Get-FileHash -LiteralPath $partial).Hash -ne $Digest) { throw "SHA256 mismatch: $Name" }
       Move-Item -LiteralPath $partial -Destination $file -Force
     } finally {
@@ -66,3 +66,4 @@ function Get-ModelAsset($FileName) {
   tokens = Get-ModelAsset 'tokens.txt'
   align = Get-ModelAsset 'align.onnx'
 } | ConvertTo-Json -Depth 4 | Set-Content "$out/model.json" -Encoding utf8
+& "$PSScriptRoot/build-directml.ps1"

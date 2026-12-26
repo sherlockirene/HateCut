@@ -602,6 +602,12 @@ fn windows_connection_rejects_missing_or_replaced_dependencies() {
     let digest = file_digest(&cli).unwrap().unwrap();
     assert!(bundle.matches(&digest));
     assert!(!bundle.matches(&[0; 32]));
+    let gpu = root.join("PodcastSpeech/directml");
+    fs::create_dir(&gpu).unwrap();
+    fs::write(gpu.join("DirectML.dll"), b"gpu").unwrap();
+    assert!(!bundle.matches(&digest));
+    fs::remove_dir_all(gpu).unwrap();
+    assert!(bundle.matches(&digest));
     let dll = root.join("PodcastSpeech/onnxruntime.dll");
     fs::write(&dll, b"replaced").unwrap();
     assert!(!bundle.matches(&digest));

@@ -310,3 +310,10 @@ test("独立语音配置使用共享的生产模型", () => {
   }
   expect(read("./native-speech/setup-windows-asr.ps1")).not.toContain("$lock.url");
 });
+
+test("独立 DirectML 程序随 Windows 安装包验收，保留 CPU 路径", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toContain("directml/podcast-speech.exe");
+  expect(smoke).toContain("components select --id directml");
+  expect(smoke).toContain("components select --id onnx-cpu");
+});

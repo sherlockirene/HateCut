@@ -186,6 +186,8 @@ Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事�
 
 Rust 的 speech/worker.rs 继续通过 JSON Lines 启动独立推理进程。scripts/native-speech/sensevoice.h 共享 sherpa-onnx 配置、解码和时间分组。punctuation.h 共享 CT-Transformer 配置和标点预测。alignment.h 共享 ONNX Runtime 会话、张量推理和 fa-zh 字界计算。worker.mm 保留 macOS Foundation、诊断和语音活动检测入口，windows-worker.cpp 适配宽路径和 UTF-8 数据。build-windows-speech.ps1 以 MSVC 构建并将原生运行库和许可证放入 PodcastSpeech，安装版优先保留已有显式配置。没有自定义配置时，components/windows.rs 读取受管模型，复用 components.rs 的下载、暂存、互斥锁、原子指针和 components/payload.rs 的限长解压及摘要校验。ComponentManager 与 CLI 使用同一组件服务，setup-windows-asr.ps1 保留为旧版兼容入口。测试脚本的 Python 环境不进入应用。[Windows 配置说明](windows-speech.md)
 
+Windows 受管转写和对齐使用 `components/windows/device.rs` 保存偏好和最近成功请求的设备。`build-directml.ps1` 将同一 worker 的 DirectML 变体与独立 DLL 放入 `PodcastSpeech/directml`，固定版本的 sherpa-onnx 使用 DXGI 选定的适配器，初始化错误退出以便 Rust 回退。CPU、VAD、标点及自定义配置保留原程序。设备信息只说明会话的执行提供程序，模型内部仍可使用 CPU 算子。
+
 ### 工程回收边界
 
 首页与 CLI 经 `project/deletion.rs` 共用目录归属、后台任务停机、占用检查和确认令牌。macOS 沿用 NSFileManager。Windows 的 `project/deletion/recycle.rs` 只接受本地固定盘的目标，复核卷和文件标识，关闭本次独占连接后再次检查。Shell 回调只接受回收操作，无法确认已回收时返回 PROJECT_TRASH。不会调用永久删除命令。

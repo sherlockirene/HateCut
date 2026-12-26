@@ -540,6 +540,8 @@ podcastctl components remove --id align
 podcastctl components list
 podcastctl components profiles
 podcastctl components activate --id apple-coreml # 仅启用已安装且校验通过的模型，也支持 onnx-cpu
+podcastctl components select --id directml # Windows 优先 GPU，允许集显
+podcastctl components select --id onnx-cpu # Windows 仅 CPU
 podcastctl components select --id HASH   # profiles[].id；不能指定文件或目录
 podcastctl components select --id python # 使用已配置的 Python 环境，不重新安装
 podcastctl components select --id auto   # 恢复自动解析
@@ -644,3 +646,5 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 ### Windows 原生转写与字级对齐
 
 [本地配置步骤](windows-speech.md)。随包的 PodcastSpeech/podcast-speech.exe 使用原生 ONNX 推理，无需 Python。默认配置分别用 transcribe 和 align 启动同一程序，转写后自动排队细化字界。已有句级文稿可以在删除、局部恢复时按需对齐。仅转写可显式配置 `{"asrOnly":true,"transcribe":{"program":"…","args":["…"],"model":"…"}}` 使用已有 JSON Lines 转写协议。此模式不依赖 align，`project from-audio` 可正常排队，`speech run` 写入句级文稿，`speech prepare` 不为已导入的字幕新建对齐任务。已有对齐任务仍需相应模型。没有 asrOnly 标记的普通配置仍须提供 align。CLI 参数和帮助不变。
+
+Windows 受管模型的 `components select` 和 `components list` 返回 `windowsSpeech.inference`。device 为 auto、onnx-cpu 或 directml。transcribe 和 align 为最近一次成功执行的后端与可用设备名，无记录时为 null。自定义配置返回 PROFILE_OVERRIDE，使用中返回 COMPONENT_BUSY。

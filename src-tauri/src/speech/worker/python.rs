@@ -226,6 +226,7 @@ impl Profiles {
                 native_route: false,
                 transcribe: config.transcribe,
                 align: Profile {
+                    windows_device: false,
                     missing: true,
                     program: PathBuf::new(),
                     identity: None,

@@ -321,7 +321,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/windows-speech-inputs
-          key: windows-speech-inputs-${{ hashFiles('scripts/native-speech/build-windows-speech.ps1', 'scripts/native-speech/inputs.lock.json', 'scripts/native-speech/neutral-speech.lock.json') }}
+          key: windows-speech-inputs-${{ hashFiles('scripts/native-speech/build-directml.ps1', 'scripts/native-speech/build-windows-speech.ps1', 'scripts/native-speech/inputs.lock.json', 'scripts/native-speech/neutral-speech.lock.json') }}
       - name: Build native Windows SenseVoice worker
         if: steps.retry.outputs.cache-hit != 'true'
         run: ./scripts/native-speech/build-windows-speech.ps1

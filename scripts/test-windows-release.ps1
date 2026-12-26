@@ -43,15 +43,19 @@ try {
   $image[65] = 0x45
   $image[68] = 0x64
   $image[69] = 0x86
-  foreach ($dir in 'PodcastMedia','PodcastSpeech','intro-demo') {
+  foreach ($dir in 'PodcastMedia','PodcastSpeech','PodcastSpeech/directml','intro-demo') {
     [void][IO.Directory]::CreateDirectory((Join-Path $root $dir))
   }
   foreach ($name in 'podcast-desktop.exe','podcastctl.exe','PodcastSpeech/podcast-speech.exe',
+    'PodcastSpeech/directml/podcast-speech.exe','PodcastSpeech/directml/onnxruntime.dll',
+    'PodcastSpeech/directml/DirectML.dll','PodcastSpeech/directml/sherpa-onnx-c-api.dll',
     'PodcastSpeech/sherpa-onnx-c-api.dll','PodcastSpeech/onnxruntime.dll','PodcastSpeech/onnxruntime_providers_shared.dll',
     'PodcastMedia/ffmpeg.exe','PodcastMedia/ffprobe.exe') {
     [IO.File]::WriteAllBytes((Join-Path $root $name), $image)
   }
   foreach ($notice in 'PodcastMedia/COPYING.LGPLv2.1','PodcastMedia/LICENSE.md','PodcastMedia/build-media-windows.sh',
+    'PodcastSpeech/directml/LICENSE.txt','PodcastSpeech/directml/DirectML-ThirdPartyNotices.txt',
+    'PodcastSpeech/directml/LICENSE','PodcastSpeech/directml/ThirdPartyNotices.txt',
     'PodcastSpeech/json-LICENSE','PodcastSpeech/sherpa-LICENSE','PodcastSpeech/ort-LICENSE',
     'PodcastSpeech/ort-ThirdPartyNotices.txt','PodcastSpeech/silero-vad-LICENSE','PodcastSpeech/faster-whisper-LICENSE',
     'intro-demo/NOTICE.md') {
