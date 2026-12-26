@@ -220,8 +220,14 @@ try {
   $after = Invoke-Step 'agent after upgrade' 30 $agent agent status | ConvertFrom-Json
   if (!$after.result.connected -or !(Invoke-SpeechComponent list).installed) { throw 'Upgrade broke agent or models' }
   $inbox = Join-Path (Split-Path $agent) 'speech-handoffs'
+  if ((Test-Path -LiteralPath $inbox) -and @(Get-ChildItem -LiteralPath $inbox -Filter 'speech-*.hatecut-speech-request').Count) {
+    throw 'Unclaimed request before cold launch'
+  }
+  $claimError = Join-Path $inbox 'claim-error.txt'
+  $env:HATECUT_TEST_HANDOFF = '1'
   $startup = [Diagnostics.Stopwatch]::StartNew()
   $cold = Invoke-Step 'cold launch' 45 $agent project from-audio --input $demo --output $isolated --name '冷启动' --no-speech | ConvertFrom-Json
+  $env:HATECUT_TEST_HANDOFF = $null
   if ($cold.result.desktop.delivery -ne 'sent') { throw "Cold launch failed: $($cold | ConvertTo-Json -Compress)" }
   Write-Host 'BEGIN [desktop ready] limit=45s'
   $ready = $false
@@ -233,8 +239,13 @@ try {
     $desktop.Refresh()
     if ($desktop.HasExited) { throw 'Desktop exited early' }
     $pendingFiles = @(Get-ChildItem $inbox -Filter 'speech-*.hatecut-speech-request')
-    Write-Host "Desktop pid=$($desktop.Id) window=$($desktop.MainWindowHandle) pending=$($pendingFiles.Count)"
-    if ($desktop.MainWindowHandle -ne 0 -and !$pendingFiles.Count -and $desktop.Responding) {
+    $responding = $desktop.Responding
+    $age = if ($pendingFiles.Count) { [math]::Round(([datetime]::UtcNow - $pendingFiles[0].LastWriteTimeUtc).TotalMilliseconds) } else { 0 }
+    Write-Host "Desktop pid=$($desktop.Id) window=$($desktop.MainWindowHandle) responding=$responding pending=$($pendingFiles.Count) ageMs=$age"
+    if (Test-Path -LiteralPath $claimError) {
+      throw "Desktop claim failed: $(Get-Content -LiteralPath $claimError -Raw)"
+    }
+    if ($desktop.MainWindowHandle -ne 0 -and !$pendingFiles.Count -and $responding) {
       $ready = $true
       break
     }

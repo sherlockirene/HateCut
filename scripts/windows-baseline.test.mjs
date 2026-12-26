@@ -270,3 +270,12 @@ test("一个正式标签同时构建 Windows 和 Mac，集中签名后只发布�
   }
   expect(release.match(/ci_public_macos.py publish/g)).toHaveLength(1);
 });
+
+test("冷启动前检查遗留交接，分开诊断响应与领取状态", () => {
+  const smoke = readFileSync(new URL("./test-windows-installer.ps1", import.meta.url), "utf8");
+  expect(smoke).toMatch(/Unclaimed request before cold launch[\s\S]*Invoke-Step 'cold launch'/);
+  expect(smoke).toContain("responding=$responding");
+  expect(smoke).toContain("ageMs=");
+  expect(smoke).toContain("$wait.Elapsed.TotalSeconds -lt 45");
+  expect(smoke).toContain("!$pendingFiles.Count -and $responding");
+});
