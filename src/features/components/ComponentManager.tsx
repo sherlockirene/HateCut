@@ -242,6 +242,16 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
     } catch (e) { report(e); } finally { setChoosing(false); }
   }
   const windows = state?.windowsSpeech;
+  async function selectDevice(id: string) {
+    if (running || state?.override || id === windows?.inference?.device) return;
+    setSwitching(true);
+    setError("");
+    try {
+      const next = await request("select", id);
+      if (mounted.current) setState(next);
+    } catch (e) { report(e); }
+    finally { setSwitching(false); }
+  }
   function changeDirectory(dir: string) {
     setSource(dir);
     if (windows) {
@@ -562,7 +572,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       progress?.phase === "ready" ? "下载完成 · 等待校验" : percent === undefined ? "准备中" : (progress?.phase === "local" ? "读取 " : "下载 ") + percent + "%";
     return <div className="component-row" key={id}>
       <div className="component-name"><Icon size={18} aria-hidden />
-        <div><strong>{name}</strong>{"backend" in row && <span className="component-backend">{row.backend}</span>}
+        <div><strong>{name}</strong>{"backend" in row && <span className="component-backend">{windows?.inference && !state?.override &&
+          (id === "sensevoice" || id === "align") ? "ONNX" : row.backend}</span>}
           <small>{item.borrowed ? (asr?.state === "在用" ? "在用 · " : "") + "已复用 · 正式版" :
             borrowed && id !== "media" ? "未能复用" : working ? phase : (queued.includes(id) || (batching && !present)) ? "等待安装" : pendingRepair ? "需要校验修复" :
             windows ? (present ? "已安装" + (version ? " · " + version : "") : description) :
@@ -702,6 +713,8 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
       {onReady && <p>音频仅在本机处理。语音组件就绪后自动继续转写。</p>}
       {error && !referenceAgreement && <p role="alert">{error}</p>}
       {state?.removalBusy && <p>{state.removalBusy} 完成后可重新检查。</p>}
+      {windows?.inference && !state?.override && <NativeProfileControl data={{ profiles: [] }}
+        inference={windows.inference} busy={disabled || !!confirm || !!plan} onChange={id => void selectDevice(id)} />}
       <div className="component-list">
         <div className="component-columns" aria-hidden><span>模型与工具</span><span>来源</span><span>大小</span><span>操作</span></div>
         <section className="component-asr" aria-labelledby={asrHeading}>

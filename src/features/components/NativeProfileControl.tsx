@@ -1,19 +1,20 @@
 import { SlidersHorizontal } from "lucide-react";
-import type { NativeProfiles } from "../../platform/nativeComponents";
+import type { NativeProfiles, WindowsInference } from "../../platform/nativeComponents";
 
 export type { NativeProfiles } from "../../platform/nativeComponents";
 
-export function NativeProfileControl({ data, busy, onChange, advanced = false }: {
+export function NativeProfileControl({ data, busy, onChange, inference, advanced = false }: {
   data: NativeProfiles;
   busy: boolean;
   advanced?: boolean;
+  inference?: WindowsInference;
   onChange: (id: string) => void;
 }) {
   const items = [...new Map((data.profiles ?? []).map(item => [item.id, item])).values()];
   const current = items.find(item => item.id === data.current);
   const python = data.python;
   const apple = data.coremlSupported === true && !advanced;
-  const selected = data.current === "python" ? "python" :
+  const selected = inference ? inference.device : data.current === "python" ? "python" :
     current && !current.managed ? current.id : apple ? data.asrSelection ?? "onnx-cpu" : "auto";
   const choices = items.filter(item => (!advanced || item.id !== "apple-coreml") &&
     (!apple || (!item.managed && item.id !== "apple-coreml"))).map(item => ({
@@ -21,7 +22,12 @@ export function NativeProfileControl({ data, busy, onChange, advanced = false }:
     disabled: false,
     label: item.name + " · " + item.version + (item.id === "apple-coreml" ? "" : " · " + item.id.slice(0, 8)) + (item.managed ? "（默认）" : ""),
   }));
-  if (apple) {
+  if (inference) {
+    choices.splice(0, choices.length,
+      { id: "auto", disabled: false, label: "自动选择" },
+      { id: "directml", disabled: false, label: "优先 GPU · DirectML" },
+      { id: "onnx-cpu", disabled: false, label: "仅 CPU" });
+  } else if (apple) {
     const coremlReady = items.some(item => item.id === "apple-coreml");
     choices.unshift(
       { id: "apple-coreml", disabled: !coremlReady, label: "Apple 芯片 · Core ML" + (coremlReady ? "" : "（待安装）") },
@@ -35,6 +41,8 @@ export function NativeProfileControl({ data, busy, onChange, advanced = false }:
   const canChoose = !data.override && choices.length > 1;
   const value = data.override ? "指定配置" : choices.find(item => item.id === selected)?.label ?? "自动";
   const note = data.override ? "指定的语音配置优先，不能切换。"
+    : inference ? (selected === "auto" ? "自动尝试专用显存至少 1 GB 的 GPU，失败时使用 CPU。" :
+      selected === "directml" ? "允许使用集成显卡，失败时使用 CPU。" : "转写和对齐仅使用 CPU。")
     : apple && data.asrReady === false ? (selected === "apple-coreml"
       ? "请安装 Apple 芯片转写模型；不会自动下载 ONNX CPU 转写。"
       : "请安装所选 ONNX CPU 转写模型，或切换已安装的后端。")
@@ -47,13 +55,17 @@ export function NativeProfileControl({ data, busy, onChange, advanced = false }:
     : current && !current.managed ? "使用独立方案，下方管理默认组件。"
     : canChoose ? "切换后用于后续任务。" : "";
   if (!choices.length && !note) return null;
+  const title = inference ? "推理设备" : advanced ? "自定义语音配置" : "推理后端";
   return <div className="component-engine">
     <div className="component-name">
       <SlidersHorizontal size={18} aria-hidden />
-      <div><strong>{advanced ? "自定义语音配置" : "推理后端"}</strong>{note && <small>{note}</small>}</div>
+      <div><strong>{title}</strong>{note && <small>{note}</small>}
+        {inference && <small>上次转写 · {inference.transcribe || "暂无记录"}</small>}
+        {inference && <small>上次对齐 · {inference.align || "暂无记录"}</small>}
+      </div>
     </div>
     <div className="component-actions">
-      {canChoose ? <select aria-label={advanced ? "自定义语音配置" : "推理后端"} disabled={busy}
+      {canChoose ? <select aria-label={title} disabled={busy}
         value={hasCurrent ? selected : ""} onChange={event => {
           const next = choices.find(item => item.id === event.currentTarget.value);
           if (next && !next.disabled) onChange(next.id);

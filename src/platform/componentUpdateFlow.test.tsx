@@ -347,3 +347,17 @@ it("Windows 单独移除转写不确认整包，离线目录传给同一后台�
   expect(requests()[requests().length - 1][1]).toMatchObject({ id: "speech", op: "repair", input: dir });
   await press("恢复默认");
 });
+
+it("Windows 推理设备可切换，分别显示识别与对齐的上次执行情况", async () => {
+  const windowsSpeech = { installed: true, download: 1, inference: { device: "auto", transcribe: "CPU 回退", align: "DirectML · Radeon" } };
+  const local = { models: [], windowsSpeech, override: false };
+  fixture.invoke.mockResolvedValueOnce(local).mockResolvedValueOnce({ ...local,
+    windowsSpeech: { ...windowsSpeech, inference: { ...windowsSpeech.inference, device: "onnx-cpu" } } });
+  await panel.render(<ComponentManager />);
+  await press("模型与组件");
+  expect(panel.element.allText).toContain("CPU 回退");
+  expect(panel.element.allText).toContain("DirectML · Radeon");
+  const select = panel.query(node => node.tagName === "SELECT");
+  await act(async () => { select.value = "onnx-cpu"; panel.dispatch(select, "change"); });
+  expect(requests()[requests().length - 1][1]).toEqual({ op: "select", id: "onnx-cpu", input: null });
+});

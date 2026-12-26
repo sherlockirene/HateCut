@@ -8,11 +8,16 @@ export type ComponentItem = {
   actions?: ("install" | "repair" | "remove")[]; dependencies?: string[]; actionBlocked?: string | null;
   available?: ComponentPlan; error?: { code?: string; message: string }; id: ComponentId;
   installed: boolean; borrowed?: boolean; needsRepair?: boolean; removeBlocked?: string | null; version?: string; bytes: number; progress?: { received: number; total: number; phase?: string } };
+export type WindowsInference = {
+  device: "auto" | "onnx-cpu" | "directml";
+  transcribe: string | null;
+  align: string | null;
+};
 export type ComponentCatalog = { models: ComponentItem[]; source?: string; removalBusy?: string | null; override: boolean; hasSpeechPreference?: boolean; asrModel?: "sensevoice" | "sensevoice-coreml" | null;
-  windowsSpeech?: { installed: boolean; needsRepair?: boolean; download: number; progress?: ComponentItem["progress"] };
+  windowsSpeech?: { inference?: WindowsInference; installed: boolean; needsRepair?: boolean; download: number; progress?: ComponentItem["progress"] };
   devReuse?: { ready: boolean; issue?: string | null };
   referenceConsent?: { terms: string; accepted: boolean; configured: boolean; dismissed?: boolean } };
-type ComponentOperation = "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference" | "dismiss-reference";
+type ComponentOperation = "select" | "catalog" | "list" | "install" | "repair" | "update" | "remove" | "pause" | "setup" | "accept-reference" | "dismiss-reference";
 type Profile = { id: string; name: string; version: string; worker: string; managed: boolean; punctuation: boolean };
 export type NativeProfiles = {
   profiles: Profile[];
