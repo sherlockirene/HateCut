@@ -111,6 +111,31 @@ fn expired(meta: &fs::Metadata) -> bool {
         .is_none_or(|age| age > VALID_FOR)
 }
 
+// Retry the individual filesystem operation, never the project handoff.
+#[cfg(any(windows, test))]
+fn retry_windows_claim<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for delay in [20, 40, 80, 160, 320] {
+        match op() {
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    op()
+}
+
+fn claim_io<T>(op: impl FnMut() -> std::io::Result<T>) -> Result<T> {
+    #[cfg(windows)]
+    let result = retry_windows_claim(op);
+    #[cfg(not(windows))]
+    let result = {
+        let mut op = op;
+        op()
+    };
+    result.map_err(io)
+}
+
 fn take_request(path: &Path) -> Result<Request> {
     let root = request_root()?;
     if !is_request(path)
@@ -124,7 +149,7 @@ fn take_request(path: &Path) -> Result<Request> {
             "不是受支持的本机转写交接。",
         ));
     }
-    let meta = fs::symlink_metadata(path).map_err(io)?;
+    let meta = claim_io(|| fs::symlink_metadata(path))?;
     if !meta.is_file() || meta.len() > LIMIT || expired(&meta) {
         return Err(Error::new("SPEECH_HANDOFF_PATH", "转写交接已失效。"));
     }
@@ -135,12 +160,12 @@ fn take_request(path: &Path) -> Result<Request> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options.open(path).map_err(io)?;
+    let file = claim_io(|| options.open(path))?;
     if !file.metadata().map_err(io)?.is_file() {
         return Err(Error::new("SPEECH_HANDOFF_PATH", "转写交接已失效。"));
     }
     // Claim the carrier once. A duplicate Opened/argv event is harmless.
-    fs::remove_file(path).map_err(io)?;
+    claim_io(|| fs::remove_file(path))?;
     let mut bytes = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(io)?;
     if bytes.len() as u64 > LIMIT {
@@ -352,17 +377,18 @@ pub fn from_audio(
     // A missing model or opt-out still has a project to surface in the app.
     let mut desktop = json!({"delivery":"unavailable"});
     let sent = request_file(&request).is_ok_and(|file| {
+        let file = file.into_temp_path();
         if let Some(receipt) = super::desktop_delivery::send_carrier(
-            file.path(),
+            &file,
             Instant::now() + Duration::from_millis(1800),
         ) {
             desktop = receipt;
             return desktop["delivery"] == "received";
         }
-        let sent = launch(file.path(), Instant::now() + Duration::from_millis(800));
+        let sent = launch(&file, Instant::now() + Duration::from_millis(800));
         if sent {
             desktop = json!({"delivery":"sent"});
-            let _ = file.into_temp_path().keep();
+            let _ = file.keep();
         }
         sent
     });
@@ -390,17 +416,17 @@ fn deliver(
     store: &Store,
     open: impl FnOnce(&Path, Instant) -> bool,
 ) -> Result<Value> {
-    let file = request_file(request)?;
+    let file = request_file(request)?.into_temp_path();
     // A deadline covers open and receipt observation together. Never wait for
     // a model to load, a manuscript to finish or an App to become visible.
     let deadline = Instant::now() + Duration::from_millis(1250);
-    if !open(file.path(), deadline) {
+    if !open(&file, deadline) {
         return Ok(request.reply(
             HandoffState::Queued,
             "转写已排队，尚未交给桌面。请在 HateCut 打开此工程。",
         ));
     }
-    let _ = file.into_temp_path().keep(); // A cold App can receive after the CLI exits.
+    let _ = file.keep(); // A cold App can receive after the CLI exits.
     while Instant::now() < deadline {
         match store.speech_handoff_state() {
             Ok(state) if state != HandoffState::Queued => {
@@ -449,7 +475,20 @@ pub(super) fn deleted(path: PathBuf, codex: bool) -> Result<PreparedProject> {
 }
 
 pub(crate) fn accept(path: &Path) -> Result<Option<PreparedProject>> {
-    prepare_display(take_request(path)?)
+    let request = take_request(path);
+    #[cfg(windows)]
+    if let Err(error) = &request
+        && std::env::var_os("HATECUT_TEST_HANDOFF").is_some()
+        && let Ok(root) = request_root()
+        && let Ok(mut log) = fs::File::create_new(root.join("claim-error.txt"))
+    {
+        // Only the isolated installer test opts in. No request or project content.
+        let _ = writeln!(log, "{}", error.code);
+        if error.code == "AGENT_INSTALL_IO" {
+            let _ = writeln!(log, "{}", error.message);
+        }
+    }
+    prepare_display(request?)
 }
 
 fn prepare_display(request: Request) -> Result<Option<PreparedProject>> {
@@ -508,3 +547,29 @@ pub(crate) fn start_background(path: &Path, project_id: &str) -> Result<()> {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn windows_pipe_claim_retries_only_transient_file_errors() {
+    use std::io::Error as IoError;
+    let mut attempts = 0;
+    let value = retry_windows_claim(|| {
+        attempts += 1;
+        match attempts {
+            1 => Err(IoError::from_raw_os_error(32)),
+            2 => Err(IoError::from_raw_os_error(33)),
+            _ => Ok(17),
+        }
+    });
+    assert_eq!(value.unwrap(), 17);
+    assert_eq!(attempts, 3);
+    for code in [2, 3, 87] {
+        let mut calls = 0;
+        let result: std::io::Result<()> = retry_windows_claim(|| {
+            calls += 1;
+            Err(IoError::from_raw_os_error(code))
+        });
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(code));
+        assert_eq!(calls, 1);
+    }
+}

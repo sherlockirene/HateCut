@@ -121,3 +121,30 @@ mod tests {
         assert!(root.join("exited").exists());
     }
 }
+
+#[test]
+fn windows_pipe_claim_waits_for_exclusive_handle_and_consumes_once() {
+    use std::{fs, os::windows::fs::OpenOptionsExt};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("speech-fixture.hatecut-speech-request");
+    fs::write(&path, b"fixture").unwrap();
+    let mut held = Some(
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap(),
+    );
+    let mut calls = 0;
+    let data = super::claim_io(|| {
+        calls += 1;
+        let result = fs::read(&path);
+        drop(held.take());
+        result
+    })
+    .unwrap();
+    assert_eq!(data, b"fixture");
+    assert_eq!(calls, 2);
+    super::claim_io(|| fs::remove_file(&path)).unwrap();
+    assert!(super::claim_io(|| fs::remove_file(&path)).is_err());
+}
