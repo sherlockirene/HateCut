@@ -13,3 +13,6 @@ Windows 原生语音程序构建只从同仓 dependencies 取固定开发文件�
 
 ### Windows 原生推理设备
 复用组件管理页、components select、原生 worker、sherpa-onnx DirectML 和 ONNX Runtime。自动模式使用有独立显存的硬件适配器，GPU 优先允许集显，CPU 模式不启动 DirectML。识别、对齐各自按请求回退一次，取消不重试，标点与 VAD 仍用 CPU。仅受管 Windows 配置生效。显示偏好与最近成功请求的设备，无法判断算子分配时只标记已启用的提供程序。CPU 安装路径、macOS 模型和推理选项不变。不依赖 Python。CI 验证设备切换、缺失 GPU 回退、打包与推理，真实吞吐由用户实测。
+
+### 真机对照工具
+双击后仅选择音频。复用安装版 CLI、Windows 基线的临时工程和 HC_MODEL 计时。独立临时用户目录离线复用本机模型，不写原偏好。三对交替测试，按阶段核验后端，回退或缺失结果不能计为完整 GPU 加速。保存本地 HTML、JSON 和 CSV，不记录原文与原路径。Windows PowerShell 5.1 可运行。
