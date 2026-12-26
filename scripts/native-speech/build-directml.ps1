@@ -48,6 +48,9 @@ if (!$generator) { throw "CMake $($capabilities.version.string) has no generator
 Write-Host "DirectML x64: $generator ($vs)"
 $cmakeArgs = @(
   '-G',$generator,'-A','x64',"-DCMAKE_GENERATOR_INSTANCE=$vs",'-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+  # sherpa 1.13.4 puts Debug after DLL for multi-config generators. Keep /MD like the worker.
+  '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>DLL',
+  '-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
   '-DSHERPA_ONNX_ENABLE_DIRECTML=ON','-DSHERPA_ONNX_USE_STATIC_CRT=OFF','-DBUILD_SHARED_LIBS=ON',
   '-DSHERPA_ONNX_ENABLE_TTS=OFF','-DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF',
   '-DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF','-DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF',

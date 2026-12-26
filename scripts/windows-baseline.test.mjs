@@ -328,3 +328,9 @@ test("DirectML 与 CPU 共用 vswhere 选中的工具链，按实际版本匹配
   expect(gpu).toContain("CMAKE_GENERATOR_INSTANCE=$vs");
   expect(gpu).toContain("'-G',$generator,'-A','x64'");
 });
+
+test("DirectML 显式选择与 CPU 一致的动态 MSVC 运行库并用 Release 探测编译器", () => {
+  const gpu = readFileSync(new URL("./native-speech/build-directml.ps1", import.meta.url), "utf8");
+  expect(gpu).toContain("'-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>DLL'");
+  expect(gpu).toContain("'-DCMAKE_TRY_COMPILE_CONFIGURATION=Release'");
+});
