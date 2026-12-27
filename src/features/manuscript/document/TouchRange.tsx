@@ -30,14 +30,42 @@ function character(editor: Editor, from: number, to: number, x: number, y: numbe
   return { start: from + steps[index], end: from + steps[index + 1] };
 }
 
+function RangeLoupe({ editor, side, start, end, finger }: {
+  editor: Editor; side: Side; start: number; end: number; finger: Point;
+}) {
+  const doc = editor.state.doc;
+  if (editor.isDestroyed || end > doc.content.size) return null;
+  const pos = side === "start" ? start : end;
+  const at = doc.resolve(pos);
+  const edge = editor.view.coordsAtPos(pos, side === "start" ? 1 : -1);
+  const left = doc.textBetween(Math.max(at.start(), pos - 48), pos);
+  const right = doc.textBetween(pos, Math.min(at.end(), pos + 48));
+  const before = boundaries(left);
+  const prefix = left.slice(before[Math.max(0, before.length - 5)]);
+  const suffix = right.slice(0, boundaries(right)[4]);
+  const splitLeft = Math.max(0, prefix.length - (pos - start));
+  const splitRight = end - pos;
+  const x = Math.max(88, Math.min(window.innerWidth - 88, edge.left));
+  const above = Math.min(finger.y - 96, edge.top - 68);
+  const y = above >= 8 ? above : Math.min(window.innerHeight - 68, Math.max(finger.y + 42, edge.bottom + 12));
+  return createPortal(<div aria-hidden="true" className="range-loupe" data-side={side} style={{ left: x, top: y }}>
+    <span>{prefix.slice(0, splitLeft)}<mark>{prefix.slice(splitLeft)}</mark></span>
+    <i />
+    <span><mark>{suffix.slice(0, splitRight)}</mark>{suffix.slice(splitRight)}</span>
+  </div>, document.body);
+}
+
 export default function TouchRange(props: Props) {
   const { editor, positions, selected, partial, tools, trace } = props;
   const latest = useRef(props);
   latest.current = props;
   const [handles, setHandles] = useState<Partial<Record<Side, Point>>>({});
+  const [loupe, setLoupe] = useState<{ side: Side; finger: Point }>();
   const drag = useRef<{ side: Side; point: Point; offset: Point; pointer: number; frame: number } | undefined>(undefined);
   function endDrag() {
-    if (drag.current) cancelAnimationFrame(drag.current.frame);
+    if (!drag.current) return;
+    cancelAnimationFrame(drag.current.frame);
+    setLoupe(undefined);
     drag.current = undefined;
   }
   const first = positions.get(selected[0]);
@@ -244,6 +272,7 @@ export default function TouchRange(props: Props) {
   }
   const sides = ["start", "end"] as const;
   return <>
+    {loupe && <RangeLoupe editor={editor} start={start} end={end} {...loupe} />}
     {createPortal(<div className="range-steps">
       {sides.map(side => {
         const label = side === "start" ? "起点" : "终点";
@@ -265,11 +294,13 @@ export default function TouchRange(props: Props) {
           event.currentTarget.setPointerCapture(event.pointerId);
           const edge = editor.view.coordsAtPos(side === "start" ? start : end, side === "start" ? 1 : -1);
           const offset = { x: point.x - event.clientX, y: (edge.top + edge.bottom) / 2 - event.clientY };
+          setLoupe({ side, finger: { x: event.clientX, y: event.clientY } });
           drag.current = { side, pointer: event.pointerId, point, offset, frame: 0 };
         }}
         onPointerMove={event => {
           const current = drag.current;
           if (!current || current.side !== side || event.pointerId !== current.pointer) return;
+          setLoupe({ side, finger: { x: event.clientX, y: event.clientY } });
           current.point = { x: event.clientX + current.offset.x, y: event.clientY + current.offset.y };
           cancelAnimationFrame(current.frame);
           follow();

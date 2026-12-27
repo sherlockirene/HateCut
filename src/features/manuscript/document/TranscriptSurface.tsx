@@ -789,7 +789,7 @@ export default function TranscriptSurface(props: Props) {
         </SpeechReviewPopover>}
       {!drawing && selectedTrace && activeTrace && props.traceReview?.host &&
         <SpeechReviewPopover key={`trace-detail:${activeTrace.id}:${selectedTrace.end ?? ""}:${selectedTrace.selection ? "selection" : "whole"}`}
-          host={props.traceReview.host} anchorLine={selectedTrace.line}
+          host={props.traceReview.host} anchorLine={selectedTrace.line} docked={Boolean(props.onTouchPlay && selectedTrace.selection)}
           label={selectedTrace.selection ? "删痕选区操作" : "剪辑痕迹详情"} related="[data-trace-id],.trace-entry,.move-connector-edge,.range-handle"
           anchor={() => (selectedTrace.selection ? article.current?.querySelector<HTMLElement>(
             '[data-trace-selection="' + CSS.escape(activeTrace.id) + '"]') : undefined) ??

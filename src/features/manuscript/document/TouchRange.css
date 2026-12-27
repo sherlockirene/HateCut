@@ -59,20 +59,22 @@
 .selection-dock:has(.range-steps) .selection-toolbar button { min-height: 42px; font-size: 14px; }
 .editor-manuscript:has(.range-steps) { padding-bottom: 180px; }
 
-.speech-review-popover:has(.trace-touch-tools) {
+.speech-review-popover[data-trace-dock] {
+  position: fixed;
+  z-index: 16;
   inset: auto 6px max(6px, env(safe-area-inset-bottom)) !important;
   width: auto;
   max-height: 46dvh;
   overflow: auto;
 }
-.speech-review-popover:has(.trace-touch-tools) .trace-detail button { min-height: 40px; }
+.speech-review-popover[data-trace-dock] .trace-detail button { min-height: 40px; }
 
 [data-touch-dock] .editor-stack { max-height: calc(100% - var(--touch-dock, 0px) - 8px); }
 [data-touch-dock] :is(#editor-timeline, .editor-divider.horizontal) { display: none !important; }
 [data-touch-dock] #editor-reading { flex: 1 1 auto !important; }
 [data-touch-dock] .editor-manuscript { padding-bottom: 48px; }
 [data-touch-dock] .selection-dock[data-selection-active]:has(.range-steps),
-[data-touch-dock] .speech-review-popover:has(.trace-touch-tools) {
+[data-touch-dock] .speech-review-popover[data-trace-dock] {
   position: fixed;
   inset: auto 4px calc(4px + env(safe-area-inset-bottom)) !important;
   padding: 0 5px;
@@ -106,3 +108,28 @@
   [data-touch-dock] .range-steps button { width: 40px; }
   [data-touch-dock] .selection-toolbar button { padding-inline: 4px; }
 }
+
+.range-loupe {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: 1fr 2px 1fr;
+  align-items: center;
+  width: 160px;
+  height: 56px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border: 1px solid var(--border-control);
+  border-radius: 28px;
+  background: var(--surface-overlay);
+  box-shadow: 0 5px 18px var(--confirmation-shadow);
+  color: var(--text-muted);
+  font: 24px/1.45 system-ui, sans-serif;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.range-loupe span { display: flex; min-width: 0; white-space: pre; overflow: hidden; }
+.range-loupe span:first-child { justify-content: flex-end; }
+.range-loupe i { height: 32px; background: var(--accent-text); }
+.range-loupe mark { color: var(--text-primary); background: var(--accent-soft); }

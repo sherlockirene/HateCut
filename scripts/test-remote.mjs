@@ -337,12 +337,26 @@ async function browserTest(url) {
     // Cancellation must unlock the handle even if capture loss never reaches React.
     await page.evaluate(() => window.addEventListener("lostpointercapture",
       event => event.stopImmediatePropagation(), { capture: true, once: true }));
+    const lens = page.locator(".range-loupe");
+    async function checkLens(side, finger) {
+      await lens.waitFor({ timeout: 1200 });
+      assert.equal(await lens.getAttribute("data-side"), side);
+      const rect = await lens.boundingBox();
+      assert(rect.x >= 0 && rect.x + rect.width <= page.viewportSize().width && rect.y >= 0);
+      assert(rect.y + rect.height < finger.y || rect.y > finger.y);
+      assert.equal(await lens.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+    }
     await press(grab, "touchStart");
+    await checkLens("end", grab);
     await press(null, "touchCancel");
+    await lens.waitFor({ state: "detached", timeout: 1000 });
     await press(grab, "touchStart");
     await press({ x: grab.x + second.width / 3, y: grab.y + 3 }, "touchMove");
     await page.waitForTimeout(140);
+    await checkLens("end", grab);
+    assert((await lens.textContent()).includes("乙"));
     await press(null, "touchEnd");
+    await lens.waitFor({ state: "detached", timeout: 1000 });
     assert.deepEqual(await selected(), ["甲", "乙"]);
     // Re-grab near both edges without pausing before release.
     for (const dx of [-26, 26]) {
@@ -403,10 +417,16 @@ async function browserTest(url) {
     assert.equal(await deleted.textContent(), "戊己庚");
     await page.waitForFunction(() => document.querySelector(".transport-time > span")?.title.includes("00:11.000"));
     const deletedBox = await deleted.boundingBox();
+    // A fixed descendant of a clipped review layer cannot reach the reserved dock.
+    await page.locator(".speech-review-host").evaluate(el => { el.style.contain = "paint"; });
     await holdAt(deletedBox);
     const restore = page.getByRole("button", { name: "恢复所选文字和音频", exact: true });
     await restore.waitFor({ timeout: 2000 });
     await checkDock(".speech-review-popover:has(.trace-touch-tools)");
+    assert(await restore.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }));
     const traceText = async () => (await body.locator("[data-trace-selection]").allTextContents()).join("");
     assert.equal(await traceText(), "己");
     assert.deepEqual(await selected(), []);
@@ -420,7 +440,10 @@ async function browserTest(url) {
     await press(finger, "touchStart");
     await press({ ...finger, x: finger.x - deletedBox.width / 3 }, "touchMove");
     await page.waitForTimeout(130);
+    await checkLens("start", finger);
+    assert.equal((await lens.locator("mark").allTextContents()).join(""), "戊己");
     await press(null, "touchEnd");
+    await lens.waitFor({ state: "detached", timeout: 1000 });
     assert.equal(await traceText(), "戊己");
     await page.getByLabel("起点前移一字").tap();
     assert.equal(await traceText(), "戊己");

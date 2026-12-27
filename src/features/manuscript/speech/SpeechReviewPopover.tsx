@@ -6,6 +6,7 @@ import { placeReview } from "./reviewPlacement";
 
 type Props = {
   host: HTMLElement;
+  docked?: boolean;
   label?: string;
   related?: string;
   anchorLine?: number;
@@ -15,7 +16,7 @@ type Props = {
   children: ReactNode;
 };
 
-export function SpeechReviewPopover({ host, anchor, close, children, fromSidebar, label = "正文核对", related, anchorLine }: Props) {
+export function SpeechReviewPopover({ host, docked, anchor, close, children, fromSidebar, label = "正文核对", related, anchorLine }: Props) {
   const panel = useRef<HTMLElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number }>();
   const moved = useRef<typeof point>(undefined);
@@ -59,20 +60,22 @@ export function SpeechReviewPopover({ host, anchor, close, children, fromSidebar
       target?.focus({ preventScroll: true });
     }
 
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    observer.observe(host);
-    update();
-    document.addEventListener("scroll", update, true);
+    const observer = docked ? undefined : new ResizeObserver(update);
+    if (observer) {
+      observer.observe(element);
+      observer.observe(host);
+      update();
+      document.addEventListener("scroll", update, true);
+    }
     const stopListening = listenForPress(outside);
     window.addEventListener("keydown", escape, true);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       document.removeEventListener("scroll", update, true);
       stopListening();
       window.removeEventListener("keydown", escape, true);
     };
-  }, [host, anchorLine]);
+  }, [host, anchorLine, docked]);
 
   function startDrag(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0 || !(event.target instanceof Element)
@@ -91,9 +94,11 @@ export function SpeechReviewPopover({ host, anchor, close, children, fromSidebar
     setPoint(position);
   }
 
+  // A clipped reading layer must never contain the fixed bottom toolbar.
+  const target = docked ? host.closest("[data-touch-editor]") ?? host : host;
   return createPortal(<section ref={panel} className="speech-review-popover" role="dialog" aria-label={label}
-    tabIndex={-1} style={{ left: point?.x, top: point?.y, opacity: point ? undefined : 0 }}
+    tabIndex={-1} data-trace-dock={docked || undefined} style={docked ? undefined : { left: point?.x, top: point?.y, opacity: point ? undefined : 0 }}
     onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={() => { drag.current = undefined; }}>
     {children}
-  </section>, host);
+  </section>, target);
 }
