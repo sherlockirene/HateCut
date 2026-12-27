@@ -74,3 +74,33 @@ it("共享入口不追加文字，链接过期后沿用原授权范围换码，�
     expect(trigger().attributes.get("data-sharing")).toBe("idle");
   } finally { await panel.unmount(); }
 });
+
+it("换设备失败后不再显示旧授权，可重试外网共享且保留已上传项目", async () => {
+  vi.useFakeTimers();
+  const panel = mountPanelFixture();
+  const link = { url: "https://edit.example.com/#test", fingerprint: "", qr: "<svg/>", paired: true,
+    remaining: 120, path: "", projects: [], imported: ["/new.podedit"], online: true };
+  vi.stubGlobal("localStorage", { getItem: () => "[]", setItem: vi.fn() });
+  let fail = true;
+  invoke.mockImplementation(async cmd => {
+    if (cmd === "remote_addresses") return [];
+    if (cmd === "remote_status") return link;
+    if (cmd === "remote_start") {
+      if (fail) throw new Error("端口暂时不可用");
+      return { ...link, paired: false, online: false, remaining: 300 };
+    }
+  });
+  try {
+    await panel.render(<RemoteDialog path="" onChange={async () => {}} />);
+    await act(async () => panel.click("网页访问"));
+    await act(async () => panel.click("更换设备"));
+    expect(panel.element.allText).toContain("端口暂时不可用");
+    expect(panel.element.allText).not.toContain("设备已配对");
+    fail = false;
+    await act(async () => panel.click("重新生成"));
+    expect(panel.element.allText).toContain("扫码开始剪辑");
+    expect(invoke).toHaveBeenLastCalledWith("remote_start", {
+      path: "", projects: ["/new.podedit"], lan: false, tunnel: "https://edit.example.com", address: undefined,
+    });
+  } finally { await panel.unmount(); }
+});
