@@ -134,6 +134,7 @@ export type SourceTrack = {
   playing: boolean;
   preparing?: boolean;
   cache?: { ready: WaveRange[]; active: WaveRange[] };
+  pausePlayback?(): void;
   retryPlayback?(): void;
   auditionVersion?: { playing: number; current: number };
   error: string;

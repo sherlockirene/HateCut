@@ -118,7 +118,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => window.audioSignal === true);
     await page.waitForFunction(() => document.body.innerText.includes("正在听"));
     await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.body.innerText), null, { timeout: 12500 });
-    await page.getByLabel("暂停播放", { exact: true }).tap();
+    // Long press during playback must stop it, without seeking or starting another preview.
     const touch = await page.context().newCDPSession(page);
     async function press(point, type) {
       await touch.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
@@ -130,12 +130,21 @@ async function browserTest(url) {
     await press(null, "touchEnd");
     await page.getByLabel("起点前移一字").waitFor({ timeout: 1800 });
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
+    await page.getByLabel("播放当前音频", { exact: true }).waitFor({ timeout: 1200 });
     await page.getByLabel("显示侧栏").tap();
     await page.getByLabel("关闭面板").tap();
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
     await page.touchscreen.tap(180, 265);
     await page.getByLabel("起点前移一字").waitFor({ state: "hidden" });
     const rect = await cue.boundingBox();
+    let previews = 0;
+    page.on("request", request => { if (request.url().endsWith("/preview")) previews++; });
+    await press({ x: rect.x + 6, y: rect.y + 8 }, "touchStart");
+    await page.waitForTimeout(290);
+    await press(null, "touchEnd");
+    await page.waitForTimeout(200);
+    assert.equal(previews, 0);
+    assert.equal(await page.getByLabel("暂停播放", { exact: true }).count(), 0);
     await press({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, "touchStart");
     await page.waitForTimeout(560);
     await press(null, "touchEnd");
@@ -144,8 +153,10 @@ async function browserTest(url) {
     assert.deepEqual(await selected(), ["甲"]);
     const handle = await page.getByLabel("拖动选区终点").boundingBox();
     const second = await body.locator(".alignment-cue").last().boundingBox();
-    await press({ x: handle.x + 20, y: handle.y + 12 }, "touchStart");
-    await press({ x: second.x + 5, y: second.y + second.height / 2 }, "touchMove");
+    assert(handle.width >= 52 && handle.height >= 48);
+    const grab = { x: handle.x + handle.width / 2 + 23, y: handle.y + handle.height / 2 + 8 };
+    await press(grab, "touchStart");
+    await press({ x: grab.x + second.width / 3, y: grab.y + 3 }, "touchMove");
     await page.waitForTimeout(140);
     await press(null, "touchEnd");
     assert.deepEqual(await selected(), ["甲", "乙"]);
@@ -158,6 +169,7 @@ async function browserTest(url) {
     await page.getByLabel("起点前移一字").tap();
     await page.getByLabel("终点前移一字").tap();
     assert.deepEqual(await selected(), ["甲"]);
+    assert.equal(previews, 0);
     await page.getByTitle("删除所选文字和音频").tap();
     await words("乙丙丁");
     await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));

@@ -594,6 +594,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     cache: cacheLine,
     auditionVersion: auditionAudioRevision !== undefined && audioRevision !== undefined && auditionAudioRevision !== audioRevision
       ? { playing: auditionAudioRevision, current: audioRevision } : undefined,
+    pausePlayback: () => stop(true),
     retryPlayback: playbackFailed ? () => {
       const request = retry.current;
       if (request) void play(request.position, request.stream, request.original, false, request.endUs);

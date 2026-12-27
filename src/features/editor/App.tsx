@@ -400,7 +400,7 @@ export default function App({
                 onTouchPlay={layout.compact && sourceTrack?.sequenceOnly ? id => {
                   dismissSelection();
                   closeInlineReview();
-                  playback.playFromWord(id);
+                  if (!chosen.length) playback.playFromWord(id);
                 } : undefined}
                 onPlayAtCaret={playback.playSequence}
                 onMarkAtCaret={onSourceMark ? id => { changeSelection([id]); annotations.startMark(); } : undefined}
@@ -417,7 +417,9 @@ export default function App({
                 playing={playing} followPlayback={followPlayback && !annotations.editing} timelineSeek={timelineSeek}
                 onSuspendFollowing={pauseFollowing}
                 onRange={(left, right, extend, ranged, slices, reversed) => {
-                  selection.selectRange(left, right, extend, playing && (ranged || extend), slices);
+                  const touchSelection = Boolean(layout.compact && sourceTrack?.sequenceOnly && ranged);
+                  if (touchSelection && (sourceTrack?.playing || sourceTrack?.preparing)) sourceTrack.pausePlayback?.();
+                  selection.selectRange(left, right, extend, touchSelection || playing && (ranged || extend), slices);
                   setBackward(Boolean(reversed));
                 }}
                 onChapter={(id) => onSourceStructure ? openHeading(id) : changeSelection(unitAt(order, id, "chapter", place))}

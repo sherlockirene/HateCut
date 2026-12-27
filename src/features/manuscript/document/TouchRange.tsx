@@ -33,7 +33,7 @@ export default function TouchRange(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const [handles, setHandles] = useState<Partial<Record<Side, Point>>>({});
-  const drag = useRef<{ side: Side; point: Point; frame: number } | undefined>(undefined);
+  const drag = useRef<{ side: Side; point: Point; offset: Point; pointer: number; frame: number } | undefined>(undefined);
   const first = positions.get(selected[0]);
   const last = positions.get(selected[selected.length - 1]);
   const start = first && first.from + (partial?.find(s => s.id === selected[0])?.from ?? 0);
@@ -45,7 +45,7 @@ export default function TouchRange(props: Props) {
     const root = editor.view.dom;
     const mode = root.inputMode;
     root.inputMode = "none";
-    let press: { id: number; x: number; y: number; word: string; held: boolean } | undefined;
+    let press: { id: number; x: number; y: number; word: string; time: number; held: boolean } | undefined;
     let timer: number;
     function cancel() { clearTimeout(timer); press = undefined; }
     function down(event: PointerEvent) {
@@ -54,7 +54,7 @@ export default function TouchRange(props: Props) {
       const word = event.target instanceof Element && event.target.closest<HTMLElement>("[data-piece]")?.dataset.piece;
       if (!word || !positions.has(word)) return;
       event.preventDefault();
-      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, held: false };
+      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, time: event.timeStamp, held: false };
       const doc = editor.state.doc;
       timer = window.setTimeout(() => {
         const span = positions.get(word);
@@ -62,16 +62,19 @@ export default function TouchRange(props: Props) {
         press.held = true;
         const hit = character(editor, span.from, span.to, item.x, item.y);
         latest.current.change(transcriptSlices(doc, hit.start, hit.end));
-      }, 420);
+      }, 340);
     }
     function move(event: PointerEvent) {
-      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancel();
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) cancel();
     }
     function up(event: PointerEvent) {
       if (press?.id !== event.pointerId) return;
       const item = press;
       cancel();
-      if (!item.held && positions.has(item.word)) latest.current.tap(item.word);
+      // A late timer or a hesitant release must never turn a hold into playback.
+      if (!item.held && event.timeStamp - item.time < 220 &&
+          Math.hypot(event.clientX - item.x, event.clientY - item.y) <= 10 &&
+          positions.has(item.word)) latest.current.tap(item.word);
     }
     function menu(event: Event) {
       if (event.target instanceof Element && event.target.closest("[data-piece]")) event.preventDefault();
@@ -140,10 +143,19 @@ export default function TouchRange(props: Props) {
     if (y < header + 28) pane.scrollTop -= 7;
     else if (y > box.bottom - 28) pane.scrollTop += 7;
     const top = Math.min(box.bottom - 4, Math.max(header + 4, y));
-    const word = document.elementsFromPoint(x, top).find(el => el.hasAttribute("data-piece")) as HTMLElement | undefined;
-    const id = word?.dataset.piece;
+    // The finger can travel in the line spacing or past the end of a short line.
+    const hit = editor.view.posAtCoords({ left: x, top });
+    const resolved = hit && editor.state.doc.resolve(hit.pos);
+    const near = current.side === "start" ? resolved?.nodeAfter : resolved?.nodeBefore;
+    const id = near?.marks.find(m => m.type.name === "sourcePiece" && !m.attrs.trace)?.attrs.id
+      ?? document.elementsFromPoint(x, top).find(el => el.hasAttribute("data-piece"))?.getAttribute("data-piece");
     const span = id && positions.get(id);
-    if (span) adjust(current.side, character(editor, span.from, span.to, x, top)[current.side]);
+    if (span && hit) {
+      const steps = boundaries(editor.state.doc.textBetween(span.from, span.to));
+      const nearest = steps.reduce((best, n) =>
+        Math.abs(span.from + n - hit.pos) < Math.abs(span.from + best - hit.pos) ? n : best);
+      adjust(current.side, span.from + nearest);
+    }
     if (drag.current === current) current.frame = requestAnimationFrame(follow);
   }
   const sides = ["start", "end"] as const;
@@ -163,19 +175,22 @@ export default function TouchRange(props: Props) {
       return <button key={side} type="button" aria-label={side === "start" ? "拖动选区起点" : "拖动选区终点"}
         className={"range-handle " + side} style={{ left: point?.x, top: point?.y }}
         onPointerDown={event => {
-          if (drag.current) return;
+          if (!point || drag.current || !event.isPrimary) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { side, point: { x: event.clientX, y: event.clientY }, frame: 0 };
+          const edge = editor.view.coordsAtPos(side === "start" ? start : end, side === "start" ? 1 : -1);
+          const offset = { x: point.x - event.clientX, y: (edge.top + edge.bottom) / 2 - event.clientY };
+          drag.current = { side, pointer: event.pointerId, point, offset, frame: 0 };
         }}
         onPointerMove={event => {
           const current = drag.current;
-          if (!current || current.side !== side) return;
-          current.point = { x: event.clientX, y: event.clientY };
+          if (!current || current.side !== side || event.pointerId !== current.pointer) return;
+          current.point = { x: event.clientX + current.offset.x, y: event.clientY + current.offset.y };
           if (!current.frame) follow();
         }}
-        onLostPointerCapture={() => {
-          if (drag.current) cancelAnimationFrame(drag.current.frame);
+        onLostPointerCapture={event => {
+          if (event.pointerId !== drag.current?.pointer) return;
+          cancelAnimationFrame(drag.current.frame);
           drag.current = undefined;
         }} />;
     })}

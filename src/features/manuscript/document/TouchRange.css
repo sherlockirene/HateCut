@@ -10,16 +10,16 @@
 .range-handle {
   position: fixed;
   z-index: 14;
-  width: 40px;
-  height: 40px;
-  transform: translate(-50%, 0);
+  width: 60px;
+  height: 48px;
+  transform: translate(-50%, -12px);
   border: 0;
   background: transparent;
   color: var(--accent-text);
   padding: 0;
   touch-action: none;
 }
-.range-handle.start { transform: translate(-50%, -100%) rotate(180deg); }
+.range-handle.start { transform: translate(-50%, calc(-100% + 12px)) rotate(180deg); }
 .range-handle::before, .range-handle::after {
   content: "";
   background: currentColor;
@@ -27,8 +27,8 @@
   left: 50%;
   transform: translateX(-50%);
 }
-.range-handle::before { width: 2px; height: 25px; top: -16px; }
-.range-handle::after { width: 16px; height: 16px; border-radius: 50%; top: 4px; }
+.range-handle::before { width: 2px; height: 25px; top: -4px; }
+.range-handle::after { width: 20px; height: 20px; border-radius: 50%; top: 14px; }
 .range-steps, .range-steps > div { display: flex; align-items: center; gap: 6px; }
 .range-steps { justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); }
 .range-steps span { font-size: 13px; color: var(--text-muted); }
