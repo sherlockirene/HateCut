@@ -461,7 +461,15 @@ async function browserTest(url) {
       assert.equal(await page.locator(".wave-selection").count(), 0);
     }
     assert.equal(await page.locator(".wave-point-buttons").count(), 0);
-    await browse();
+    const initialTime = await time();
+    await gesture("pinch", [.35, .65], [.16, .84]);
+    assert.equal(await scale(), 1);
+    assert.equal(await time(), initialTime);
+    await gesture("cancel", [.2], [.6]);
+    assert.equal(await time(), initialTime);
+    await gesture("drag", [.1], [.8]);
+    assert.match(await time(), /^00:09\./);
+    assert.equal(await page.locator(".wave-selection").count(), 0);
     await page.locator(".track-lane.active").tap();
     await page.waitForFunction(() => /00:0[67]\./.test(document.querySelector(".transport-time strong").title));
     await page.getByRole("button", { name: "展开波形" }).tap();
@@ -569,7 +577,12 @@ async function browserTest(url) {
     await page.getByLabel("放大时间线", { exact: true }).tap();
     await page.getByRole("button", { name: "折叠波形" }).tap();
     await miniBar();
+    assert.equal(await scale(), 1);
+    await gesture("drag", [.2], [.5]);
+    await page.getByRole("button", { name: "展开波形" }).tap();
     assert(await scale() > 1);
+    assert(await viewport.evaluate(el => Math.abs(el.scrollLeft - (el.scrollWidth - el.clientWidth) / 2) < 4));
+    await page.getByRole("button", { name: "折叠波形" }).tap();
     await page.context().setOffline(true);
     await page.getByText("连接中断，正在重连…").waitFor();
     await page.context().setOffline(false);

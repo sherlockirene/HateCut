@@ -22,7 +22,10 @@ export function useTimelineGestures(
   const setSeekPreview = scrub?.preview ?? setLocalPreview;
   useEffect(() => () => setSeekPreview(undefined), [setSeekPreview, duration, expanded, mobile]);
   const [rangePreview, setRangePreview] = useState<Span>();
-  const [zoom, setZoom] = useState(1);
+  const [savedZoom, setZoom] = useState(1);
+  const mini = mobile && !expanded;
+  const zoom = mini ? 1 : savedZoom;
+  const wasMini = useRef(mini);
   const pendingZoom = useRef<{ scale: number; scroll: number } | undefined>(undefined);
   const [visibleWindow, setWindow] = useState({ width: 0, scroll: 0, scrollbar: 0 });
 
@@ -38,7 +41,12 @@ export function useTimelineGestures(
   useLayoutEffect(() => {
     const view = viewport.current;
     if (!view) return;
-    if (pendingZoom.current?.scale === zoom) {
+    const restore = wasMini.current && mobile && expanded;
+    wasMini.current = mini;
+    if (mini || restore) {
+      pendingZoom.current = undefined;
+      view.scrollLeft = mini || !duration ? 0 : view.scrollWidth * cursor / duration - view.clientWidth / 2;
+    } else if (pendingZoom.current?.scale === zoom) {
       view.scrollLeft = pendingZoom.current.scroll;
       pendingZoom.current = undefined;
     }
@@ -54,7 +62,7 @@ export function useTimelineGestures(
       observer.disconnect();
       view.removeEventListener("scroll", readWindow);
     };
-  }, [zoom]);
+  }, [zoom, mini, mobile]);
 
   const position = duration > 0 ? Math.max(0, Math.min(1, (seekPreview ?? cursor) / duration)) : 0;
   useEffect(() => {

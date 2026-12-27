@@ -23,7 +23,7 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
     scroller?.addEventListener("scroll", pinRuler, { passive: true });
     pinRuler();
     const points = new Map<number, Point>();
-    let action: "seek" | "tap" | "pan" | "pinch" | "ignore" = "ignore";
+    let action: "seek" | "pan" | "pinch" | "ignore" = "ignore";
     let origin: Point;
     let start: WindowSize;
     let distance = 0;
@@ -43,14 +43,14 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
         axis = undefined;
         scrollTop = scroller?.scrollTop ?? 0;
         origin = { x: event.clientX, y: event.clientY };
-        action = event.target.closest(".track-ruler") ? "seek" : expanded ? "pan" : "tap";
+        action = !expanded || event.target.closest(".track-ruler") ? "seek" : "pan";
         if (action === "seek") preview(at(origin.x));
       } else {
         preview(undefined);
         const [a, b] = points.values();
         origin = { x: (a.x + b.x) / 2, y: 0 };
         distance = Math.max(4, Math.hypot(a.x - b.x, a.y - b.y));
-        action = points.size === 2 ? "pinch" : "ignore";
+        action = expanded && points.size === 2 ? "pinch" : "ignore";
       }
     }
     function move(event: PointerEvent) {
@@ -58,7 +58,6 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const width = view.clientWidth;
       if (action === "seek") preview(at(event.clientX));
-      if (action === "tap" && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 6) action = "pan";
       if (action === "pan") {
         const dx = origin.x - event.clientX;
         const dy = origin.y - event.clientY;
@@ -77,7 +76,7 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
     }
     function finish(event: PointerEvent) {
       if (!points.delete(event.pointerId)) return;
-      const locate = action === "seek" || action === "tap" && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) <= 6;
+      const locate = action === "seek";
       action = "ignore";
       browsing.current = points.size > 0;
       preview(undefined);
