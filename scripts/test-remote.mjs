@@ -74,6 +74,21 @@ async function browserTest(url) {
     const words = value => page.waitForFunction(expected => Array.from(document.querySelectorAll(".ProseMirror .piece .alignment-cue"), el => el.textContent).join("") === expected, value);
     await words("甲乙");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (const width of [375, 390, 430, 768]) {
+      await page.setViewportSize({ width, height: 740 });
+      const pane = page.locator(".editor-manuscript");
+      await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= innerWidth - 8);
+      const before = await pane.boundingBox();
+      for (const name of ["显示侧栏", "剪辑痕迹总览"]) {
+        await page.getByRole("button", { name, exact: true }).tap();
+        const drawer = page.locator("dialog.editor-drawer[open]");
+        await drawer.waitFor({ timeout: 1300 });
+        assert.deepEqual(await pane.boundingBox(), before);
+        await drawer.getByRole("button", { name: "关闭面板" }).tap();
+        await drawer.waitFor({ state: "hidden" });
+      }
+    }
+    await page.setViewportSize({ width: 375, height: 720 });
     await page.keyboard.press("Space");
     await page.waitForFunction(() => document.body.innerText.includes("正在听"));
     await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.body.innerText), null, { timeout: 12500 });

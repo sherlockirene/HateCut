@@ -1,3 +1,4 @@
+import { useCompactEditor } from "./useCompactEditor";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, usePanelRef, type PanelImperativeHandle } from "react-resizable-panels";
 import { libraryMinWidth, reviewMinWidth, readingLimits, readEditorLayout, writeEditorLayout, type EditorLayout, type EditorLayoutStorage } from "./editorLayout";
@@ -9,11 +10,9 @@ function panelSpaceInPixels(group: HTMLElement | null, dimension: "width" | "hei
 }
 
 export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, canReview: boolean, multiTrack: boolean) {
-  const [initialLayout] = useState(() => {
-    const layout = readEditorLayout(layoutStorage);
-    return typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches
-      ? { ...layout, libraryOpen: false, reviewOpen: false } : layout;
-  });
+  const compact = useCompactEditor();
+  const [drawer, setDrawer] = useState<"library" | "review">();
+  const [initialLayout] = useState(() => readEditorLayout(layoutStorage));
   const savedLayout = useRef(initialLayout);
   function saveLayout(patch: Partial<EditorLayout>) {
     savedLayout.current = { ...savedLayout.current, ...patch };
@@ -55,9 +54,16 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }, [manuscriptMinimum]);
 
   useEffect(() => {
+    setDrawer(undefined);
+    if (compact) {
+      sidebarPanel.current?.collapse();
+      reviewPanel.current?.collapse();
+      return;
+    }
+    if (savedLayout.current.libraryOpen) openSidebar(sidebarPanel.current, savedLayout.current.libraryWidth, libraryMinWidth);
     if (!canReview || !savedLayout.current.reviewOpen) reviewPanel.current?.collapse();
     else openSidebar(reviewPanel.current, savedLayout.current.reviewWidth, reviewMinWidth);
-  }, [canReview, openSidebar, reviewPanel]);
+  }, [compact, canReview, openSidebar, reviewPanel, sidebarPanel]);
 
   function toggleWave() {
     const expanded = !showWave;
@@ -68,6 +74,7 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }
 
   function toggleLibrary() {
+    if (compact) return setDrawer(old => old === "library" ? undefined : "library");
     const panel = sidebarPanel.current;
     if (!panel) return;
     const open = panel.isCollapsed();
@@ -76,6 +83,7 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
     saveLayout({ libraryOpen: open });
   }
   function toggleReview() {
+    if (compact) return setDrawer(old => old === "review" ? undefined : "review");
     const panel = reviewPanel.current;
     if (!panel) return;
     const open = panel.isCollapsed();
@@ -93,12 +101,15 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }
   function openSpeech() {
     setReviewTab("speech");
+    if (compact) return setDrawer("review");
     openSidebar(reviewPanel.current, savedLayout.current.reviewWidth, reviewMinWidth);
     saveLayout({ reviewOpen: true, reviewTab: "speech" });
   }
 
   return {
-    sidebarVisible, showReview, showWave, showMarks, reviewTab, canReview,
+    compact, drawer, setDrawer,
+    sidebarVisible: compact ? drawer === "library" : sidebarVisible,
+    showReview: compact ? drawer === "review" : showReview, showWave, showMarks, reviewTab, canReview,
     toggleLibrary, toggleReview, toggleWave, toggleMarks, selectReview, openSpeech,
     revealMarks: () => setShowMarks(true),
     panels: { initialLayout, editorStack, readingGroup, sidebarPanel, manuscriptPanel, reviewPanel, timelinePanel,
@@ -115,11 +126,32 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
   timeline: ReactNode;
   onReviewClose?: () => void;
 }) {
-  const { sidebarVisible, showReview, showWave, canReview } = layout;
+  const { sidebarVisible, showReview, showWave, canReview, compact, drawer, setDrawer } = layout;
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const panel = dialog.current;
+    if (!panel || !drawer) return;
+    panel.showModal();
+    return () => panel.close();
+  }, [drawer, compact]);
+  function close() {
+    if (drawer === "review") onReviewClose?.();
+    setDrawer(undefined);
+  }
   const { initialLayout, editorStack, readingGroup, sidebarPanel, manuscriptPanel, reviewPanel, timelinePanel,
     initialReviewWidth, initialTimelineHeight, libraryMaximum, manuscriptMinimum, reviewMaximum,
     saveLayout, setSidebarVisible, setShowReview } = layout.panels;
   return (
+    <>
+    {compact && drawer && <dialog className={`editor-drawer ${drawer}`} ref={dialog}
+      aria-label={drawer === "library" ? "项目侧栏" : "核对总览"} onCancel={close}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div className="drawer-header">
+        <strong>{drawer === "library" ? "项目导航" : "核对总览"}</strong>
+        <button type="button" aria-label="关闭面板" onClick={close}>完成</button>
+      </div>
+      {drawer === "library" ? library : review}
+    </dialog>}
     <Group orientation="vertical" className="editor-stack" elementRef={editorStack} onLayoutChanged={(layout, { isUserInteraction }) => {
       if (!isUserInteraction) return;
       const height = panelSpaceInPixels(editorStack.current, "height") * layout["editor-timeline"] / 100;
@@ -127,7 +159,7 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
     }}>
       <Panel id="editor-reading" minSize="34%">
         <Group orientation="horizontal" className="editor-body" elementRef={readingGroup} onLayoutChanged={(layout, { isUserInteraction }) => {
-          if (!isUserInteraction) return;
+          if (compact || !isUserInteraction) return;
           const space = panelSpaceInPixels(readingGroup.current, "width");
           if (!space) return;
           const left = space * layout["editor-library"] / 100;
@@ -139,23 +171,23 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
             ...(canReview && right > 0 && { reviewWidth: right }),
           });
         }}>
-          <Panel id="editor-library" panelRef={sidebarPanel} defaultSize={initialLayout.libraryOpen ? initialLayout.libraryWidth : 0}
+          <Panel id="editor-library" panelRef={sidebarPanel} defaultSize={!compact && initialLayout.libraryOpen ? initialLayout.libraryWidth : 0}
             minSize={libraryMinWidth} maxSize={libraryMaximum} collapsible groupResizeBehavior="preserve-pixel-size"
             onResize={(size) => setSidebarVisible(size.inPixels > 0)}>
-            {library}
+            {!compact && library}
           </Panel>
-          <Separator className="editor-divider vertical" aria-label="调整侧栏宽度" disabled={!sidebarVisible} hidden={!sidebarVisible} />
+          <Separator className="editor-divider vertical" aria-label="调整侧栏宽度" disabled={!sidebarVisible} hidden={compact || !sidebarVisible} />
           <Panel id="editor-manuscript" elementRef={manuscriptPanel} minSize={manuscriptMinimum}>
             {children}
           </Panel>
-          <Separator className="editor-divider vertical" aria-label="调整核对侧栏宽度" disabled={!showReview} hidden={!showReview} />
-          <Panel id="editor-speech-review" panelRef={reviewPanel} defaultSize={initialReviewWidth}
+          <Separator className="editor-divider vertical" aria-label="调整核对侧栏宽度" disabled={!showReview} hidden={compact || !showReview} />
+          <Panel id="editor-speech-review" panelRef={reviewPanel} defaultSize={compact ? 0 : initialReviewWidth}
             minSize={reviewMinWidth} maxSize={reviewMaximum}
             collapsible groupResizeBehavior="preserve-pixel-size" onResize={(size, _id, previous) => {
               if (size.inPixels === 0 && previous && previous.inPixels > 0) onReviewClose?.();
               setShowReview(size.inPixels > 0);
             }}>
-            {review}
+            {!compact && review}
           </Panel>
         </Group>
       </Panel>
@@ -165,5 +197,6 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
         {timeline}
       </Panel>
     </Group>
+    </>
   );
 }

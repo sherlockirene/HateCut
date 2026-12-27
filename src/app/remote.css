@@ -10,6 +10,6 @@
 @media (max-width: 700px) {
   [data-remote] body, [data-remote] #root, [data-remote] .project-home-shell { min-width: 0; }
   [data-remote] .editor-command { overflow-x: auto; }
-  [data-remote] .editor-manuscript .document-page { padding-inline: 12px; }
+  [data-remote] .editor-manuscript .document-page { padding-inline: 0; }
   [data-remote] .editor-manuscript { touch-action: pan-y; }
 }
