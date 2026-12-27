@@ -1,7 +1,7 @@
 // Use an isolated project and a synthetic tone. Never share an existing project.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,11 +13,36 @@ const cli = process.argv[2] ?? "src-tauri/target/debug/podcastctl";
 const args = ["--project", project];
 const run = (...commands) => JSON.parse(execFileSync(cli, [...args, ...commands], { timeout: 20000 })).result;
 let server;
+// An isolated HTTPS reverse proxy emulates a tunnel without a public listener.
+async function proxyFor(url) {
+  const { createServer } = await import("node:https");
+  const { request } = await import("node:http");
+  const cert = join(folder, "cert.pem");
+  const key = join(folder, "key.pem");
+  execFileSync("openssl", ["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
+    "-keyout",key,"-out",cert], { stdio: "ignore" });
+  const proxy = createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req,res) => {
+    const upstream = request(new URL(url).origin + req.url, { method: req.method, headers: req.headers }, remote => {
+      res.writeHead(remote.statusCode, remote.headers);
+      remote.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  try {
+    await browserTest("https://127.0.0.1:" + proxy.address().port + "/" + new URL(url).hash);
+  } finally {
+    proxy.closeAllConnections();
+    proxy.close();
+  }
+}
 async function browserTest(url) {
   const { chromium } = await import(process.env.HATECUT_BROWSER_DRIVER);
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true });
+    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true });
     page.setDefaultTimeout(6500);
     page.on("pageerror", error => console.error(error));
     await page.goto(url);
@@ -41,6 +66,16 @@ async function browserTest(url) {
     await page.reload();
     await page.waitForSelector("#words span");
     console.log("窄屏、点字播放、删除、恢复、刷新重连通过");
+    page.on("dialog", item => item.accept());
+    await page.locator("#audio").setInputFiles(join(folder,"test.wav"));
+    await page.waitForFunction(() => document.querySelector("#new").textContent === "返回原项目");
+    await page.locator("#new").tap();
+    await page.waitForSelector("#words span");
+    await page.context().setOffline(true);
+    await page.waitForFunction(() => document.querySelector("#status").textContent.includes("连接中断"));
+    await page.context().setOffline(false);
+    await page.waitForFunction(() => document.querySelector("#status").textContent.includes("已连接"), null, { timeout: 12000 });
+    console.log("浏览器上传、切换项目、断网后自动重连通过");
   } finally {
     await browser.close();
   }
@@ -61,7 +96,7 @@ try {
   const [line] = await Promise.race([once(lines, "line"), once(server, "exit").then(() => { throw Error("服务提前退出"); })]);
   const { url } = JSON.parse(line).result;
   const { origin, hash } = new URL(url);
-  if (process.env.HATECUT_BROWSER_DRIVER) return await browserTest(url);
+  if (process.env.HATECUT_BROWSER_DRIVER) return await proxyFor(url);
   const send = (path, secret, body) => fetch(origin + "/" + path, {
     headers: { "x-hatecut": secret, "content-type": "application/json" },
     method: body ? "POST" : "GET", body: JSON.stringify(body), signal: AbortSignal.timeout(15000),

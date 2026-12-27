@@ -239,10 +239,22 @@ impl Server {
             if lan { "https" } else { "http" },
             access.pin
         );
-        let qr = qrcode::QrCode::new(url.as_bytes())
-            .map_err(failure)?
-            .render::<qrcode::render::svg::Color>()
-            .build();
+        let qr = qr_code(&url)?;
+        let weak = Arc::downgrade(&access);
+        let expiry = handle.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            let paired = weak
+                .upgrade()
+                .is_some_and(|s| s.paired.load(Ordering::Acquire));
+            if paired {
+                tokio::time::sleep(std::time::Duration::from_secs(42900)).await;
+            }
+            if let Some(s) = weak.upgrade() {
+                s.active.store(false, Ordering::Release);
+                expiry.shutdown();
+            }
+        });
         Ok(Self {
             handle,
             access,
@@ -276,9 +288,19 @@ pub struct Sharing(Mutex<Option<Server>>);
 pub async fn remote_start(
     path: PathBuf,
     lan: bool,
+    tunnel: Option<String>,
     state: tauri::State<'_, Sharing>,
 ) -> Result<Link> {
-    let server = Server::start(path, lan).await?;
+    let origin = tunnel
+        .as_deref()
+        .filter(|s| !lan && !s.is_empty())
+        .map(tunnel_origin)
+        .transpose()?;
+    let mut server = Server::start(path, lan).await?;
+    if let Some(base) = origin {
+        server.link.url = format!("{}#{}", base, server.access.pin);
+        server.link.qr = qr_code(&server.link.url)?;
+    }
     let link = server.info();
     *state.0.lock().unwrap() = Some(server);
     Ok(link)
@@ -289,5 +311,53 @@ pub fn remote_stop(state: tauri::State<'_, Sharing>) {
 }
 #[tauri::command]
 pub fn remote_status(state: tauri::State<'_, Sharing>) -> Option<Link> {
-    state.0.lock().unwrap().as_ref().map(Server::info)
+    let mut lock = state.0.lock().unwrap();
+    if lock.as_ref().is_some_and(|server| !server.access.valid()) {
+        lock.take();
+    }
+    lock.as_ref().map(Server::info)
+}
+fn qr_code(url: &str) -> Result<String> {
+    Ok(qrcode::QrCode::new(url.as_bytes())
+        .map_err(failure)?
+        .render::<qrcode::render::svg::Color>()
+        .build())
+}
+
+fn tunnel_origin(value: &str) -> Result<String> {
+    let url = tauri::Url::parse(value).map_err(failure)?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return Err(failure(
+            "请填写已配置的 HTTPS 隧道根地址，不能带路径或账号。",
+        ));
+    }
+    Ok(url.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tunnel_accepts_only_https_origin() {
+        for url in [
+            "http://site.test",
+            "https://user@site.test/",
+            "https://site.test/#abc",
+            "https://site.test/other",
+            "https://site.test/?q",
+        ] {
+            assert!(tunnel_origin(url).is_err());
+        }
+        assert_eq!(
+            tunnel_origin("https://site.test:1234").unwrap(),
+            "https://site.test:1234/"
+        );
+    }
 }

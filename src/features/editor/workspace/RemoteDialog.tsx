@@ -7,6 +7,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
   const dialog = useRef<HTMLDialogElement>(null);
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [message, setMessage] = useState("");
+  const [tunnel, setTunnel] = useState("");
   const [busy, setBusy] = useState(false);
   const refresh = useRef(onChange);
   refresh.current = onChange;
@@ -34,7 +35,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
         setLink(null);
       } else {
         active.current = true;
-        const next = await startRemote(path, lan);
+        const next = await startRemote(path, lan, tunnel.trim());
         if (!dialog.current) await stopRemote();
         else setLink(next);
       }
@@ -53,14 +54,17 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
       {!link ? <>
         <p>授权一个浏览器试听、修改、导出当前工程，并可在工程旁上传一份新录音（最多 512 MiB）。只在可信设备上打开链接。</p>
         <button disabled={busy} onClick={() => toggle(true)}>局域网扫码</button>
-        <button disabled={busy} onClick={() => toggle(false)}>本机 / 安全隧道</button>
+        <p>外网访问需先将自己的 HTTPS 隧道指向 http://127.0.0.1:8765，开启隧道身份验证。留空仅在本机使用。</p>
+        <input type="url" aria-label="隧道地址" placeholder="https://edit.example.com" value={tunnel}
+          onChange={event => setTunnel(event.target.value)} />
+        <button disabled={busy} onClick={() => toggle(false)}>{tunnel.trim() ? "生成外网二维码" : "仅本机访问"}</button>
       </> : <>
-        {link.paired ? <p>设备已连接 · 最长 12 小时</p> : <>
+        {link.paired ? <p>设备已配对 · 最长 12 小时</p> : <>
           <p>一次性链接，5 分钟内使用。过期请停止后重新开启。</p>
-          {link.fingerprint ? <>
+          {link.url.startsWith("https://") ? <>
             <img width="208" alt="网页访问二维码" src={"data:image/svg+xml;base64," + btoa(link.qr)} />
-            <p>临时证书，请核对 SHA-256 指纹后再连接</p><code>{link.fingerprint}</code>
-          </> : <p>外网请用已启用身份验证的 HTTPS 隧道指向本机 8765 端口，保留链接中 # 及后面的授权码。</p>}
+            {link.fingerprint && <><p>临时证书，请核对 SHA-256 指纹后再连接</p><code>{link.fingerprint}</code></>}
+          </> : <p>复制链接到本机浏览器打开。</p>}
           <input readOnly aria-label="一次性访问链接" value={link.url} onFocus={event => event.target.select()} />
         </>}
         {link.imported && <p>新录音已保存到 <code>{link.imported}</code></p>}
