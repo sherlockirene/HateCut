@@ -1,3 +1,5 @@
+import { transcriptSlices } from "./transcriptRange";
+import TouchRange from "./TouchRange";
 import type { SourceEmotion } from "../../../shared/workspace";
 import "../speech/CueAlignment.css";
 import type { CueAlignment, CueTarget } from "../speech/cueAlignment";
@@ -67,6 +69,8 @@ type Props = {
   timelineSeek?: number;
   onCaret?(id: string, after: boolean): void;
   onTraceOpen?(): void;
+  touchTools?: HTMLElement | null;
+  onTouchPlay?(id: string): void;
   onPlayAtCaret?(): void;
   onMarkAtCaret?(id: string): void;
   onSelecting?(value: boolean): void;
@@ -517,13 +521,7 @@ export default function TranscriptSurface(props: Props) {
       const head = editor.view.posAtDOM(browserSelection.focusNode, browserSelection.focusOffset);
       const start = Math.min(anchor, head);
       const end = Math.max(anchor, head);
-      const slices: TextDeleteSlice[] = [];
-      editor.state.doc.nodesBetween(start, end, (node, position) => {
-        const id = node.marks.find(({ type, attrs }) => type.name === "sourcePiece" && !attrs.trace)?.attrs.id;
-        if (id && node.text) {
-          slices.push({ id, text: node.text, from: Math.max(0, start - position), to: Math.min(node.text.length, end - position) });
-        }
-      });
+      const slices = transcriptSlices(editor.state.doc, start, end);
       if (slices.length) {
         setSelectedTrace(undefined);
         setCutEndpoint(undefined);
@@ -631,7 +629,7 @@ export default function TranscriptSurface(props: Props) {
 
   const manuscript = (
     <article ref={article} className={`article transcript-surface${props.onCaret && playbackId ? " has-editor-caret" : ""}${props.prioritizeViewport ? " live-viewport" : ""}${hasMoves ? " has-move-traces" : ""}${props.cutAudio ? " has-cut-edges" : ""}`}
-      aria-label="逐字稿" onMouseUp={select}
+      data-touch-select={props.onTouchPlay ? "" : undefined} aria-label="逐字稿" onMouseUp={select}
       onKeyUp={event => {
         if (event.shiftKey || event.key === "Shift") {
           if (commitTraceSelection()) return;
@@ -688,6 +686,10 @@ export default function TranscriptSurface(props: Props) {
         }
       }}
       onPointerDownCapture={(event) => {
+        if (props.onTouchPlay && event.pointerType === "touch" && event.target instanceof Element && event.target.closest("[data-piece]")) {
+          suppressMouseUp.current = true;
+          return;
+        }
         suppressMouseUp.current = false;
         if (event.button !== 0) return;
         selecting.current = true;
@@ -739,6 +741,20 @@ export default function TranscriptSurface(props: Props) {
   return (
     <>
       {manuscript}
+      {editor && props.onTouchPlay && <TouchRange editor={editor} positions={positions.current} selected={props.selected}
+        partial={props.partialSlices} tools={props.touchTools ?? null}
+        tap={id => {
+          setSelectedTrace(undefined);
+          setCutEndpoint(undefined);
+          props.onTouchPlay?.(id);
+        }}
+        change={slices => {
+          if (!slices.length) return;
+          setSelectedTrace(undefined);
+          setCutEndpoint(undefined);
+          props.onSuspendFollowing();
+          props.onRange(slices[0].id, slices[slices.length - 1].id, false, true, slices);
+        }} />}
       {caretMenu && !drawing && !selectedTrace && !cutEndpoint && playbackId && props.traceReview?.host &&
         <SpeechReviewPopover host={props.traceReview.host} label="光标操作" close={() => setCaretMenu(false)}
           anchor={() => article.current?.querySelector(".caret-tools") ?? null}>

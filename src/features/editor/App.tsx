@@ -124,6 +124,7 @@ export default function App({
     return () => window.clearTimeout(timeout);
   }, [codexFeedback]);
 
+  const [touchTools, setTouchTools] = useState<HTMLDivElement | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   const [traceRequest, setTraceRequest] = useState<{ id: string }>();
   const [backward, setBackward] = useState(false);
@@ -377,7 +378,7 @@ export default function App({
               describe={(id) => clipOf(id).text} busy={live.busy} error={live.error}
               onApprove={(id) => { void live.write({ op: "approve", id }); }} onReveal={reveal} />}
 
-            <ManuscriptSelectionTools selection={selection} documentRef={documentRef} dragging={move.dragging || drawing || Boolean(activeTrace || reviewPopover)}
+            <ManuscriptSelectionTools touchTools={layout.compact && sourceTrack?.sequenceOnly ? setTouchTools : undefined} selection={selection} documentRef={documentRef} dragging={move.dragging || drawing || Boolean(activeTrace || reviewPopover)}
               sourceTrack={sourceTrack} waveActions={waveActions} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment}
               notice={notice} setNotice={setNotice} remove={commands.remove} annotations={annotations} time={time}
               editButtons={commands.buttons}
@@ -395,6 +396,12 @@ export default function App({
               <TranscriptSurface prioritizeViewport={Boolean(demo.speech && blocks.length >= 80)} transcriptionGaps={transcriptionGaps} onTranscriptionGap={openInlineReview} blocks={blocks} emotionNotes={emotionNotes} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment} selected={chosen} partialSlices={partialSlices} {...move.surface}
                 traceReview={{ entries: showMarks ? traceList : [], host: reviewHost, request: traceRequest, onActive: setActiveTrace }}
                 onVisibleText={onVisibleText} onRestoreMove={waveActions?.restoreMove} onRestoreDelete={waveActions?.restoreDelete} cutAudio={waveActions?.cutAudio} cutRevision={waveActions?.revision} onLocateCut={sourceTrack ? locateCutOnTimeline : undefined} pendingDeletes={pendingDeletes} onCancelDelete={waveActions?.cancelDelete}
+                touchTools={touchTools}
+                onTouchPlay={layout.compact && sourceTrack?.sequenceOnly ? id => {
+                  dismissSelection();
+                  closeInlineReview();
+                  playback.playFromWord(id);
+                } : undefined}
                 onPlayAtCaret={playback.playSequence}
                 onMarkAtCaret={onSourceMark ? id => { changeSelection([id]); annotations.startMark(); } : undefined}
                 onSelecting={setDrawing}

@@ -4,8 +4,9 @@ import type { CueAlignment, CueTarget } from "../speech/cueAlignment";
 import type { TextSelection } from "./useTextSelection";
 import SelectionTools from "./SelectionTools";
 
-export function ManuscriptSelectionTools({ selection, documentRef, dragging, sourceTrack, waveActions,
+export function ManuscriptSelectionTools({ touchTools, selection, documentRef, dragging, sourceTrack, waveActions,
   cueAlignment, onRetryAlignment, notice, setNotice, remove, editButtons, annotations, audition, time }: {
+  touchTools?(node: HTMLDivElement | null): void;
   selection: TextSelection;
   documentRef: RefObject<HTMLDivElement | null>;
   dragging: boolean;
@@ -25,6 +26,7 @@ export function ManuscriptSelectionTools({ selection, documentRef, dragging, sou
   const join = active?.cut?.position;
   return (
     <SelectionTools root={documentRef} anchorOffset={partialSlices[0]?.from} ids={dragging ? [] : chosen} onDismiss={dismissSelection}>
+      {touchTools && <div ref={touchTools} />}
       <div className="selection-toolbar" role="group" aria-label="选区工具">
         {editButtons}
         {annotations.buttons}

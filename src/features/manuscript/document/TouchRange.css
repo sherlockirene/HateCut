@@ -1,0 +1,57 @@
+@media (pointer: coarse) {
+  [data-touch-select] [data-piece] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: pan-y;
+  }
+  [data-touch-select] .tiptap-drag-handle, .transcript-surface[data-touch-select] .caret-tools { display: none; }
+}
+.range-handle {
+  position: fixed;
+  z-index: 14;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, 0);
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  padding: 0;
+  touch-action: none;
+}
+.range-handle.start { transform: translate(-50%, -100%) rotate(180deg); }
+.range-handle::before, .range-handle::after {
+  content: "";
+  background: currentColor;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.range-handle::before { width: 2px; height: 25px; top: -16px; }
+.range-handle::after { width: 16px; height: 16px; border-radius: 50%; top: 4px; }
+.range-steps, .range-steps > div { display: flex; align-items: center; gap: 6px; }
+.range-steps { justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); }
+.range-steps span { font-size: 13px; color: var(--text-muted); }
+.range-steps button {
+  width: 44px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-control);
+  color: var(--text-primary);
+  font-size: 20px;
+}
+.range-steps button:active { background: var(--control-selected); }
+.editing-workspace .selection-dock[data-selection-active]:has(.range-steps) {
+  inset: auto 6px max(6px, env(safe-area-inset-bottom)) !important;
+  width: auto;
+  max-width: none;
+  max-height: 48dvh;
+  overflow: auto;
+  visibility: visible !important;
+  border-radius: 16px;
+  padding: 0 6px;
+}
+.selection-dock:has(.range-steps) .selection-toolbar { margin: 0; padding: 4px 0; gap: 0; }
+.selection-dock:has(.range-steps) .selection-toolbar button { min-height: 42px; font-size: 14px; }
+.editor-manuscript:has(.range-steps) { padding-bottom: 180px; }

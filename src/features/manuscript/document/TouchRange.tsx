@@ -1,0 +1,183 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { Editor } from "@tiptap/react";
+import type { TextDeleteSlice } from "../../../shared/multitrack";
+import type { TranscriptPositions } from "./transcriptPositions";
+import { boundaries, nextBoundary, transcriptSlices } from "./transcriptRange";
+import "./TouchRange.css";
+
+type Side = "start" | "end";
+type Point = { x: number; y: number };
+type Props = {
+  editor: Editor;
+  positions: TranscriptPositions;
+  selected: readonly string[];
+  partial?: readonly TextDeleteSlice[];
+  tools: HTMLElement | null;
+  tap(id: string): void;
+  change(slices: TextDeleteSlice[]): void;
+};
+
+function character(editor: Editor, from: number, to: number, x: number, y: number) {
+  const steps = boundaries(editor.state.doc.textBetween(from, to));
+  const hit = editor.view.posAtCoords({ left: x, top: y })?.pos ?? from;
+  let index = steps.findIndex(offset => from + offset >= hit);
+  if (index < 0) index = steps.length - 1;
+  const edge = editor.view.coordsAtPos(from + steps[index]);
+  if (index && (index === steps.length - 1 || edge.left > x || edge.top > y)) index--;
+  return { start: from + steps[index], end: from + steps[index + 1] };
+}
+
+export default function TouchRange(props: Props) {
+  const { editor, positions, selected, partial, tools } = props;
+  const latest = useRef(props);
+  latest.current = props;
+  const [handles, setHandles] = useState<Partial<Record<Side, Point>>>({});
+  const drag = useRef<{ side: Side; point: Point; frame: number } | undefined>(undefined);
+  const first = positions.get(selected[0]);
+  const last = positions.get(selected[selected.length - 1]);
+  const start = first && first.from + (partial?.find(s => s.id === selected[0])?.from ?? 0);
+  const end = last && last.from + (partial?.find(s => s.id === selected[selected.length - 1])?.to ?? last.to - last.from);
+  const range = useRef({ start, end });
+  range.current = { start, end };
+
+  useEffect(() => {
+    const root = editor.view.dom;
+    const mode = root.inputMode;
+    root.inputMode = "none";
+    let press: { id: number; x: number; y: number; word: string; held: boolean } | undefined;
+    let timer: number;
+    function cancel() { clearTimeout(timer); press = undefined; }
+    function down(event: PointerEvent) {
+      cancel();
+      if (!event.isPrimary || event.pointerType !== "touch") return;
+      const word = event.target instanceof Element && event.target.closest<HTMLElement>("[data-piece]")?.dataset.piece;
+      if (!word || !positions.has(word)) return;
+      event.preventDefault();
+      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, held: false };
+      const doc = editor.state.doc;
+      timer = window.setTimeout(() => {
+        const span = positions.get(word);
+        if (!span || editor.state.doc !== doc || !press) return cancel();
+        press.held = true;
+        const hit = character(editor, span.from, span.to, item.x, item.y);
+        latest.current.change(transcriptSlices(doc, hit.start, hit.end));
+      }, 420);
+    }
+    function move(event: PointerEvent) {
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancel();
+    }
+    function up(event: PointerEvent) {
+      if (press?.id !== event.pointerId) return;
+      const item = press;
+      cancel();
+      if (!item.held && positions.has(item.word)) latest.current.tap(item.word);
+    }
+    function menu(event: Event) {
+      if (event.target instanceof Element && event.target.closest("[data-piece]")) event.preventDefault();
+    }
+    root.addEventListener("pointerdown", down, true);
+    root.addEventListener("contextmenu", menu);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
+    return () => {
+      cancel();
+      root.inputMode = mode;
+      root.removeEventListener("pointerdown", down, true);
+      root.removeEventListener("contextmenu", menu);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
+      if (drag.current) cancelAnimationFrame(drag.current.frame);
+    };
+  }, [editor, positions]);
+
+  useLayoutEffect(() => {
+    const pane = editor.view.dom.closest(".editor-manuscript");
+    if (start === undefined || end === undefined || !pane || !tools) return;
+    function measure() {
+      if (editor.isDestroyed || start === undefined || end === undefined || end > editor.state.doc.content.size) return;
+      const bounds = pane!.getBoundingClientRect();
+      const a = editor.view.coordsAtPos(start, 1);
+      const b = editor.view.coordsAtPos(end, -1);
+      const header = pane!.querySelector(".manuscript-chrome")?.getBoundingClientRect().bottom ?? bounds.top;
+      const visible = (y: number) => y >= header && y <= bounds.bottom;
+      setHandles({ start: visible(a.top) ? { x: a.left, y: a.top } : undefined,
+        end: visible(b.bottom) ? { x: b.right, y: b.bottom } : undefined });
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(editor.view.dom);
+    pane.addEventListener("scroll", measure);
+    measure();
+    return () => { observer.disconnect(); pane.removeEventListener("scroll", measure); };
+  }, [editor, start, end, tools]);
+
+  useEffect(() => {
+    if (start !== undefined && end !== undefined) return;
+    if (drag.current) cancelAnimationFrame(drag.current.frame);
+    drag.current = undefined;
+  }, [start, end]);
+
+  if (!tools || start === undefined || end === undefined) return null;
+  function adjust(side: Side, value: number) {
+    const { start, end } = range.current;
+    if (start === undefined || end === undefined || value === range.current[side]) return;
+    const left = side === "start" ? value : start;
+    const right = side === "end" ? value : end;
+    if (left < right) latest.current.change(transcriptSlices(editor.state.doc, left, right));
+  }
+  function follow() {
+    const current = drag.current;
+    const pane = editor.view.dom.closest(".editor-manuscript");
+    if (!current || !pane) return;
+    const box = pane.getBoundingClientRect();
+    const { x, y } = current.point;
+    const header = pane.querySelector(".manuscript-chrome")?.getBoundingClientRect().bottom ?? box.top;
+    if (y < header + 28) pane.scrollTop -= 7;
+    else if (y > box.bottom - 28) pane.scrollTop += 7;
+    const top = Math.min(box.bottom - 4, Math.max(header + 4, y));
+    const word = document.elementsFromPoint(x, top).find(el => el.hasAttribute("data-piece")) as HTMLElement | undefined;
+    const id = word?.dataset.piece;
+    const span = id && positions.get(id);
+    if (span) adjust(current.side, character(editor, span.from, span.to, x, top)[current.side]);
+    if (drag.current === current) current.frame = requestAnimationFrame(follow);
+  }
+  const sides = ["start", "end"] as const;
+  return <>
+    {createPortal(<div className="range-steps">
+      {sides.map(side => {
+        const label = side === "start" ? "起点" : "终点";
+        const pos = side === "start" ? start : end;
+        return <div key={side}><span>{label}</span>{[-1, 1].map(dir =>
+          <button key={dir} type="button" aria-label={label + (dir < 0 ? "前移一字" : "后移一字")}
+            onClick={() => adjust(side, nextBoundary(editor.state.doc, pos, dir))}>{dir < 0 ? "−" : "+"}</button>)}</div>;
+      })}
+    </div>, tools)}
+    {sides.map(side => {
+      const point = handles[side];
+      if (!point && drag.current?.side !== side) return null;
+      return <button key={side} type="button" aria-label={side === "start" ? "拖动选区起点" : "拖动选区终点"}
+        className={"range-handle " + side} style={{ left: point?.x, top: point?.y }}
+        onPointerDown={event => {
+          if (drag.current) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { side, point: { x: event.clientX, y: event.clientY }, frame: 0 };
+        }}
+        onPointerMove={event => {
+          const current = drag.current;
+          if (!current || current.side !== side) return;
+          current.point = { x: event.clientX, y: event.clientY };
+          if (!current.frame) follow();
+        }}
+        onLostPointerCapture={() => {
+          if (drag.current) cancelAnimationFrame(drag.current.frame);
+          drag.current = undefined;
+        }} />;
+    })}
+  </>;
+}

@@ -68,16 +68,35 @@ async function browserTest(url) {
     page.on("pageerror", error => errors.push(error.message));
     let notices = 0;
     page.on("websocket", socket => socket.on("framereceived", () => notices++));
+    // Observe the real decoded signal in the output graph, not only the UI clock.
+    await page.addInitScript(() => {
+      const connect = AudioBufferSourceNode.prototype.connect;
+      AudioBufferSourceNode.prototype.connect = function (destination, ...args) {
+        if (destination === this.context.destination) {
+          const meter = this.context.createAnalyser();
+          connect.call(this, meter);
+          const samples = new Float32Array(meter.fftSize);
+          const timer = setInterval(() => {
+            meter.getFloatTimeDomainData(samples);
+            if (samples.some(value => Math.abs(value) > .001)) window.audioSignal = true;
+            if (window.audioSignal) clearInterval(timer);
+          }, 60);
+          this.addEventListener("ended", () => clearInterval(timer));
+        }
+        return connect.call(this, destination, ...args);
+      };
+    });
     await page.goto(url);
     await page.locator(".project-name").first().tap();
     const body = page.locator(".ProseMirror");
     const words = value => page.waitForFunction(expected => Array.from(document.querySelectorAll(".ProseMirror .piece .alignment-cue"), el => el.textContent).join("") === expected, value);
-    await words("甲乙");
+    await words("甲乙丙丁");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const width of [375, 390, 430, 768]) {
       await page.setViewportSize({ width, height: 740 });
       const pane = page.locator(".editor-manuscript");
       await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= innerWidth - 8);
+      await pane.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
       const before = await pane.boundingBox();
       for (const name of ["显示侧栏", "剪辑痕迹总览"]) {
         await page.getByRole("button", { name, exact: true }).tap();
@@ -88,25 +107,64 @@ async function browserTest(url) {
         await drawer.waitFor({ state: "hidden" });
       }
     }
+    // Switching back to the wide layout restores a real column without losing the manuscript.
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.waitForFunction(() => document.querySelector("#editor-library-content")?.clientWidth > 140);
+    assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
+    await words("甲乙丙丁");
     await page.setViewportSize({ width: 375, height: 720 });
-    await page.keyboard.press("Space");
+    await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= 367);
+    await body.locator(".alignment-cue").first().tap();
+    await page.waitForFunction(() => window.audioSignal === true);
     await page.waitForFunction(() => document.body.innerText.includes("正在听"));
     await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.body.innerText), null, { timeout: 12500 });
-    await page.keyboard.press("Space");
-    await body.focus();
-    await body.evaluate(editor => {
-      const cue = editor.querySelector(".piece .alignment-cue");
-      getSelection().setBaseAndExtent(cue.firstChild, 0, cue.firstChild, 1);
-      document.dispatchEvent(new Event("selectionchange"));
-      cue.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    });
+    await page.getByLabel("暂停播放", { exact: true }).tap();
+    const touch = await page.context().newCDPSession(page);
+    async function press(point, type) {
+      await touch.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+    }
+    const cue = body.locator(".alignment-cue").first();
+    const multi = await body.locator(".alignment-cue").last().boundingBox();
+    await press({ x: multi.x + multi.width / 2, y: multi.y + multi.height / 2 }, "touchStart");
+    await page.waitForTimeout(560);
+    await press(null, "touchEnd");
+    await page.getByLabel("起点前移一字").waitFor({ timeout: 1800 });
+    assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
+    await page.getByLabel("显示侧栏").tap();
+    await page.getByLabel("关闭面板").tap();
+    assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
+    await page.touchscreen.tap(180, 265);
+    await page.getByLabel("起点前移一字").waitFor({ state: "hidden" });
+    const rect = await cue.boundingBox();
+    await press({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, "touchStart");
+    await page.waitForTimeout(560);
+    await press(null, "touchEnd");
+    const selected = () => body.locator("[data-selected-id]").allTextContents();
+    await page.getByLabel("终点后移一字").waitFor({ timeout: 1600 });
+    assert.deepEqual(await selected(), ["甲"]);
+    const handle = await page.getByLabel("拖动选区终点").boundingBox();
+    const second = await body.locator(".alignment-cue").last().boundingBox();
+    await press({ x: handle.x + 20, y: handle.y + 12 }, "touchStart");
+    await press({ x: second.x + 5, y: second.y + second.height / 2 }, "touchMove");
+    await page.waitForTimeout(140);
+    await press(null, "touchEnd");
+    assert.deepEqual(await selected(), ["甲", "乙"]);
+    await page.getByLabel("终点前移一字").tap();
+    assert.deepEqual(await selected(), ["甲"]);
+    await page.getByLabel("终点后移一字").tap();
+    assert.deepEqual(await selected(), ["甲", "乙"]);
+    await page.getByLabel("起点后移一字").tap();
+    assert.deepEqual(await selected(), ["乙"]);
+    await page.getByLabel("起点前移一字").tap();
+    await page.getByLabel("终点前移一字").tap();
+    assert.deepEqual(await selected(), ["甲"]);
     await page.getByTitle("删除所选文字和音频").tap();
-    await words("乙");
+    await words("乙丙丁");
     await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));
     await page.locator('button[aria-label^="撤销"]').tap();
-    await words("甲乙");
+    await words("甲乙丙丁");
     await page.reload();
-    await words("甲乙");
+    await words("甲乙丙丁");
     await page.context().setOffline(true);
     await page.getByText("连接中断，正在重连…").waitFor();
     await page.context().setOffline(false);
@@ -117,7 +175,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("断线恢复、WebSocket、共享首页、窄屏播放、选字删除、撤销、刷新、上传与切换通过");
+    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、长按拖选、逐字微调、删除、撤销、上传与切换通过");
   } finally {
     await browser.close();
   }
@@ -147,7 +205,8 @@ async function smoke() {
     const input = join(folder, "test.wav");
     const subtitle = join(folder, "test.srt");
     execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=14", input]);
-    writeFileSync(subtitle, "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:03,000 --> 00:00:05,000\n乙\n");
+    const suffix = process.env.HATECUT_BROWSER_DRIVER ? "丙丁" : "";
+    writeFileSync(subtitle, "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:03,000 --> 00:00:05,000\n乙" + suffix + "\n");
     const items = join(folder, "items.json");
     writeFileSync(items, JSON.stringify([{ input, subtitle }]));
     run("project", "create");

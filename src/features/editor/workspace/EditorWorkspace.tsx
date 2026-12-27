@@ -54,12 +54,13 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }, [manuscriptMinimum]);
 
   useEffect(() => {
-    setDrawer(undefined);
+    if (compact && !canReview) setDrawer(old => old === "review" ? undefined : old);
     if (compact) {
       sidebarPanel.current?.collapse();
       reviewPanel.current?.collapse();
       return;
     }
+    setDrawer(undefined);
     if (savedLayout.current.libraryOpen) openSidebar(sidebarPanel.current, savedLayout.current.libraryWidth, libraryMinWidth);
     if (!canReview || !savedLayout.current.reviewOpen) reviewPanel.current?.collapse();
     else openSidebar(reviewPanel.current, savedLayout.current.reviewWidth, reviewMinWidth);

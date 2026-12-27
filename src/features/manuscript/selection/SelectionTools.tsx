@@ -40,6 +40,7 @@ export default function SelectionTools({ root, ids, anchorOffset, children, onDi
     }
     function onPointerDown(event: PointerEvent) {
       if (!(event.target instanceof Element) || panel?.contains(event.target) ||
+          (panel?.querySelector(".range-steps") && event.target.closest(".range-handle, .editor-drawer, .editor-command")) ||
           event.target.closest(".trace-detail, .speech-review-popover, .cut-audio-timeline, [data-trace-id]")) return;
       if (surface?.contains(event.target) && (event.target.closest("[data-piece], [data-drag-piece]") ||
           hitsTextSelection(surface, selected, event.clientX, event.clientY))) return;
@@ -89,7 +90,7 @@ export default function SelectionTools({ root, ids, anchorOffset, children, onDi
     };
   }, [root, key, anchorOffset]);
 
-  return <div ref={element} className="selection-dock" style={position && key ? position : { visibility: "hidden" }}>
+  return <div ref={element} className="selection-dock" data-selection-active={key ? "" : undefined} style={position && key ? position : { visibility: "hidden" }}>
     {children}
   </div>;
 }

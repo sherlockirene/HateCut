@@ -226,6 +226,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
     tracks: trackControl ? { ...trackControl, waveforms: arrangedWaveforms } : tracks,
     auditioning: Boolean(sourceTrack?.playing || trackControl?.playing), previewKind: audio.playing,
     error: audio.error, stop: audio.stop, hasEditedAudio: editedSpans.length > 0 || Boolean(nativeSequence && speechCues?.length),
+    playFromWord: (id: string) => sourceTrack?.play(boundary(id)),
     playSelection, playSequence, preview, download, seek, seekSelection, selectTrack, soloTrack, resumeFollowing,
     pauseFollowing, positionAfterEdit, positionForView,
   };
