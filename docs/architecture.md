@@ -211,4 +211,6 @@ Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验�
 
 ## 网页剪辑
 
-`src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个监听器只接受一次配对，按工程身份访问 Store，浏览器无需 Tauri。静态页面随二进制嵌入，编辑器工具栏通过 src/platform/nativeRemote.ts 控制服务。
+`src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个监听器只接受一次配对，按工程身份访问 Store，浏览器无需 Tauri。构建时 `src-tauri/build.rs` 嵌入同一次 Vite 生成的首页与静态资源。先运行 `pnpm run build`，再构建桌面或 CLI。修改前端后需要重新构建宿主才能更新内嵌网页。
+
+`src/main.tsx` 按宿主挂载 AppShell 或 RemoteSession。两者都使用 ProjectHome、SharedSourceEditor、SpeechProgress 和相同的编辑 Hook。桌面通过 nativeRemote 控制共享，网页通过 remoteSession 和 editorTransport 访问限定工程的 HTTP 接口。browserPlayback 只适配 Web Audio 输出。不要在 Rust 资源目录、网页入口或平台适配器中实现另一套编辑器或时间线规则。
