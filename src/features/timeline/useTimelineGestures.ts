@@ -43,9 +43,13 @@ export function useTimelineGestures(
     if (!view) return;
     const restore = wasMini.current && mobile && expanded;
     wasMini.current = mini;
+    const center = () => {
+      view.scrollLeft = duration ? view.scrollWidth * cursor / duration - view.clientWidth / 2 : 0;
+    };
     if (mini || restore) {
       pendingZoom.current = undefined;
-      view.scrollLeft = mini || !duration ? 0 : view.scrollWidth * cursor / duration - view.clientWidth / 2;
+      if (mini) view.scrollLeft = 0;
+      else center();
     } else if (pendingZoom.current?.scale === zoom) {
       view.scrollLeft = pendingZoom.current.scroll;
       pendingZoom.current = undefined;
@@ -55,7 +59,14 @@ export function useTimelineGestures(
       setWindow((last) => last.width === next.width && last.scroll === next.scroll && last.scrollbar === next.scrollbar ? last : next);
     };
     readWindow();
-    const observer = new ResizeObserver(readWindow);
+    // Track labels get their width after expansion. Recenter once at the
+    // measured width without overriding a later pan or a rotation.
+    let opening = restore;
+    const observer = new ResizeObserver(() => {
+      if (opening && !browsing.current) center();
+      opening = false;
+      readWindow();
+    });
     observer.observe(view);
     view.addEventListener("scroll", readWindow, { passive: true });
     return () => {
