@@ -9,7 +9,11 @@ function panelSpaceInPixels(group: HTMLElement | null, dimension: "width" | "hei
 }
 
 export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, canReview: boolean, multiTrack: boolean) {
-  const [initialLayout] = useState(() => readEditorLayout(layoutStorage));
+  const [initialLayout] = useState(() => {
+    const layout = readEditorLayout(layoutStorage);
+    return typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches
+      ? { ...layout, libraryOpen: false, reviewOpen: false } : layout;
+  });
   const savedLayout = useRef(initialLayout);
   function saveLayout(patch: Partial<EditorLayout>) {
     savedLayout.current = { ...savedLayout.current, ...patch };

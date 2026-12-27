@@ -1,3 +1,4 @@
+import { clearBrowserAudio } from "./browserPlayback";
 import { remote } from "./remoteSession";
 import { documents } from "./editorTransport";
 import { invoke } from "@tauri-apps/api/core";
@@ -13,6 +14,6 @@ export function projectAudioBusy(path: string, session: number) {
 }
 
 export function leaveProjectAudio(path: string, session: number, pause: boolean) {
-  if (remote) { documents.delete(path); return Promise.resolve(); }
+  if (remote) { documents.delete(path); clearBrowserAudio(); return Promise.resolve(); }
   return invoke<void>("project_audio", { path, action: { op: "leave", session, pause } });
 }

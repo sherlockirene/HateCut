@@ -1,9 +1,11 @@
+import * as browser from "./browserPlayback";
+import { remote } from "./remoteSession";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { CacheFrameRange, WaveEdit } from "../shared/multitrack";
 
 export type NativePlaybackActivity = { assetId: string; stream: number; source: CacheFrameRange };
 
-type PlaybackStatus = {
+export type PlaybackStatus = {
   phase: "preparing" | "playing" | "finished" | "stopped" | "failed";
   positionUs: number;
   firstBufferUs?: number | null;
@@ -13,7 +15,7 @@ type PlaybackStatus = {
   caching: NativePlaybackActivity[];
 };
 
-type StartPlayback = {
+export type StartPlayback = {
   path: string;
   assetId: string | null;
   id: number;
@@ -22,16 +24,19 @@ type StartPlayback = {
 
 export function startNativePlayback({ path, assetId, id, request }: StartPlayback,
   onChange: (activity: NativePlaybackActivity[]) => void) {
+  if (remote) return browser.start({ path, assetId, id, request });
   const cacheEvents = new Channel<NativePlaybackActivity[]>();
   cacheEvents.onmessage = onChange;
   return invoke<void>("wave_play_start", { path, assetId, id, cacheEvents, request });
 }
 
 export function nativePlaybackStatus(id: number) {
+  if (remote) return Promise.resolve(browser.status(id));
   return invoke<PlaybackStatus | null>("wave_play_status", { id });
 }
 
 export function stopNativePlayback(id: number) {
+  if (remote) return Promise.resolve(browser.stop(id));
   return invoke<PlaybackStatus | null>("wave_play_stop", { id });
 }
 
@@ -48,6 +53,7 @@ type CacheRead = {
 };
 
 export function readNativePlaybackCache(request: CacheRead) {
+  if (remote) return Promise.resolve({ ready: [] });
   return invoke<{ ready: CacheFrameRange[] }>("wave_cache_read", request);
 }
 

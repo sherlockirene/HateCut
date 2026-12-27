@@ -9,7 +9,20 @@ export function chooseWavExport(defaultPath: string) {
 
 export function exportTimelineWav(path: string, revision: number, output: string) {
   if (remote) return (async () => {
+    const picker = (window as Window & {
+      showSaveFilePicker?(options: { suggestedName: string }): Promise<FileSystemFileHandle>;
+    }).showSaveFilePicker;
+    let file: FileSystemFileHandle | undefined;
+    try { file = await picker?.call(window, { suggestedName: output }); }
+    catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      throw error;
+    }
     const response = await request(path, "export", revision, AbortSignal.timeout(1800000));
+    if (file && response.body) {
+      await response.body.pipeTo(await file.createWritable());
+      return;
+    }
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await response.blob());
     link.download = output;

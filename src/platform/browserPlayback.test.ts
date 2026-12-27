@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearBrowserAudio, start, status, stop } from "./browserPlayback";
+
+const { request, decode, play, halt } = vi.hoisted(() => ({
+  request: vi.fn(), decode: vi.fn(), play: vi.fn(), halt: vi.fn(),
+}));
+vi.mock("./remoteSession", () => ({ request }));
+vi.mock("./editorTransport", () => ({
+  documents: new Map([["project", { timeline: { sampleCount: 48000, sampleRate: 48000 } }]]),
+}));
+
+function run(id: number, audioRevision = 1, endUs?: number) {
+  return start({ id, path: "project", assetId: null,
+    request: { revision: id, audioRevision, startUs: 0, stream: null, original: false, endUs } });
+}
+
+beforeEach(() => {
+  request.mockResolvedValue({ arrayBuffer: async () => new ArrayBuffer(1) });
+  decode.mockResolvedValue({ duration: 1 });
+  vi.stubGlobal("document", { createElement: () => ({ canPlayType: () => "probably" }) });
+  vi.stubGlobal("AudioContext", class {
+    currentTime = 0;
+    resume() {}
+    close() {}
+    decodeAudioData = decode;
+    createBufferSource() { return { connect() {}, start: play, stop: halt }; }
+  });
+});
+
+afterEach(() => {
+  clearBrowserAudio();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+it("同一音频版本复用缓存，音频改变重新获取，定界试听只用 WAV", async () => {
+  for (const [id, revision, end] of [[1, 1], [2, 1], [3, 2], [4, 2, 1000000]]) {
+    await run(id, revision, end);
+    await vi.waitFor(() => expect(status(id)?.phase).toBe("playing"));
+    stop(id);
+  }
+  expect(request.mock.calls.map(call => call[2].compressed)).toEqual([true, true, false]);
+  expect(halt).toHaveBeenCalledTimes(4);
+});
+
+it("压缩格式时长不符时自动回退 WAV", async () => {
+  decode.mockResolvedValueOnce({ duration: 1.1 });
+  await run(1);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+  expect(request.mock.calls.map(call => call[2].compressed)).toEqual([true, false]);
+});
+
+it("停止时中断请求，不让迟到的音频再次发声", async () => {
+  let resolve!: (value: Response) => void;
+  const pending = new Promise<Response>(done => { resolve = done; });
+  request.mockReturnValueOnce(pending);
+  await run(1);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  stop(1);
+  expect(request.mock.calls[0][3].aborted).toBe(true);
+  resolve(new Response("late"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(play).not.toHaveBeenCalled();
+  expect(status(1)).toBeNull();
+});
