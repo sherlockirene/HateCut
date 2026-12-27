@@ -6,7 +6,7 @@ import "../speech/CueAlignment.css";
 import type { CueAlignment, CueTarget } from "../speech/cueAlignment";
 import type { PendingTextDelete, TextDeleteSlice } from "../../../shared/multitrack";
 import type { TranscriptPlaybackKind } from "../../../shared/mainSequence";
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { TextSelection as Cursor } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -289,7 +289,7 @@ export default function TranscriptSurface(props: Props) {
   const rememberRange = useTranscriptSelectionGuard(editor);
 
   const nearby = useNearbyParagraphs(editor, props.prioritizeViewport);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor) return;
     const { next, records } = projectTranscript(props.blocks, editor.schema, blockNodes.current);
     blockNodes.current = records;
@@ -359,7 +359,7 @@ export default function TranscriptSurface(props: Props) {
 
   const { playbackId, playbackKind, playing, followPlayback, timelineSeek, scrubbing } = props;
   const beforeScrub = useRef<{ top: number; seek?: number } | undefined>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor) return;
     const tools = props.onCaret && props.onParagraphAtCaret && !playing && !props.selected.length && !selectedTrace && !cutEndpoint;
     const decorations = buildTranscriptPlaybackHighlight(editor.state.doc, positions.current, playbackId, playbackKind,
@@ -373,7 +373,7 @@ export default function TranscriptSurface(props: Props) {
     editor.view.dispatch(tr);
   }, [editor, props.blocks, playbackId, playbackKind, playing, props.selected.length, selectedTrace, cutEndpoint]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor || selecting.current) return;
     const scroller = editor.view.dom.closest(".editor-manuscript");
     if (!scroller) return;

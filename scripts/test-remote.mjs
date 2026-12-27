@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 
+const longForm = Boolean(process.env.HATECUT_BROWSER_DRIVER) && process.env.HATECUT_TEST_LONG === "1";
 const folder = mkdtempSync(join(tmpdir(), "hatecut-web-"));
 const project = join(folder, "test.podedit");
 const cli = process.argv[2] ?? "src-tauri/target/debug/podcastctl";
@@ -52,7 +53,7 @@ async function proxyFor(url) {
   await once(proxy, "listening");
   try {
     await browserTest("https://127.0.0.1:" + proxy.address().port + "/" + new URL(url).hash);
-    assert(dropped);
+    if (!longForm) assert(dropped);
   } finally {
     proxy.closeAllConnections();
     proxy.close();
@@ -89,6 +90,59 @@ async function browserTest(url) {
     await page.goto(url);
     await page.locator(".project-name").first().tap();
     const body = page.locator(".ProseMirror");
+    if (longForm) {
+      await body.locator(".piece").last().waitFor({ state: "attached" });
+      await page.getByRole("button", { name: "展开波形" }).tap();
+      await page.waitForTimeout(500);
+      const cdp = await page.context().newCDPSession(page);
+      const ruler = await page.locator(".track-ruler").boundingBox();
+      const y = ruler.y + 15;
+      const send = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x ? [{ x, y }] : [] });
+      await page.evaluate(() => {
+        const clock = document.querySelector(".transport-time strong");
+        window.mismatches = [];
+        new MutationObserver(() => {
+          const seconds = clock.title.split(":").reduce((n, part) => n * 60 + Number(part), 0);
+          const text = document.querySelector(".ProseMirror [data-playhead]")?.textContent;
+          const index = Number(text?.match(/^第(\d+)句/)?.[1]);
+          if (!(seconds >= index * 2 - .001 && seconds <= index * 2 + 2.001))
+            window.mismatches.push({ seconds, index });
+        }).observe(clock, { attributes: true, attributeFilter: ["title"] });
+      });
+      const inspect = () => page.evaluate(() => {
+        const pane = document.querySelector(".editor-manuscript");
+        const marker = pane.querySelector("[data-playhead]");
+        const rect = marker?.getBoundingClientRect();
+        return { text: marker?.textContent, y: rect?.top, h: rect?.height, header: pane.querySelector(".manuscript-chrome").getBoundingClientRect().bottom,
+          bottom: pane.getBoundingClientRect().bottom, scroll: pane.scrollTop, max: pane.scrollHeight - pane.clientHeight,
+          time: document.querySelector(".transport-time strong").title, count: pane.querySelectorAll("p").length };
+      });
+      for (const input of ["touch", "mouse"]) {
+        const x0 = ruler.x + 15;
+        if (input === "touch") await send("touchStart", x0);
+        else { await page.mouse.move(x0, y); await page.mouse.down(); }
+        for (const f of [.2105, .7505, .4505, .1205, .9005, .3405]) {
+          const x = ruler.x + f * ruler.width;
+          if (input === "touch") await send("touchMove", x);
+          else await page.mouse.move(x, y);
+          await page.waitForFunction(fraction => {
+            const time = document.querySelector(".transport-time strong").title;
+            return Math.abs(time.split(":").reduce((n, p) => 60 * n + Number(p), 0) - fraction * 1800) < 6;
+          }, f);
+          const state = await inspect();
+          assert(state.y >= state.header && state.y < state.bottom && state.scroll < state.max, JSON.stringify(state));
+        }
+        if (input === "touch") await send("touchEnd");
+        else await page.mouse.up();
+        await page.waitForTimeout(600);
+        const final = await inspect();
+        assert(final.text.startsWith("第306句") && final.y >= final.header && final.y < final.bottom, JSON.stringify(final));
+      }
+      assert.deepEqual(await page.evaluate(() => window.mismatches), []);
+      assert.deepEqual(errors, []);
+      console.log("半小时长文稿触摸和鼠标拖动、逐次时间与正文匹配、松手定位通过");
+      return;
+    }
     const words = value => page.waitForFunction(expected => Array.from(document.querySelectorAll(".ProseMirror .piece .alignment-cue"), el => el.textContent).join("") === expected, value);
     await words("甲乙丙丁戊己庚");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -556,10 +610,15 @@ async function smoke() {
     const input = join(folder, process.env.HATECUT_BROWSER_DRIVER ? "test.mkv" : "test.wav");
     const subtitle = join(folder, "test.srt");
     if (process.env.HATECUT_BROWSER_DRIVER) execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=2", join(folder, "test.wav")]);
-    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=14",
-      ...(process.env.HATECUT_BROWSER_DRIVER ? [...Array(6).fill(["-map", "0:a"]).flat(), "-c:a", "pcm_s16le"] : []), input]);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", longForm ? "sine=duration=1800:sample_rate=8000" : "sine=duration=14",
+      ...(longForm ? ["-c:a", "flac"] : process.env.HATECUT_BROWSER_DRIVER ? [...Array(6).fill(["-map", "0:a"]).flat(), "-c:a", "pcm_s16le"] : []), input]);
     const suffix = process.env.HATECUT_BROWSER_DRIVER ? "丙丁\n\n3\n00:00:06,000 --> 00:00:07,000\n戊\n\n4\n00:00:07,000 --> 00:00:08,000\n己\n\n5\n00:00:08,000 --> 00:00:09,000\n庚" : "";
     writeFileSync(subtitle, "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:03,000 --> 00:00:05,000\n乙" + suffix + "\n");
+    if (longForm) {
+      const stamp = seconds => new Date(seconds * 1000).toISOString().slice(11, 19) + ",000";
+      writeFileSync(subtitle, Array.from({ length: 900 }, (_, i) =>
+        `${i + 1}\n${stamp(i * 2)} --> ${stamp(i * 2 + 2)}\n第${i}句用于核对长文定位。重复长文定位比较滚动条。`).join("\n\n") + "\n");
+    }
     const items = join(folder, "items.json");
     writeFileSync(items, JSON.stringify([{ input, subtitle }]));
     run("project", "create");
@@ -695,3 +754,8 @@ async function smoke() {
   }
 }
 await smoke();
+if (process.env.HATECUT_BROWSER_DRIVER && !longForm) {
+  execFileSync(process.execPath, process.argv.slice(1), {
+    env: { ...process.env, HATECUT_TEST_LONG: "1" }, stdio: "inherit", timeout: 90000,
+  });
+}

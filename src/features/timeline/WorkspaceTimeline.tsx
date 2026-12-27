@@ -21,7 +21,7 @@ export type SequenceTimeline = {
 };
 
 export function clockLabel(seconds: number, compact = false) {
-  const value = Math.max(0, seconds);
+  const value = Math.max(0, compact ? seconds : Math.round(seconds * 1000) / 1000);
   const hours = Math.floor(value / 3600);
   const minutes = Math.floor((value % 3600) / 60);
   const part = compact ? String(Math.floor(value % 60)).padStart(2, "0") : (value % 60).toFixed(3).padStart(6, "0");
