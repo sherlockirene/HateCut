@@ -1,7 +1,10 @@
 import { remote, request } from "./remoteSession";
 import { invoke } from "@tauri-apps/api/core";
 
-export type RemoteLink = { url: string; fingerprint: string; qr: string; paired: boolean; changed: boolean; imported: string[] };
+export type RemoteLink = {
+  url: string; fingerprint: string; qr: string; paired: boolean; changed: boolean; imported: string[];
+  path: string; projects: string[]; remaining: number; online: boolean;
+};
 export function startRemote(path: string, lan: boolean, tunnel: string, address?: string, projects: string[] = []) {
   return invoke<RemoteLink>("remote_start", { path, lan, tunnel, address, projects });
 }

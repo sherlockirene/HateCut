@@ -12,6 +12,7 @@ impl Access {
             key: token()?,
             pin: String::new(),
             paired: true.into(),
+            connections: Arc::new(()),
             active: self.active.clone(),
             start: self.start,
             changed: self.changed.clone(),
@@ -82,6 +83,8 @@ pub(super) async fn events(
             let Ok(project) = root.select(login["path"].as_str().unwrap_or_default()) else {
                 return;
             };
+            // Hold one reference per authenticated project stream until disconnect.
+            let _connection = root.connections.clone();
             let mut known = None;
             let mut heartbeat = 0;
             while project.valid() {

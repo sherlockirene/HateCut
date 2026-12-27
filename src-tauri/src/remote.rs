@@ -32,6 +32,7 @@ struct Access {
     pin: String,
     key: String,
     paired: AtomicBool,
+    connections: Arc<()>,
     active: Arc<AtomicBool>,
     child: Mutex<Vec<Shared>>,
     lease: Mutex<lease::Lease>,
@@ -152,7 +153,24 @@ pub struct Link {
     changed: bool,
     imported: Vec<PathBuf>,
 }
+// Extra local metadata is not part of podcastctl's public Link.
+#[derive(Serialize)]
+pub struct DesktopLink {
+    #[serde(flatten)]
+    link: Link,
+    remaining: u64,
+    online: bool,
+    path: PathBuf,
+    projects: Vec<PathBuf>,
+}
+
+fn remaining_seconds(paired: bool, elapsed: u64) -> u64 {
+    let lifetime: u64 = if paired { 43200 } else { 300 };
+    lifetime.saturating_sub(elapsed)
+}
+
 pub struct Server {
+    home: bool,
     handle: axum_server::Handle<SocketAddr>,
     access: Shared,
     link: Link,
@@ -196,6 +214,7 @@ impl Server {
             pin: token()?,
             key: token()?,
             paired: false.into(),
+            connections: Arc::new(()),
             active: Arc::new(true.into()),
             child: Default::default(),
             lease: Default::default(),
@@ -265,6 +284,7 @@ impl Server {
             }
         });
         Ok(Self {
+            home: access.path.is_dir(),
             handle,
             access,
             link: Link {
@@ -290,6 +310,29 @@ impl Server {
             }
         }
         Ok(())
+    }
+    fn desktop_info(&self) -> DesktopLink {
+        let link = self.info();
+        let projects = self
+            .access
+            .child
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| !p.uploaded)
+            .map(|p| p.path.clone())
+            .collect();
+        DesktopLink {
+            remaining: remaining_seconds(link.paired, self.access.start.elapsed().as_secs()),
+            online: Arc::strong_count(&self.access.connections) > 1,
+            path: if self.home {
+                PathBuf::new()
+            } else {
+                self.access.path.clone()
+            },
+            projects,
+            link,
+        }
     }
     pub fn info(&self) -> Link {
         Link {
@@ -318,7 +361,7 @@ pub async fn remote_start(
     address: Option<Ipv4Addr>,
     projects: Option<Vec<PathBuf>>,
     state: tauri::State<'_, Sharing>,
-) -> Result<Link> {
+) -> Result<DesktopLink> {
     let origin = tunnel
         .as_deref()
         .filter(|s| !lan && !s.is_empty())
@@ -342,7 +385,7 @@ pub async fn remote_start(
         server.link.qr = qr_code(&server.link.url)?;
     }
     server.authorize_projects(projects.unwrap_or_default())?;
-    let link = server.info();
+    let link = server.desktop_info();
     *state.0.lock().unwrap() = Some(server);
     Ok(link)
 }
@@ -351,12 +394,12 @@ pub fn remote_stop(state: tauri::State<'_, Sharing>) {
     state.0.lock().unwrap().take();
 }
 #[tauri::command]
-pub fn remote_status(state: tauri::State<'_, Sharing>) -> Option<Link> {
+pub fn remote_status(state: tauri::State<'_, Sharing>) -> Option<DesktopLink> {
     let mut lock = state.0.lock().unwrap();
     if lock.as_ref().is_some_and(|server| !server.access.valid()) {
         lock.take();
     }
-    lock.as_ref().map(Server::info)
+    lock.as_ref().map(Server::desktop_info)
 }
 fn qr_code(url: &str) -> Result<String> {
     Ok(qrcode::QrCode::new(url.as_bytes())
@@ -385,6 +428,14 @@ fn tunnel_origin(value: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pairing_and_session_have_separate_deadlines() {
+        assert_eq!(remaining_seconds(false, 299), 1);
+        assert_eq!(remaining_seconds(false, 301), 0);
+        assert_eq!(remaining_seconds(true, 300), 42900);
+        assert_eq!(remaining_seconds(true, 43200), 0);
+    }
+
     #[test]
     fn tunnel_accepts_only_https_origin() {
         for url in [
