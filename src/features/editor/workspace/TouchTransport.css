@@ -43,3 +43,31 @@
 [data-touch-wave].is-compact .track-viewport { overflow: hidden; }
 [data-touch-wave].is-compact .transport-follow { grid-column: 5; }
 [data-touch-wave].is-compact .editor-wave-button { grid-column: 6; }
+
+.editing-workspace[data-touch-editor] {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+[data-touch-editor] .editor-stack { grid-row: 3; }
+[data-touch-editor] .editor-status {
+  grid-row: 2;
+  min-height: 0;
+  gap: 6px;
+  padding: 0 10px;
+  border: none;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  max-height: 18dvh;
+  overflow: auto;
+}
+[data-touch-editor] .editor-status:empty { display: none; }
+[data-touch-editor] .editor-status button { min-height: 40px; }
+[data-touch-editor] .saved-check {
+  color: var(--text-muted);
+  animation: saved-check 2s forwards;
+}
+@keyframes saved-check {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+[data-touch-wave] .transport-play[aria-busy="true"] { outline: 2px dotted var(--text-muted); }

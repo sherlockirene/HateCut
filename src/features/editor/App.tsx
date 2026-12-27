@@ -290,6 +290,9 @@ export default function App({
   const versionStatus = status?.match(/^(?:主序列|已保存) · 音频版本 \d+(?: · (\d+ 处静音))?$/);
   const handleStatus = versionStatus ? ["已保存", versionStatus[1]].filter(Boolean).join(" · ") : status;
 
+  const saved = layout.touch && handleStatus === "已保存";
+  const preparing = layout.touch && handleStatus === "正在准备试听…";
+
   function speechTrackLabel({ assetId, stream }: Pick<SpeechJob, "assetId" | "stream">) {
     const asset = sourceLibrary?.assets.find((item) => item.id === assetId);
     const track = asset?.media.tracks.find((item) => item.streamIndex === stream);
@@ -307,7 +310,7 @@ export default function App({
   return (
     <div data-touch-editor={layout.touch ? "" : undefined} className="desktop editing-workspace" onKeyDown={handleKeys} onDragEnd={() => { move.finishDrag(); setDraggedAsset(undefined); }}
       onDragOver={move.clearOutside}>
-      <EditorToolbar layout={layout} title={title} subtitle={sourceTrack?.sequenceOnly && projectTitle ? sourceTrack.name : undefined}
+      <EditorToolbar saved={saved ? status : undefined} layout={layout} title={title} subtitle={sourceTrack?.sequenceOnly && projectTitle ? sourceTrack.name : undefined}
         onHome={onHome} versionControl={versionControl} onCopyCodex={onCopyCodex} setCodexFeedback={setCodexFeedback}
         sourceTrack={sourceTrack} waveActions={waveActions} speechReview={Boolean(sourceLibrary?.speechIssues)}
         playback={playback} view={view} changeView={changeView} guide={guide}
@@ -445,7 +448,11 @@ export default function App({
       </EditorWorkspace>
 
       <footer className="editor-status" aria-label="剪辑状态">
-        <span role="status" title={versionStatus ? status : undefined}>{handleStatus ?? ""}</span>
+        {(!layout.touch || handleStatus && !saved && !preparing) &&
+          <span role="status" title={versionStatus ? status : undefined}>{handleStatus ?? ""}</span>}
+        {layout.touch && sourceTrack?.retryPlayback && <button type="button" onClick={sourceTrack.retryPlayback}>重试试听</button>}
+        {layout.touch && sourceTrack?.auditionVersion && <span role="status">正在试听之前的音频版本</span>}
+        {layout.touch && playback.previewKind === "original" && <span role="status">试听原音</span>}
         {progress && <SpeechProgress timingPath={sourceLibrary?.timingPath} playbackCache={sourceLibrary?.playbackCache} retryReview={retryReview} jobs={scopedSpeech ?? []} hasMedia={Boolean(progress.assets.length)}
           loading={progress.speechLoading ?? false} hasText={hasTimedText}
           hasSubtitle={({ assetId, stream }) => progress.assets.some(item => item.id === assetId && item.alignedStreams.includes(stream))}
@@ -459,8 +466,8 @@ export default function App({
             ? sourceTrack?.track ?? speechFallbackAsset.media.primaryStreamIndex : speechFallbackAsset.media.primaryStreamIndex }}
           trackLabel={speechTrackLabel} openReview={sourceLibrary?.speechIssues ? layout.openSpeech : undefined}
           inlineReview={Boolean(alignmentSummary?.review)} error={progress.speechSetupError} onControl={sourceLibrary?.speechControl} onRepair={sourceLibrary?.speechRepair} />}
-        <span><i aria-hidden="true" />{playing ? "正在听" : "试听"}：{trackStatus}</span>
-        {active && <span>选区 {(chosen.reduce((sum, id) => { const clip = clipOf(id); return sum + clip.end - clip.start; }, 0)).toFixed(3)} 秒</span>}
+        {!layout.touch && <span><i aria-hidden="true" />{playing ? "正在听" : "试听"}：{trackStatus}</span>}
+        {!layout.touch && active && <span>选区 {(chosen.reduce((sum, id) => { const clip = clipOf(id); return sum + clip.end - clip.start; }, 0)).toFixed(3)} 秒</span>}
         {sourceLibrary?.speechModels !== undefined && <SpeechModelStatus models={sourceLibrary.speechModels} />}
         {debugTools}
       </footer>

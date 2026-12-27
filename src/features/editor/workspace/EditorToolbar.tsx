@@ -8,8 +8,9 @@ import type { useEditorLayout } from "./EditorWorkspace";
 import { CodexGuide } from "../../agent-guide/CodexGuide";
 import type { GuideRecommendation } from "../../agent-guide/guideStages";
 
-export function EditorToolbar({ layout, title, subtitle, onHome, versionControl, onCopyCodex, setCodexFeedback,
+export function EditorToolbar({ saved, layout, title, subtitle, onHome, versionControl, onCopyCodex, setCodexFeedback,
   sourceTrack, waveActions, speechReview, playback, history, view, changeView, guide }: {
+  saved?: string;
   layout: ReturnType<typeof useEditorLayout>;
   title: string;
   subtitle?: string;
@@ -41,6 +42,7 @@ export function EditorToolbar({ layout, title, subtitle, onHome, versionControl,
         {onHome ? <button onClick={() => onHome(() => playback.stop())} disabled={history.busy} aria-label="返回首页" title="返回首页"><ArrowLeft size={17} /></button> : <AudioLines size={17} aria-hidden="true" />}
         <div><h1 title={title}>{title}</h1>
           {subtitle && <span>{subtitle}</span>}</div>
+        {saved && <small key={saved} className="saved-check" role="status" aria-label="已保存" title={saved}>✓</small>}
       </div>
       {(!sourceTrack || waveActions) && <div className="editor-history">
         <button onClick={() => actions.undo()} disabled={actions.busy || !actions.canUndo} aria-label="撤销" title={`撤销 (${shortcut("Z")})`}><Undo2 size={16} /></button>
