@@ -43,30 +43,69 @@ export async function json<T>(path: string, route: string, data?: unknown): Prom
   return (await request(path, route, data)).json();
 }
 
+export function onRemoteResume(refresh: () => void) {
+  const visible = () => { if (!document.hidden) refresh(); };
+  const restored = (e: PageTransitionEvent) => { if (e.persisted) visible(); };
+  window.addEventListener("online", visible);
+  window.addEventListener("pageshow", restored);
+  document.addEventListener("visibilitychange", visible);
+  return () => {
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("online", visible);
+    window.removeEventListener("pageshow", restored);
+  };
+}
+
 export function subscribe(path: string, refresh: () => void) {
   let closed = false;
-  let socket: WebSocket;
+  let socket: WebSocket | undefined;
   let retry: number;
   let lastMessage = 0;
+  let connected = false;
   function start() {
     if (closed) return;
-    socket = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/events");
-    socket.onopen = () => socket.send(JSON.stringify({ session, path }));
-    socket.onmessage = () => { if (!closed) { lastMessage = Date.now(); refresh(); } };
-    socket.onclose = () => {
-      lastMessage = 0;
-      if (!closed) retry = window.setTimeout(start, 4000);
-    };
+    clearTimeout(retry);
+    const old = socket;
+    socket = undefined;
+    old?.close();
+    connected = false;
+    lastMessage = Date.now();
+    try {
+      const connection = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/events");
+      socket = connection;
+      connection.onopen = () => {
+        if (socket === connection && !closed) connection.send(JSON.stringify({ session, path }));
+      };
+      connection.onmessage = () => {
+        if (socket !== connection || closed) return;
+        connected = true;
+        lastMessage = Date.now();
+        refresh();
+      };
+      connection.onclose = () => {
+        if (socket !== connection || closed) return;
+        socket = undefined;
+        retry = window.setTimeout(start, 4000);
+      };
+    } catch { socket = undefined; }
+  }
+  function resume() {
+    refresh();
+    if (!socket || socket.readyState > 1 || Date.now() - lastMessage > 16000) start();
   }
   start();
-  const fallback = window.setInterval(() => { if (!document.hidden && Date.now() - lastMessage > 16000) refresh(); }, 5000);
-  window.addEventListener("online", refresh);
+  const fallback = window.setInterval(() => {
+    if (document.hidden) return;
+    if (!socket || !connected || Date.now() - lastMessage > 16000) refresh();
+    if (Date.now() - lastMessage > 30000) start();
+  }, 5000);
+  const unsubscribe = onRemoteResume(resume);
   return () => {
     closed = true;
-    socket.close();
+    socket?.close();
     clearTimeout(retry);
     clearInterval(fallback);
-    window.removeEventListener("online", refresh);
+    unsubscribe();
   };
 }
 

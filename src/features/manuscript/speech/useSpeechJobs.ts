@@ -1,4 +1,4 @@
-import { remote, json } from "../../../platform/remoteSession";
+import { remote, json, onRemoteResume } from "../../../platform/remoteSession";
 import { speechTrackState } from "./speechTrackState";
 import { createSpeechSession } from "./speechSession";
 import { projectBusy, retrySpeechBusy, speechFailure } from "./speechBusy";
@@ -55,8 +55,13 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
     if (remote) {
       let open = true;
       let timer: number;
+      let pending = false;
       async function refresh() {
+        if (pending) return;
+        pending = true;
+        clearTimeout(timer);
         const status = await json<{ state: string; jobs: SpeechJob[] }>(path, "progress").catch(() => undefined);
+        pending = false;
         if (!open) return;
         if (status) {
           setJobs(status.jobs);
@@ -66,7 +71,8 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
         timer = window.setTimeout(refresh, status?.state === "running" ? 1300 : 6000);
       }
       void refresh();
-      return () => { open = false; clearTimeout(timer); };
+      const unsubscribe = onRemoteResume(refresh);
+      return () => { open = false; unsubscribe(); clearTimeout(timer); };
     }
     if (!serial) return;
     const audioSession = serial;

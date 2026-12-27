@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { activateBrowserAudio } from "../platform/browserPlayback";
 import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
-import { json, pairRemote } from "../platform/remoteSession";
+import { json, onRemoteResume, pairRemote } from "../platform/remoteSession";
 import type { ProjectEntry } from "../platform/projects";
 import SharedSourceEditor from "../features/editor/SharedSourceEditor";
 import ProjectHome from "../features/projects/ProjectHome";
@@ -67,10 +67,24 @@ export default function RemoteSession() {
       setError("连接已失效，请重新扫码");
     };
     window.addEventListener("remote-expired", expire);
-    window.addEventListener("online", load);
+    const unavailable = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!id || id !== sessionStorage.getItem(current)) return;
+      generation.current++;
+      sessionStorage.removeItem(current);
+      setProject(undefined);
+      setProjects(list => list.filter(item => item.id !== id));
+      setError("该项目已移走或不再共享，请选择其他项目。");
+      setLoading(false);
+    };
+    window.addEventListener("remote-project-gone", unavailable);
+    const unsubscribe = onRemoteResume(() => {
+      if (!sessionStorage.getItem(current) && !transfer.current) void load();
+    });
     return () => {
       window.removeEventListener("remote-expired", expire);
-      window.removeEventListener("online", load);
+      window.removeEventListener("remote-project-gone", unavailable);
+      unsubscribe();
     };
   }, [load]);
 

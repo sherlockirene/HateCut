@@ -693,7 +693,10 @@ async function smoke() {
     const entries = await (await send("projects", key)).json();
     assert.deepEqual(entries.map(p => p.name), ["test", "other"]);
     assert(!JSON.stringify(entries).includes(folder));
-    const [root] = entries;
+    const [root, other] = entries;
+    rmSync(extra);
+    assert.equal((await send("document", key, undefined, other.id)).status, 410);
+    assert.deepEqual((await (await send("projects", key)).json()).map(p => p.id), [root.id]);
     assert(root.id);
     assert.equal((await send("document", key, undefined, "unknown")).status, 403);
     const assets = await (await send("read", key, { op: "assets", known: -1 }, root.id)).json();

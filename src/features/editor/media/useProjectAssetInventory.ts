@@ -14,8 +14,9 @@ export function useProjectAssetInventory(path: string, setAssets: Dispatch<SetSt
     let active = true;
     let known = -1;
     let pending = false;
+    let queued = false;
     async function refresh() {
-      if (pending) return;
+      if (pending) { queued = remote; return; }
       pending = true;
       try {
         const result = await readEditorAssets(path, known);
@@ -31,6 +32,10 @@ export function useProjectAssetInventory(path: string, setAssets: Dispatch<SetSt
         if (active) setAssetReadError(projectError(failure));
       } finally {
         pending = false;
+        if (active && queued) {
+          queued = false;
+          void refresh();
+        }
       }
     }
     void refresh();
