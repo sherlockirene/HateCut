@@ -398,11 +398,52 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelector(".track-board.is-expanded"));
     await page.waitForFunction(() => document.querySelector("#timeline-audio").clientWidth > innerWidth * .7);
     await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
+    await page.waitForFunction(() => document.querySelectorAll(".track-lane").length === 7, null, { timeout: 1600 });
+    await page.waitForFunction(() => document.querySelector(".editor-timeline-scroll").clientHeight >= 212, null, { timeout: 1600 });
+    const firstLane = await output.boundingBox();
+    const panel = await page.locator(".editor-timeline-scroll").boundingBox();
+    assert(firstLane.y + 44 * 4 <= panel.y + panel.height + 1, JSON.stringify({ firstLane, panel }));
+    async function scrollTracks() {
+      const scroller = page.locator(".editor-timeline-scroll");
+      const area = await scroller.boundingBox();
+      const ruler = page.locator(".track-ruler");
+      const top = (await ruler.boundingBox()).y;
+      const before = await time();
+      async function swipe(up) {
+        const x = area.x + area.width * .6;
+        const a = area.y + 50;
+        const b = area.y + area.height - 6;
+        await press({ x, y: up ? b : a }, "touchStart");
+        await press({ x: x + 3, y: up ? a : b }, "touchMove");
+        await press(null, "touchEnd");
+        await page.waitForTimeout(65);
+      }
+      for (let i = 0; i < 8; i++) {
+        const lane = await page.locator(".track-lane").last().boundingBox();
+        if (lane.y + lane.height <= area.y + area.height + 1) break;
+        await swipe(true);
+      }
+      const last = await page.locator(".track-lane").last().boundingBox();
+      const label = await page.locator(".track-head").last().boundingBox();
+      assert(last.y + last.height <= area.y + area.height + 1 && last.y >= top + 35);
+      assert(Math.abs(label.y - last.y) < 1);
+      assert(Math.abs((await ruler.boundingBox()).y - top) < 1);
+      assert(await page.locator(".track-lane").last().evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(rect.x + 20, rect.y + 20));
+      }));
+      for (let i = 0; i < 8 && await scroller.evaluate(el => el.scrollTop > 0); i++) await swipe(false);
+      assert(Math.abs((await output.boundingBox()).y - top - 36) < 1);
+      assert.equal(await time(), before);
+    }
+    await scrollTracks();
     await page.getByLabel("放大时间线", { exact: true }).tap();
     await page.getByLabel("缩小时间线", { exact: true }).tap();
     await page.setViewportSize({ width: 812, height: 375 });
     await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight <= innerHeight / 2);
     assert(await page.getByRole("button", { name: "折叠波形" }).isVisible());
+    await page.waitForTimeout(200);
+    await scrollTracks();
     await page.setViewportSize({ width: 375, height: 720 });
     await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
     await browse();
@@ -451,7 +492,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("迷你播放条、选区避让、双指缩放、平移、时间尺定位、I/O 选段与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
+    console.log("迷你播放条、选区避让、双指缩放、平移、时间尺定位、I/O 选段与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、七轨纵向浏览、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }
@@ -478,9 +519,11 @@ async function lanTest(url, fingerprint) {
 
 async function smoke() {
   try {
-    const input = join(folder, "test.wav");
+    const input = join(folder, process.env.HATECUT_BROWSER_DRIVER ? "test.mkv" : "test.wav");
     const subtitle = join(folder, "test.srt");
-    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=14", input]);
+    if (process.env.HATECUT_BROWSER_DRIVER) execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=2", join(folder, "test.wav")]);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=14",
+      ...(process.env.HATECUT_BROWSER_DRIVER ? [...Array(6).fill(["-map", "0:a"]).flat(), "-c:a", "pcm_s16le"] : []), input]);
     const suffix = process.env.HATECUT_BROWSER_DRIVER ? "丙丁\n\n3\n00:00:06,000 --> 00:00:07,000\n戊\n\n4\n00:00:07,000 --> 00:00:08,000\n己\n\n5\n00:00:08,000 --> 00:00:09,000\n庚" : "";
     writeFileSync(subtitle, "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:03,000 --> 00:00:05,000\n乙" + suffix + "\n");
     const items = join(folder, "items.json");

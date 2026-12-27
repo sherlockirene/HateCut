@@ -36,11 +36,11 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   useEffect(() => {
     const restoreDesktop = wasTouch.current && !touch;
     wasTouch.current = touch;
-    if (!touch && !restoreDesktop) return;
+    if (!restoreDesktop && !(touch && !showWave)) return;
     const { waveHeight, compactHeight } = savedLayout.current;
     const frame = requestAnimationFrame(() => {
       timelinePanel.current?.resize(touch
-        ? showWave ? touchHeight.current ?? "30%" : 52
+        ? 52
         : showWave ? waveHeight : compactHeight ?? defaultCompactHeight());
     });
     return () => cancelAnimationFrame(frame);
@@ -165,12 +165,23 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
   useEffect(() => {
     const stack = editorStack.current;
     if (!layout.touch || !showWave || !stack) return;
+    const strip = stack.querySelector<HTMLElement>(".transport-strip");
+    const board = stack.querySelector<HTMLElement>(".track-board");
+    const ruler = board?.querySelector<HTMLElement>(".track-ruler");
+    const divider = stack.querySelector<HTMLElement>(".editor-divider.horizontal");
+    if (!strip || !board || !ruler) return;
     const observer = new ResizeObserver(() => {
-      setWaveMinimum(Math.min(184, Math.floor(stack.clientHeight * .48)));
+      if (!stack.clientHeight || !strip.offsetHeight) return;
+      const limit = Math.floor((stack.clientHeight - (divider?.offsetHeight ?? 0)) / 2);
+      const content = strip.offsetHeight + Math.ceil(parseFloat(getComputedStyle(board).minHeight));
+      setWaveMinimum(Math.min(limit, strip.offsetHeight + ruler.offsetHeight + 44));
+      timelinePanel.current?.resize(Math.min(limit, touchHeight.current ?? content));
     });
     observer.observe(stack);
+    observer.observe(strip);
+    observer.observe(board);
     return () => observer.disconnect();
-  }, [layout.touch, showWave, editorStack]);
+  }, [layout.touch, showWave, editorStack, touchHeight, timelinePanel]);
   return (
     <>
     {compact && drawer && <dialog className={`editor-drawer ${drawer}`} ref={dialog}

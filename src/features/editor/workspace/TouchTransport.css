@@ -126,3 +126,13 @@
 /* Keep the sliders keyboard-accessible. Touch belongs to the whole viewport,
    otherwise the native range control also seeks during a two-finger gesture. */
 [data-touch-wave] :is(.track-lane, .track-ruler) input { pointer-events: none; }
+
+[data-touch-wave]:not(.is-compact) .editor-timeline-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+[data-touch-wave] .is-expanded :is(.track-heading, .track-ruler) {
+  position: relative;
+  transform: translateY(var(--track-offset, 0px));
+  z-index: 3;
+}

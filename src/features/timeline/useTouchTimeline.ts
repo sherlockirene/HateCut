@@ -14,6 +14,14 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
   useEffect(() => {
     if (!viewport.current || !enabled || !duration) return;
     const view = viewport.current;
+    const scroller = expanded ? view.closest<HTMLElement>(".editor-timeline-scroll") : null;
+    let scrollTop = 0;
+    let axis: "vertical" | "horizontal" | undefined;
+    function pinRuler() {
+      scroller?.style.setProperty("--track-offset", scroller.scrollTop + "px");
+    }
+    scroller?.addEventListener("scroll", pinRuler, { passive: true });
+    pinRuler();
     const points = new Map<number, Point>();
     let action: "seek" | "tap" | "pan" | "pinch" | "ignore" = "ignore";
     let origin: Point;
@@ -32,6 +40,8 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
       browsing.current = true;
       start = current();
       if (points.size === 1) {
+        axis = undefined;
+        scrollTop = scroller?.scrollTop ?? 0;
         origin = { x: event.clientX, y: event.clientY };
         action = event.target.closest(".track-ruler") ? "seek" : expanded ? "pan" : "tap";
         if (action === "seek") preview(at(origin.x));
@@ -49,7 +59,13 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
       const width = view.clientWidth;
       if (action === "seek") preview(at(event.clientX));
       if (action === "tap" && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 6) action = "pan";
-      if (action === "pan") view.scrollLeft = start.scroll + origin.x - event.clientX;
+      if (action === "pan") {
+        const dx = origin.x - event.clientX;
+        const dy = origin.y - event.clientY;
+        if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 5) axis = Math.abs(dy) > Math.abs(dx) ? "vertical" : "horizontal";
+        if (axis === "vertical" && scroller) scroller.scrollTop = scrollTop + dy;
+        if (axis === "horizontal") view.scrollLeft = start.scroll + dx;
+      }
       if (action === "pinch") {
         const [a, b] = points.values();
         const factor = Math.hypot(a.x - b.x, a.y - b.y) / distance;
@@ -81,6 +97,8 @@ export function useTouchTimeline(viewport: RefObject<HTMLDivElement | null>, ena
     document.addEventListener("visibilitychange", reset);
     return () => {
       reset();
+      scroller?.removeEventListener("scroll", pinRuler);
+      scroller?.style.removeProperty("--track-offset");
       view.removeEventListener("pointerdown", down, true);
       view.removeEventListener("pointermove", move);
       view.removeEventListener("pointerup", finish);
