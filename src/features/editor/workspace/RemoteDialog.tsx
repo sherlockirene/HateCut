@@ -1,3 +1,5 @@
+import { readRecentProjects, rememberRecentSource, sourcePrefix } from "../../projects/recent/recentProjects";
+import type { ProjectEntry } from "../../../platform/projects";
 import { useEffect, useRef, useState } from "react";
 import { Smartphone } from "lucide-react";
 import { remoteAddresses, remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
@@ -13,19 +15,31 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
   const [busy, setBusy] = useState(false);
   const refresh = useRef(onChange);
   refresh.current = onChange;
-  const active = useRef(false);
-  useEffect(() => () => {
-    if (active.current) void stopRemote();
+  const [options, setOptions] = useState<ProjectEntry[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => {
+    let mounted = true;
+    void remoteStatus().then(value => { if (mounted) setLink(value); }).catch(() => {});
+    return () => { mounted = false; };
   }, []);
   useEffect(() => {
     if (!link) return;
-    const timer = setInterval(() => {
-      void remoteStatus().then(next => {
-        if (next?.changed) void refresh.current().catch(() => setMessage("请重新打开项目同步文字"));
-        if (next?.paired !== link.paired || next?.imported !== link.imported) setLink(old => old?.url === link.url ? next : old);
-      }).catch(() => setMessage("读取共享状态失败"));
-    }, 2000);
-    return () => clearInterval(timer);
+    let mounted = true;
+    async function check() {
+      const next = await remoteStatus();
+      if (!mounted) return;
+      let reload = Boolean(next?.changed);
+      for (const file of next?.imported ?? []) {
+        if (!readRecentProjects().some(entry => entry.id === sourcePrefix + file)) {
+          rememberRecentSource(file, file.split(/[\\/]/).pop() ?? "录音");
+          reload = true;
+        }
+      }
+      if (reload) await refresh.current();
+      if (!next || next.paired !== link?.paired || next.imported?.length !== link?.imported?.length) setLink(next);
+    }
+    const timer = setInterval(() => void check().catch(() => setMessage("同步失败，请重新打开项目")), 2000);
+    return () => { mounted = false; clearInterval(timer); };
   }, [link]);
   async function toggle(lan: boolean) {
     setBusy(true);
@@ -33,13 +47,12 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
     try {
       if (link) {
         await stopRemote();
-        active.current = false;
+
         setLink(null);
       } else {
-        active.current = true;
-        const next = await startRemote(path, lan, tunnel.trim(), lan && address ? address : undefined);
-        if (!dialog.current) await stopRemote();
-        else setLink(next);
+
+        const next = await startRemote(path, lan, tunnel.trim(), lan && address ? address : undefined, selected);
+        setLink(next);
       }
     } catch (error) {
       setMessage((error as Error)?.message ?? "服务不可用，请检查网络和端口");
@@ -52,6 +65,8 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
     <button type="button" title={title} aria-label={title} className="editor-icon"
       onClick={() => {
         dialog.current?.showModal();
+        setOptions(readRecentProjects().filter(item => item.id !== sourcePrefix + path));
+        setSelected([]);
         void remoteAddresses().then(options => {
           setAddresses(options);
           setAddress(old => options.includes(old) ? old : options[0] ?? "");
@@ -60,7 +75,14 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
       <h2>{title}</h2>
       {!link ? <>
-        <p>授权一个浏览器试听、修改、导出当前工程，并可在工程旁上传一份新录音（最多 512 MiB）。只在可信设备上打开链接。</p>
+        <p>授权浏览器编辑、导出{path ? "当前项目和勾选项目" : "勾选项目"}，并可上传新录音（每份最多 512 MiB）。切换项目后共享继续。仅限可信设备。
+        </p>
+        {options.length > 0 && <fieldset><legend>共享项目</legend>{options.map(item => {
+          const file = item.id.slice(sourcePrefix.length);
+          return <label key={item.id}><input type="checkbox" checked={selected.includes(file)}
+            onChange={event => setSelected(event.target.checked ? [...selected, file] : selected.filter(p => p !== file))} />{item.name}</label>;
+        })}</fieldset>}
+        
         {addresses.length > 0 && <select aria-label="局域网地址" value={address} onChange={event => setAddress(event.target.value)}>
           {addresses.map(ip => <option key={ip}>{ip}</option>)}
         </select>}
@@ -78,7 +100,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
           </> : <p>复制链接到本机浏览器打开。</p>}
           <input readOnly aria-label="一次性访问链接" value={link.url} onFocus={event => event.target.select()} />
         </>}
-        {link.imported && <p>新录音已保存到 <code>{link.imported}</code></p>}
+        {link.imported?.map(file => <p key={file}>新录音已保存到 <code>{file}</code></p>)}
         <button disabled={busy} onClick={() => toggle(false)}>停止共享</button>
       </>}
       {message && <p role="alert">{message}</p>}

@@ -12,7 +12,7 @@ afterEach(() => {
   invoke.mockReset();
 });
 
-it("开启共享使用所选私网，关闭弹窗仍同步远程修改，离开工程撤销授权", async () => {
+it("开启共享使用所选私网，关闭弹窗仍同步远程修改，离开工程保留应用级授权", async () => {
   vi.useFakeTimers();
   const panel = mountPanelFixture();
   const refresh = vi.fn().mockResolvedValue(undefined);
@@ -21,18 +21,18 @@ it("开启共享使用所选私网，关闭弹窗仍同步远程修改，离开�
     switch (command) {
       case "remote_addresses": return ["192.168.1.10"];
       case "remote_start": return link;
-      case "remote_status": return { ...link, paired: true, changed: true };
+      case "remote_status": return !invoke.mock.calls.some(([name]) => name === "remote_start") ? null : { ...link, paired: true, changed: true };
       case "remote_stop": return;
       default: throw Error(command);
     }
   });
   try {
     await panel.render(<RemoteDialog path="/fixture.podedit" onChange={refresh} />);
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith("remote_status");
     await act(async () => panel.click("网页访问"));
     await act(async () => panel.click("局域网扫码"));
     expect(invoke).toHaveBeenCalledWith("remote_start", {
-      path: "/fixture.podedit", lan: true, tunnel: "", address: "192.168.1.10",
+      path: "/fixture.podedit", lan: true, tunnel: "", address: "192.168.1.10", projects: [],
     });
     expect(panel.element.allText).toContain("abc");
     await act(async () => panel.click("关闭窗口"));
@@ -43,5 +43,5 @@ it("开启共享使用所选私网，关闭弹窗仍同步远程修改，离开�
   } finally {
     await panel.unmount();
   }
-  expect(invoke).toHaveBeenCalledWith("remote_stop");
+  expect(invoke).not.toHaveBeenCalledWith("remote_stop");
 });

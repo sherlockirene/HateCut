@@ -176,10 +176,15 @@ pub fn remote_addresses() -> Result<Vec<Ipv4Addr>> {
 
 impl Server {
     pub async fn start(path: PathBuf, lan: bool) -> Result<Self> {
+        if !path.is_file() {
+            return Err(Error::new("REMOTE_PROJECT", "请选择工程文件"));
+        }
         Self::bind(path, lan, None).await
     }
     async fn bind(path: PathBuf, lan: bool, address: Option<Ipv4Addr>) -> Result<Self> {
-        Store::open(&path).map_err(|_| Error::new("REMOTE_PROJECT", "请先打开有效项目。"))?;
+        if !path.is_dir() {
+            Store::open(&path).map_err(|_| Error::new("REMOTE_PROJECT", "请先打开有效项目。"))?;
+        }
         let access = Arc::new(Access {
             identity: crate::agent::identity(&path)?,
             path,
@@ -297,6 +302,18 @@ pub async fn remote_start(
         .filter(|s| !lan && !s.is_empty())
         .map(tunnel_origin)
         .transpose()?;
+    let path = if path.as_os_str().is_empty() {
+        let dir = crate::distribution::AppDirs::current()?
+            .data
+            .join("remote-projects");
+        std::fs::create_dir_all(&dir).map_err(failure)?;
+        dir
+    } else {
+        if !path.is_file() {
+            return Err(failure("请选择工程文件"));
+        }
+        path
+    };
     let mut server = Server::bind(path, lan, address).await?;
     if let Some(base) = origin {
         server.link.url = format!("{}#{}", base, server.access.pin);

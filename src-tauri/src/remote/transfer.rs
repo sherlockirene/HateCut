@@ -64,7 +64,11 @@ pub(super) async fn upload(
     let title = headers
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| serde_json::from_str::<String>(v).ok())
+        .and_then(|v| {
+            tauri::Url::parse(&format!("https://localhost/?n={v}"))
+                .ok()
+                .and_then(|url| url.query_pairs().next().map(|(_, name)| name.into_owned()))
+        })
         .unwrap_or_else(|| "录音".into());
     let title = title
         .chars()
@@ -77,7 +81,11 @@ pub(super) async fn upload(
         title
     };
     let project = s.path.canonicalize().map_err(|_| IO)?;
-    let parent = project.parent().ok_or(IO)?;
+    let parent = if project.is_dir() {
+        project.as_path()
+    } else {
+        project.parent().ok_or(IO)?
+    };
     let folder = tempfile::Builder::new()
         .prefix("HateCut-upload-")
         .tempdir_in(parent)
@@ -106,7 +114,12 @@ pub(super) async fn upload(
     std::fs::rename(raw, &file).map_err(|_| IO)?;
     let original = s.clone();
     let new = work(move || {
-        original.store()?;
+        if !original.path.is_dir() {
+            original.store()?;
+        }
+        if !original.valid() {
+            return Err(StatusCode::GONE);
+        }
         let (path, _) =
             Store::create_single_recording(folder.path(), &title, file).map_err(|_| INVALID)?;
         let access = original.project(path, true).map_err(|_| IO)?;
