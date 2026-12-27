@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import type { SourceTrack, WaveActions } from "../../../shared/multitrack";
 import type { CueAlignment, CueTarget } from "../speech/cueAlignment";
 import type { TextSelection } from "./useTextSelection";
@@ -25,6 +25,7 @@ export function ManuscriptSelectionTools({ seconds, touchTools, selection, docum
 }) {
   const { chosen, available, partialSlices, coarseSelection, risk, active, dismissSelection } = selection;
   const [more, setMore] = useState(false);
+  useEffect(() => { if (!chosen.length || !touchTools) setMore(false); }, [chosen.length, touchTools]);
   const join = active?.cut?.position;
   return (
     <SelectionTools root={documentRef} anchorOffset={partialSlices[0]?.from} ids={dragging ? [] : chosen} onDismiss={dismissSelection}>

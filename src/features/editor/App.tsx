@@ -410,7 +410,11 @@ export default function App({
                 onPlayAtCaret={playback.playSequence}
                 onMarkAtCaret={onSourceMark ? id => { changeSelection([id]); annotations.startMark(); } : undefined}
                 onSelecting={setDrawing}
-                onTraceOpen={() => { dismissSelection(); closeInlineReview(); }}
+                onTraceOpen={() => {
+                  if (layout.touch && waveActions?.range) waveActions.select(undefined);
+                  dismissSelection();
+                  closeInlineReview();
+                }}
                 onCaret={sourceTrack?.sequenceOnly ? (id, after) => {
                   const target = after ? order[order.indexOf(id) + 1] : id;
                   dismissSelection();
@@ -423,6 +427,7 @@ export default function App({
                 onSuspendFollowing={pauseFollowing}
                 onRange={(left, right, extend, ranged, slices, reversed) => {
                   const touchSelection = Boolean(layout.compact && sourceTrack?.sequenceOnly && ranged);
+                  if (touchSelection && waveActions?.range) waveActions.select(undefined);
                   if (touchSelection && (sourceTrack?.playing || sourceTrack?.preparing)) sourceTrack.pausePlayback?.();
                   selection.selectRange(left, right, extend, touchSelection || playing && (ranged || extend), slices);
                   setBackward(Boolean(reversed));

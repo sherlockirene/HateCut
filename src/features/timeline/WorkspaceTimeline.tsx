@@ -20,11 +20,12 @@ export type SequenceTimeline = {
   insert(assetId: string, frame: number, stream?: number): void;
 };
 
-export function clockLabel(seconds: number) {
+export function clockLabel(seconds: number, compact = false) {
   const value = Math.max(0, seconds);
   const hours = Math.floor(value / 3600);
   const minutes = Math.floor((value % 3600) / 60);
-  return `${hours ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${(value % 60).toFixed(3).padStart(6, "0")}`;
+  const part = compact ? String(Math.floor(value % 60)).padStart(2, "0") : (value % 60).toFixed(3).padStart(6, "0");
+  return `${hours ? `${String(hours).padStart(2, "0")}:` : ""}${String(minutes).padStart(2, "0")}:${part}`;
 }
 
 type Props = {
@@ -148,7 +149,7 @@ export default function WorkspaceTimeline({ compactSequence, tracks, duration, c
       {(!compactSequence || expanded) && <Separator className="editor-divider vertical" aria-label="调整轨名列宽度" />}
       <Panel id="timeline-audio" minSize="58%">
         <div ref={viewport} className="track-viewport">
-          <div className="track-runway" ref={canvas} style={{ width: `${100 * zoom}%` }}>
+          <div className="track-runway" ref={canvas} style={{ width: compactSequence && !expanded ? "100%" : `${100 * zoom}%` }}>
             <div className="track-ruler">
               {ticks.map((tick) => <span key={tick} aria-hidden="true" style={{ left: `${100 * tick / duration}%` }}>
                 {preciseTicks ? clockLabel(tick).slice(0, -2) : clockLabel(tick).split(".")[0]}

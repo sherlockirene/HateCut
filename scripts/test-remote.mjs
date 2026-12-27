@@ -92,8 +92,34 @@ async function browserTest(url) {
     const words = value => page.waitForFunction(expected => Array.from(document.querySelectorAll(".ProseMirror .piece .alignment-cue"), el => el.textContent).join("") === expected, value);
     await words("甲乙丙丁戊己庚");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    for (const width of [375, 390, 430, 768]) {
+    async function miniBar() {
+      await page.waitForFunction(() => {
+        const bar = document.querySelector("[data-touch-wave].is-compact");
+        return bar && bar.clientHeight > 0 && bar.clientHeight <= 56;
+      }, null, { timeout: 1800 });
+      const boxes = await page.evaluate(() => [".transport-play", ".transport-time strong", "#timeline-audio", ".transport-time > span", ".editor-wave-button"]
+        .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()));
+      assert(boxes[0].width >= 42 && boxes[2].width >= 70 && boxes[4].width >= 40);
+      for (const [i, box] of boxes.entries()) {
+        assert(box.left >= 0 && box.right <= await page.evaluate(() => innerWidth + 1));
+        if (i) assert(box.left >= boxes[i - 1].right - 1);
+      }
+      assert.equal(await page.locator(".track-ruler").isVisible(), false);
+      assert.match(await page.locator(".transport-time strong").innerText(), /^\d\d:\d\d$/);
+    }
+    async function checkDock(selector) {
+      await page.waitForFunction(selector => {
+        const rect = document.querySelector(selector)?.getBoundingClientRect();
+        return rect && rect.height > 70 && rect.bottom <= innerHeight + 1 &&
+          document.querySelector(".editor-manuscript").getBoundingClientRect().bottom <= rect.top + 1;
+      }, selector, { timeout: 1800 });
+      assert.equal(await page.locator(".editor-transport").isVisible(), false);
+    }
+    await miniBar();
+    assert.equal(await page.locator(".editor-status").evaluate(el => el.clientHeight), 0);
+    for (const width of [320, 375, 390, 430, 768]) {
       await page.setViewportSize({ width, height: 740 });
+      await miniBar();
       const pane = page.locator(".editor-manuscript");
       await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= innerWidth - 8);
       await pane.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
@@ -111,6 +137,8 @@ async function browserTest(url) {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.waitForFunction(() => document.querySelector("#editor-library-content")?.clientWidth > 140);
     assert.equal(await page.locator(".wave-point-buttons").count(), 1);
+    assert(await page.locator(".track-ruler").isVisible());
+    assert.match(await page.locator(".transport-time strong").innerText(), /\.\d{3}$/);
     assert.equal(await body.evaluate(el => el.isContentEditable), true);
     assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
     await words("甲乙丙丁戊己庚");
@@ -144,8 +172,8 @@ async function browserTest(url) {
     assert.equal(await page.locator(".wave-point-buttons").count(), 0);
     await body.locator(".alignment-cue").first().tap();
     await page.waitForFunction(() => window.audioSignal === true);
-    await page.waitForFunction(() => document.body.innerText.includes("正在听"));
-    await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.body.innerText), null, { timeout: 12500 });
+    await page.waitForFunction(() => document.querySelector('.transport-play[aria-label="暂停播放"]'));
+    await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.querySelector(".transport-time strong").title), null, { timeout: 12500 });
     // Long press during playback must stop it, without seeking or starting another preview.
     const touch = await page.context().newCDPSession(page);
     async function press(point, type) {
@@ -158,7 +186,21 @@ async function browserTest(url) {
     await press(null, "touchEnd");
     await page.getByLabel("起点前移一字").waitFor({ timeout: 1800 });
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
-    await page.getByLabel("播放当前音频", { exact: true }).waitFor({ timeout: 1200 });
+    await page.getByRole("button", { name: "试听所选", exact: true }).waitFor({ timeout: 1200 });
+    assert.equal(await page.locator(".transport-play").getAttribute("aria-label"), "播放当前音频");
+    await checkDock(".selection-dock");
+    const more = page.getByRole("button", { name: "更多", exact: true });
+    await more.tap();
+    await checkDock(".selection-dock");
+    await page.getByRole("button", { name: "修正文稿", exact: true }).tap();
+    await page.getByLabel("校正文字").waitFor();
+    await checkDock(".selection-dock");
+    await page.locator(".text-correction").getByText("取消", { exact: true }).tap();
+    await more.tap();
+    await page.getByRole("button", { name: "加标记", exact: true }).tap();
+    await page.getByLabel("说明", { exact: true }).waitFor();
+    await checkDock(".selection-dock");
+    await page.locator(".mark-form").getByText("取消", { exact: true }).tap();
     await page.getByLabel("显示侧栏").tap();
     await page.getByLabel("关闭面板").tap();
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
@@ -270,7 +312,7 @@ async function browserTest(url) {
     assert.equal(previews, 0);
     await page.getByTitle("删除所选文字和音频").tap();
     await words("乙丙丁戊己庚");
-    await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));
+    await page.waitForFunction(() => document.querySelector(".transport-time > span")?.title.includes("00:12.000"));
     await page.locator('button[aria-label^="撤销"]').tap();
     await words("甲乙丙丁戊己庚");
 
@@ -288,11 +330,12 @@ async function browserTest(url) {
     const deleted = body.locator('[data-edit-trace="delete"] del').first();
     await deleted.waitFor();
     assert.equal(await deleted.textContent(), "戊己庚");
-    await page.waitForFunction(() => document.body.innerText.includes("00:11.000"));
+    await page.waitForFunction(() => document.querySelector(".transport-time > span")?.title.includes("00:11.000"));
     const deletedBox = await deleted.boundingBox();
     await holdAt(deletedBox);
     const restore = page.getByRole("button", { name: "恢复所选文字和音频", exact: true });
     await restore.waitFor({ timeout: 2000 });
+    await checkDock(".speech-review-popover:has(.trace-touch-tools)");
     const traceText = async () => (await body.locator("[data-trace-selection]").allTextContents()).join("");
     assert.equal(await traceText(), "己");
     assert.deepEqual(await selected(), []);
@@ -317,9 +360,22 @@ async function browserTest(url) {
     await page.reload();
     await words("甲乙丙丁己");
     assert.equal((await body.locator('[data-edit-trace="delete"] del').allTextContents()).join(""), "戊庚");
-    await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));
+    await page.waitForFunction(() => document.querySelector(".transport-time > span")?.title.includes("00:12.000"));
     const output = page.getByLabel("定位成片", { exact: true });
     async function sweepWave() {
+      await output.evaluate(el => new Promise((resolve, reject) => {
+        const deadline = performance.now() + 1500;
+        let last;
+        function measure() {
+          const rect = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 4, rect.y + rect.height / 2);
+          const geometry = JSON.stringify(rect);
+          if (performance.now() > deadline) return reject(new Error("波形触点被遮挡 " + geometry + " " + hit?.className));
+          if (hit === el && last === geometry) resolve();
+          else { last = geometry; requestAnimationFrame(measure); }
+        }
+        measure();
+      }));
       const box = await output.boundingBox();
       const y = box.y + box.height / 2;
       await press({ x: box.x + box.width * .25, y }, "touchStart");
@@ -328,18 +384,36 @@ async function browserTest(url) {
     }
     assert.equal(await page.locator(".wave-point-buttons").count(), 0);
     await sweepWave();
-    await page.waitForFunction(() => /00:0[67]\./.test(document.querySelector(".transport-time strong").textContent));
+    await page.waitForFunction(() => /00:0[67]\./.test(document.querySelector(".transport-time strong").title));
     assert.equal(await page.locator(".wave-selection").count(), 0);
     await page.getByRole("button", { name: "展开波形" }).tap();
     await page.waitForFunction(() => document.querySelector(".track-board.is-expanded"));
     await page.waitForFunction(() => document.querySelector("#timeline-audio").clientWidth > innerWidth * .7);
+    await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
+    await page.getByLabel("放大时间线", { exact: true }).tap();
+    await page.getByLabel("缩小时间线", { exact: true }).tap();
+    await page.setViewportSize({ width: 812, height: 375 });
+    await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight <= innerHeight / 2);
+    assert(await page.getByRole("button", { name: "折叠波形" }).isVisible());
+    await page.setViewportSize({ width: 375, height: 720 });
+    await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
     await sweepWave();
     await page.getByRole("button", { name: "试听选段" }).tap();
     await page.getByLabel("暂停播放", { exact: true }).tap();
     assert(await page.locator(".wave-selection").count() > 0);
     await page.getByRole("button", { name: "取消选段" }).tap();
     assert.equal(await page.locator(".wave-selection").count(), 0);
+    await sweepWave();
+    await page.getByRole("button", { name: "试听选段" }).waitFor();
+    await holdAt(await cue.boundingBox());
+    await checkDock(".selection-dock");
+    await page.getByLabel("取消文字选区").tap();
+    await page.getByRole("button", { name: "折叠波形" }).waitFor();
+    assert.equal(await page.locator(".wave-selection").count(), 0);
+    await page.getByLabel("放大时间线", { exact: true }).tap();
     await page.getByRole("button", { name: "折叠波形" }).tap();
+    await miniBar();
+    assert(await page.locator(".track-viewport").evaluate(el => el.scrollWidth === el.clientWidth));
     await page.context().setOffline(true);
     await page.getByText("连接中断，正在重连…").waitFor();
     await page.context().setOffline(false);
@@ -350,7 +424,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
+    console.log("迷你播放条、选区避让、缩放与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }

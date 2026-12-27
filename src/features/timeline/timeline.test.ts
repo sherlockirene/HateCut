@@ -28,3 +28,11 @@ test("WAV 包含按新版顺序写入的 PCM 数据", () => {
   expect(bytes.getInt16(44, true)).toBe(8191);
   expect(bytes.getInt16(46, true)).toBe(-8192);
 });
+
+test("手机播放条按整秒显示，展开后保留毫秒和小时", async () => {
+  const { clockLabel } = await import("./WorkspaceTimeline");
+  expect(clockLabel(59.9999, true)).toBe("00:59");
+  expect(clockLabel(3600.75, true)).toBe("01:00:00");
+  expect(clockLabel(10801.125, true)).toBe("03:00:01");
+  expect(clockLabel(10801.125)).toBe("03:00:01.125");
+});

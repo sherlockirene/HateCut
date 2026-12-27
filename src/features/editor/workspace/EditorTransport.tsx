@@ -28,7 +28,6 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
   const mobile = Boolean(compact && sourceTrack?.sequenceOnly);
   const mini = mobile && !showWave;
   const current = Math.min(currentPosition, total);
-  const label = (seconds: number) => mini ? clockLabel(Math.floor(seconds)).split(".")[0] : clockLabel(seconds);
   const toggleLabel = showWave ? "折叠波形" : "展开波形";
   const playbackLabel = sourceTrack?.preparing ? "取消缓存并停止" : playing ? "暂停播放" : "播放当前音频";
   return (
@@ -39,7 +38,7 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
             aria-busy={mobile && sourceTrack?.preparing || undefined} aria-label={playbackLabel} title={playbackLabel}>
             {sourceTrack?.preparing ? <Square size={13} aria-hidden /> : playing ? <Pause size={16} aria-hidden /> : <Play size={16} aria-hidden />}
           </button>
-          <span className="transport-time"><strong title={clockLabel(current)}>{label(current)}</strong><span title={clockLabel(total)}>{mini ? "" : " / "}{label(total)}</span></span>
+          <span className="transport-time"><strong title={mobile ? clockLabel(current) : undefined}>{clockLabel(current, mini)}</strong><span title={mobile ? clockLabel(total) : undefined}>{mini ? "" : " / "}{clockLabel(total, mini)}</span></span>
         </div>
         {!mobile && sourceTrack?.preparing && Boolean(sourceTrack.cache?.active.length) &&
           <span className="transport-cache-status" role="status">正在准备当前位置的音频</span>}
@@ -54,13 +53,13 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
           <button disabled={!first || !ready} onClick={() => preview("original")}>试听原音</button>
           <button disabled={!first || !ready || !playback.hasEditedAudio} onClick={() => preview("edited")}>试听剪后</button>
         </div>}
-        {!followPlayback && playbackCue && <button type="button" className="transport-follow" aria-label="回到播放位置" onClick={playback.resumeFollowing}>
+        {!followPlayback && playbackCue && <button type="button" className="transport-follow" aria-label={mobile ? "回到播放位置" : undefined} onClick={playback.resumeFollowing}>
           <LocateFixed size={mobile ? 18 : 13} aria-hidden />{!mobile && "回到播放位置"}</button>}
         {waveActions && sourceTrack?.sequenceOnly && (!mobile || showWave) && <WaveEditTools touch={mobile} actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
         <div className="transport-navigation">
           {waveformLoading && <span className="transport-waveform-status" role="status">正在读取波形…</span>}
           <div ref={setZoomHost} className="transport-zoom-host" />
-          <button type="button" className="editor-wave-button" aria-label={toggleLabel} title={toggleLabel} aria-expanded={showWave} onClick={() => {
+          <button type="button" className="editor-wave-button" aria-expanded={showWave} aria-label={mobile ? toggleLabel : undefined} title={mobile ? toggleLabel : undefined} onClick={() => {
             if (mobile && showWave) waveActions?.select(undefined);
             toggleWave();
           }}>
