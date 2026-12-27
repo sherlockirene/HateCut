@@ -1,4 +1,5 @@
 //! One project per listener. Only a single browser can redeem a link.
+mod edit;
 use crate::live::{Error, Result, Store};
 use axum::{
     Json, Router,
@@ -29,6 +30,7 @@ struct Access {
     key: String,
     paired: AtomicBool,
     active: AtomicBool,
+    changed: AtomicBool,
     start: Instant,
 }
 fn token() -> Result<String> {
@@ -107,6 +109,9 @@ async fn secure(mut response: axum::response::Response) -> axum::response::Respo
 fn routes(s: Shared) -> Router {
     Router::new()
         .route("/document", get(document))
+        .route("/preview", post(edit::preview))
+        .route("/edit", post(edit::edit))
+        .route("/changed", post(edit::changed))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))
         .route(
@@ -131,6 +136,7 @@ pub struct Link {
     fingerprint: String,
     qr: String,
     paired: bool,
+    changed: bool,
 }
 pub struct Server {
     handle: axum_server::Handle<SocketAddr>,
@@ -153,6 +159,7 @@ impl Server {
             key: token()?,
             paired: false.into(),
             active: true.into(),
+            changed: false.into(),
             start: Instant::now(),
         });
         let ip = if lan {
@@ -212,11 +219,13 @@ impl Server {
                 fingerprint,
                 qr,
                 paired: false,
+                changed: false,
             },
         })
     }
     pub fn info(&self) -> Link {
         Link {
+            changed: self.access.changed.swap(false, Ordering::AcqRel),
             paired: self.access.paired.load(Ordering::Acquire),
             ..self.link.clone()
         }

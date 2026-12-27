@@ -3,19 +3,24 @@ import { Smartphone } from "lucide-react";
 import { remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
 import "./RemoteDialog.css";
 
-export function RemoteDialog({ path }: { path: string }) {
+export function RemoteDialog({ path, onChange }: { path: string; onChange(): Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const refresh = useRef(onChange);
+  refresh.current = onChange;
   const active = useRef(false);
   useEffect(() => () => {
     if (active.current) void stopRemote();
   }, []);
   useEffect(() => {
-    if (!link || link.paired) return;
+    if (!link) return;
     const timer = setInterval(() => {
-      void remoteStatus().then(next => setLink(old => old?.url === link.url ? next : old));
+      void remoteStatus().then(next => {
+        if (next?.changed) void refresh.current().catch(() => setMessage("请重新打开项目同步文字"));
+        if (next?.paired !== link.paired) setLink(old => old?.url === link.url ? next : old);
+      }).catch(() => setMessage("读取共享状态失败"));
     }, 2000);
     return () => clearInterval(timer);
   }, [link]);

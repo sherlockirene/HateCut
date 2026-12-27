@@ -417,7 +417,7 @@ impl Store {
     }
 
     pub fn apply_text_delete(&self, plan: TextDeletePlan, desktop: bool) -> Result<TimelineView> {
-        self.apply_text_delete_edit(plan, desktop, None)
+        self.apply_text_delete_edit(plan, desktop, None, None)
     }
 
     pub fn apply_text_delete_once(
@@ -427,9 +427,17 @@ impl Store {
         id: &str,
         identity: &str,
     ) -> Result<serde_json::Value> {
-        self.apply_text_delete_edit(plan, desktop, Some((id, identity)))?;
+        self.apply_text_delete_edit(plan, desktop, Some((id, identity)), None)?;
         self.manuscript_operation(id, Some(identity))?
             .ok_or_else(|| Error::new("PROJECT_IO", "找不到这次删除的提交记录。"))
+    }
+
+    pub(crate) fn apply_remote_delete(
+        &self,
+        plan: TextDeletePlan,
+        revision: u64,
+    ) -> Result<TimelineView> {
+        self.apply_text_delete_edit(plan, true, None, Some(revision))
     }
 
     fn apply_text_delete_edit(
@@ -437,12 +445,16 @@ impl Store {
         plan: TextDeletePlan,
         desktop: bool,
         operation: Option<(&str, &str)>,
+        expected: Option<u64>,
     ) -> Result<TimelineView> {
         if self.0.canonicalize().ok().as_ref() != Some(&plan.project) {
             return Err(stale());
         }
         let actor = if desktop { "desktop" } else { "cli" };
         let snapshot = self.write_main_edit(actor, operation, |state, tx| {
+            if let Some(revision) = expected {
+                super::store::check_revision(&state.current, revision)?;
+            }
             let mut documents = BTreeMap::new();
             let mut sources = BTreeMap::new();
             let sequence = state

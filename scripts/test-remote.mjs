@@ -41,6 +41,24 @@ try {
   assert.equal(doc.words.map(w => w.text).join(""), "甲乙");
   assert(!JSON.stringify(doc).includes(folder));
   console.log("配对、拒绝重放、文字稿读取通过");
+  const audio = await send("preview", key, { revision: doc.revision, start: 0, end: 1000000 });
+  assert.equal(audio.status, 200);
+  assert.equal(Buffer.from(await audio.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
+  assert.equal((await send("preview", key, { revision: doc.revision, start: 0, end: 30000000 })).status, 400);
+  const edit = async (revision, action) => send("edit", key, { revision, ...action });
+  const del = { op: "delete", selection: [{ ...doc.words[0], from: 0, to: 1 }] };
+  assert.equal((await edit(doc.revision, del)).status, 200);
+  assert.equal((await edit(doc.revision, del)).status, 409);
+  const cut = await read();
+  assert.equal(cut.words.map(w => w.text).join(""), "乙");
+  assert.equal((await edit(cut.revision, { op: "undo" })).status, 200);
+  const undone = await read();
+  assert.equal(undone.words.length, 2);
+  assert.equal((await edit(undone.revision, { op: "redo" })).status, 200);
+  const redone = await read();
+  assert.equal((await edit(redone.revision, { op: "restore", id: redone.editTraces.find(t => t.kind === "delete").deleteId })).status, 200);
+  assert.equal((await read()).words.length, 2);
+  console.log("试听、精确删除、拒绝旧版本、撤销、重做、恢复通过");
 } finally {
   if (server && server.exitCode === null) {
     server.kill();

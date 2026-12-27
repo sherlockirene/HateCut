@@ -646,7 +646,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={mainMode && mainDocument && <><RemoteDialog key={path} path={path} /><ProjectSnapshots path={path} revision={mainDocument.revision}
+    versionControl={mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
