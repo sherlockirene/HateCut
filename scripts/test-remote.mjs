@@ -1,4 +1,5 @@
 // Use an isolated project and a synthetic tone. Never share an existing project.
+import { verifyUpload } from "./remote-upload.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -23,11 +24,18 @@ async function proxyFor(url) {
   execFileSync("openssl", ["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
     "-keyout",key,"-out",cert], { stdio: "ignore" });
   let dropped = false;
+  let lostUpload = false;
   const proxy = createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req,res) => {
     const upstream = request(new URL(url).origin + req.url, { method: req.method, headers: req.headers }, remote => {
       // Lose the first successful delete reply after commit. The UI must read the receipt.
       if (!dropped && req.url === "/edit" && remote.statusCode === 200) {
         dropped = true;
+        remote.resume();
+        res.destroy();
+        return;
+      }
+      if (!lostUpload && req.url === "/upload" && remote.statusCode === 200) {
+        lostUpload = true;
         remote.resume();
         res.destroy();
         return;
@@ -53,7 +61,7 @@ async function proxyFor(url) {
   await once(proxy, "listening");
   try {
     await browserTest("https://127.0.0.1:" + proxy.address().port + "/" + new URL(url).hash);
-    if (!longForm) assert(dropped);
+    if (!longForm) { assert(dropped); assert(lostUpload); }
   } finally {
     proxy.closeAllConnections();
     proxy.close();
@@ -751,9 +759,7 @@ async function smoke() {
     assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
     const upload = body => fetch(origin + "/upload", { method: "POST", headers: { "x-hatecut": key }, body });
     assert.equal((await upload("not audio")).status, 415);
-    const uploaded = await upload(readFileSync(process.env.HATECUT_TEST_SPEECH || input));
-    assert.equal(uploaded.status, 200);
-    const child = await uploaded.json();
+    const child = await verifyUpload(origin, key, readFileSync(process.env.HATECUT_TEST_SPEECH || input), send);
     assert(child.id && child.id !== root.id);
     const scoped = (route, body) => send(route, key, body, child.id);
     assert.equal((await scoped("document")).status, 200);

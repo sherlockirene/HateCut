@@ -13,3 +13,21 @@
   [data-remote] .editor-manuscript .document-page { padding-inline: 0; }
   [data-remote] .editor-manuscript { touch-action: pan-y; }
 }
+.remote-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 6px 24px var(--shadow);
+}
+.remote-progress progress { accent-color: var(--accent-fill); max-width: 32vw; }
+.remote-progress button {
+  color: var(--accent-text);
+  background: var(--surface-panel);
+  border: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+}

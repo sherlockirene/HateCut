@@ -21,6 +21,8 @@ impl Access {
             export: self.export.clone(),
             child: Default::default(),
             lease: Default::default(),
+            receipts: Default::default(),
+            speech_slots: self.speech_slots.clone(),
             uploaded,
             speech: Mutex::new(if uploaded { "running" } else { "idle" }),
         }))

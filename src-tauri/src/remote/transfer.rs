@@ -58,7 +58,13 @@ pub(super) async fn upload(
     State(s): State<Shared>,
     headers: HeaderMap,
     mut body: Body,
-) -> Http<Json<Value>> {
+) -> Http<(StatusCode, Json<Value>)> {
+    use upload_receipt::Outcome;
+    let reservation = match upload_receipt::reserve(&s, &headers)? {
+        Outcome::Done(id) => return Ok((StatusCode::OK, Json(json!({"id":id})))),
+        Outcome::Pending => return Ok((StatusCode::ACCEPTED, Json(json!({"state":"pending"})))),
+        Outcome::Start(ticket) => ticket,
+    };
     let permit = s
         .upload
         .clone()
@@ -116,7 +122,8 @@ pub(super) async fn upload(
     let file = raw.with_extension(format(&header)?);
     std::fs::rename(raw, &file).map_err(|_| IO)?;
     let original = s.clone();
-    let new = work(move || {
+    let id = work(move || {
+        let _permit = permit;
         if !original.path.is_dir() {
             original.store()?;
         }
@@ -126,13 +133,27 @@ pub(super) async fn upload(
         let (path, _) =
             Store::create_single_recording(folder.path(), &title, file).map_err(|_| INVALID)?;
         let access = original.project(path, true).map_err(|_| IO)?;
+        // Finish registration even if the response socket disappeared during creation.
+        let mut children = original.child.lock().unwrap();
+        if !original.valid() {
+            return Err(StatusCode::UNAUTHORIZED.into());
+        }
         let _ = folder.keep();
-        Ok(access)
+        let id = access.identity.clone();
+        children.push(access.clone());
+        reservation.commit(&id);
+        tokio::spawn(run_speech(access));
+        Ok(id)
     })
     .await?;
-    s.child.lock().unwrap().push(new.clone());
-    let result = json!({"id":new.identity});
-    tokio::task::spawn_blocking(move || {
+    Ok((StatusCode::OK, Json(json!({"id":id}))))
+}
+
+async fn run_speech(new: Shared) {
+    let Ok(permit) = new.speech_slots.clone().acquire_owned().await else {
+        return;
+    };
+    let _ = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let run = || -> Result<()> {
             Store::speech_handoff_models()?;
@@ -144,8 +165,8 @@ pub(super) async fn upload(
             Ok(()) => "done",
             Err(e) => e.code,
         };
-    });
-    Ok(Json(result))
+    })
+    .await;
 }
 pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {

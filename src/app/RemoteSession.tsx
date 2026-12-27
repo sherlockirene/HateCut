@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { activateBrowserAudio } from "../platform/browserPlayback";
 import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
-import { json, pairRemote, request } from "../platform/remoteSession";
+import { json, pairRemote } from "../platform/remoteSession";
 import type { ProjectEntry } from "../platform/projects";
 import SharedSourceEditor from "../features/editor/SharedSourceEditor";
 import ProjectHome from "../features/projects/ProjectHome";
+import { pendingUpload, sendRecording, uploadReceipt } from "../platform/remoteUpload";
 import "./remote.css";
 
 const host = hostCapabilities(false);
@@ -14,24 +15,52 @@ export default function RemoteSession() {
   const [project, setProject] = useState<ProjectEntry>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<number>();
+  const [retry, setRetry] = useState<{ input: File; id: string }>();
+  const [uncertain, setUncertain] = useState(false);
+  const transfer = useRef<ReturnType<typeof sendRecording> | undefined>(undefined);
+  const uploading = progress !== undefined;
+  const generation = useRef(0);
   const file = useRef<HTMLInputElement>(null);
   const load = useCallback(async () => {
+    if (transfer.current) return;
+    const version = ++generation.current;
+    let notice = "";
     try {
       await pairRemote();
+      if (version !== generation.current) return;
+      const id = sessionStorage.getItem(pendingUpload);
+      if (id) {
+        setUncertain(true);
+        const receipt = await uploadReceipt(id);
+        if (version !== generation.current) return;
+        if (receipt.state === "pending") throw Error("桌面仍在处理录音，请稍后确认。");
+        if (receipt.state === "done") {
+          sessionStorage.setItem(current, receipt.id);
+          setRetry(undefined);
+        } else notice = "上次上传没有完成，请重新上传。";
+        sessionStorage.removeItem(pendingUpload);
+        setUncertain(false);
+      }
       const list = await json<ProjectEntry[]>("", "projects");
+      if (version !== generation.current) return;
       setProjects(list);
       setProject(list.find(item => item.id === sessionStorage.getItem(current)));
-      setError("");
+      setError(notice);
     } catch (failure) {
-      setError((failure as Error).message);
+      if (version === generation.current) setError((failure as Error).message);
     } finally {
-      setLoading(false);
+      if (version === generation.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     void load();
     const expire = () => {
+      generation.current++;
+      sessionStorage.removeItem(pendingUpload);
+      setUncertain(false);
+      setRetry(undefined);
+      setLoading(false);
       sessionStorage.removeItem(current);
       setProject(undefined);
       setProjects([]);
@@ -56,27 +85,65 @@ export default function RemoteSession() {
     };
   }, [project]);
 
-  async function upload(input: File) {
+  async function upload(input: File, id: string = crypto.randomUUID()) {
     if (input.size > 512 * 1024 * 1024) return setError("请选择 512 MiB 以内的音频。");
-    setUploading(true);
+    if (transfer.current || sessionStorage.getItem(pendingUpload)) return;
+    const version = ++generation.current;
+    sessionStorage.setItem(pendingUpload, id);
+    setRetry(undefined);
+    setError("");
+    setProgress(0);
+    const task = transfer.current = sendRecording(input, id, setProgress);
     try {
-      const response = await request("", "upload", input, AbortSignal.timeout(1800000));
-      sessionStorage.setItem(current, (await response.json()).id);
-      await load();
+      const projectId = await task.done;
+      if (version !== generation.current) return;
+      sessionStorage.setItem(current, projectId);
+      sessionStorage.removeItem(pendingUpload);
     } catch (failure) {
-      setError((failure as Error).message);
+      if (version !== generation.current) return;
+      setProgress(101);
+      setRetry({ input, id });
+      try {
+        const receipt = await uploadReceipt(id);
+        if (version !== generation.current) return;
+        if (receipt.state === "pending") throw Error();
+        sessionStorage.removeItem(pendingUpload);
+        if (receipt.state === "missing") {
+          setError((failure as Error).message);
+          if ((failure as Error).name === "AbortError") setRetry(undefined);
+          return;
+        }
+        sessionStorage.setItem(current, receipt.id);
+        setRetry(undefined);
+      } catch {
+        if (version !== generation.current) return;
+        setUncertain(true);
+        setError("尚未确认上传结果，恢复连接后请先查询，避免重复创建。");
+        return;
+      }
     } finally {
-      setUploading(false);
+      transfer.current = undefined;
+      setProgress(undefined);
     }
+    await load();
   }
   return <HostContext.Provider value={host}>
     {project ? <SharedSourceEditor key={project.id} path={project.id} projectTitle={project.name} autoSpeech={false}
       onHome={() => { sessionStorage.removeItem(current); setProject(undefined); void load(); }} /> : <>
-      <ProjectHome projects={projects} error={error} loading={loading} creating={uploading}
+      <ProjectHome projects={projects} error={error} loading={loading} creating={uploading || uncertain}
         onReload={load} onImport={() => file.current?.click()}
         onOpen={async id => { sessionStorage.setItem(current, id); setProject(projects.find(item => item.id === id)); }}
         onManage={async () => { throw Error("请在桌面管理工程文件"); }} />
-      {uploading && <p className="remote-progress" role="status">正在上传并创建项目…</p>}
+      {(uploading || uncertain || retry) && <div className="remote-progress" role="status">
+        {progress !== undefined && (progress < 100 ? <>
+          <progress aria-label="上传进度" max={100} value={progress} /> 上传 {progress}%
+          <button onClick={() => transfer.current?.cancel()}>取消上传</button>
+        </> : progress === 100 ? "正在创建项目…" : "正在核对上传结果…")}
+        {!uploading && (uncertain ? <button onClick={load}>确认上传结果</button> : retry && <>
+          <button onClick={() => upload(retry.input, retry.id)}>重新上传</button>
+          <button onClick={() => setRetry(undefined)}>关闭</button>
+        </>)}
+      </div>}
       <input hidden ref={file} type="file" accept=".wav,.mp3,.m4a,.flac" onChange={event => {
         const input = event.target.files?.[0];
         event.target.value = "";

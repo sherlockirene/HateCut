@@ -13,6 +13,8 @@ export function pairRemote() {
       const response = await fetch("/pair", { method: "POST", headers: { "x-hatecut": pin }, signal: AbortSignal.timeout(12000) });
       if (!response.ok) throw Error("链接已使用或过期，请重新扫码。");
       session = await response.text();
+      sessionStorage.removeItem("hatecut.remote.upload");
+      sessionStorage.removeItem("hatecut.remote.project");
       sessionStorage.setItem(storage, session);
       history.replaceState(null, "", "/");
     }
@@ -20,13 +22,14 @@ export function pairRemote() {
   })().catch(error => { pairing = undefined; throw error; });
 }
 
+export function sessionHeaders(path: string) {
+  return { "x-hatecut": session, "x-project": path, "x-client": client, "content-type": "application/json" };
+}
+
 export async function request(path: string, route: string, data?: unknown, signal = AbortSignal.timeout(25000)) {
-  const file = data instanceof File;
   const response = await fetch("/" + route, {
     signal, method: data === undefined ? "GET" : "POST",
-    headers: { "x-hatecut": session, "x-project": path, "x-client": client,
-      ...(file ? { "x-filename": encodeURIComponent(data.name.replace(/\.[^.]+$/, "")) } : {}), "content-type": file ? "application/octet-stream" : "application/json" },
-    body: file ? data : JSON.stringify(data),
+    headers: sessionHeaders(path), body: JSON.stringify(data),
   });
   if (!response.ok) {
     const details = response.headers.get("content-type")?.includes("application/json")

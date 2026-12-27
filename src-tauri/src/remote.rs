@@ -5,6 +5,7 @@ pub mod lease;
 mod library;
 mod read;
 mod transfer;
+mod upload_receipt;
 use crate::live::{Error, Result, Store};
 use axum::{
     Json, Router,
@@ -37,6 +38,8 @@ struct Access {
     active: Arc<AtomicBool>,
     child: Mutex<Vec<Shared>>,
     lease: Mutex<lease::Lease>,
+    receipts: upload_receipt::Uploads,
+    speech_slots: Arc<tokio::sync::Semaphore>,
     uploaded: bool,
     speech: Mutex<&'static str>,
     render: Arc<tokio::sync::Semaphore>,
@@ -61,8 +64,10 @@ impl Access {
         self.active.load(Ordering::Acquire) && self.start.elapsed().as_secs() < 43200
     }
     fn store(&self) -> Http<Store> {
-        if !self.valid() || crate::agent::identity(&self.path).ok().as_ref() != Some(&self.identity)
-        {
+        if !self.valid() {
+            return Err(StatusCode::UNAUTHORIZED.into());
+        }
+        if crate::agent::identity(&self.path).ok().as_ref() != Some(&self.identity) {
             return Err(StatusCode::GONE.into());
         }
         Ok(Store::open(&self.path)?)
@@ -134,6 +139,7 @@ fn routes(s: Shared) -> Router {
         .route("/join", post(edit::join))
         .route("/export", post(transfer::export))
         .route("/upload", post(transfer::upload))
+        .route("/upload-status", post(upload_receipt::status))
         .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))
@@ -216,6 +222,8 @@ impl Server {
             active: Arc::new(true.into()),
             child: Default::default(),
             lease: Default::default(),
+            receipts: Default::default(),
+            speech_slots: Arc::new(tokio::sync::Semaphore::new(2)),
             uploaded: false,
             speech: Mutex::new("idle"),
             render: Arc::new(tokio::sync::Semaphore::new(2)),
