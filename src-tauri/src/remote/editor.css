@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  font: 16px/1.6 system-ui, sans-serif;
+  --material: color-mix(in srgb, currentColor 8%, transparent);
+}
+body { margin: 0 auto; max-width: 46rem; padding: 0 18px 14rem; }
+header, nav { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+header { padding: 20px 0; border-bottom: 1px solid var(--material); }
+header span, #hint, output { font-size: 14px; opacity: .8; }
+main { font-size: clamp(18px, 3vw, 21px); line-height: 2; overflow-wrap: anywhere; white-space: pre-wrap; }
+main span { cursor: pointer; scroll-margin-block: 25vh; }
+main span.active { background: var(--material); text-decoration: underline; }
+details { padding: 24px 0; }
+#cuts button { width: 100%; text-align: start; margin-top: 10px; overflow-wrap: anywhere; }
+footer {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto;
+  max-width: 46rem;
+  padding: 12px 12px max(16px, env(safe-area-inset-bottom));
+  backdrop-filter: blur(36px);
+  background: var(--material);
+  border-radius: 20px 20px 0 0;
+}
+nav + nav { margin-top: 10px; }
+input { min-width: 0; flex: 1; }
+button {
+  cursor: pointer;
+  border: 1px solid var(--material);
+  color: inherit;
+  background: var(--material);
+  border-radius: 13px;
+  padding: 8px 12px;
+  min-height: 44px;
+  font: inherit;
+  font-size: 15px;
+}
+button:disabled { opacity: .45; }
+button:focus-visible { outline: 2px solid currentColor; }
+output { font-variant-numeric: tabular-nums; }
+@media (max-width: 380px) {
+  button { padding-inline: 7px; }
+}
+main span.paragraph::before { content: ""; display: block; height: 1em; }

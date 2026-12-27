@@ -13,6 +13,40 @@ const cli = process.argv[2] ?? "src-tauri/target/debug/podcastctl";
 const args = ["--project", project];
 const run = (...commands) => JSON.parse(execFileSync(cli, [...args, ...commands], { timeout: 20000 })).result;
 let server;
+async function browserTest(url) {
+  const { chromium } = await import(process.env.HATECUT_BROWSER_DRIVER);
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true });
+    page.setDefaultTimeout(6500);
+    page.on("pageerror", error => console.error(error));
+    await page.goto(url);
+    await page.waitForSelector("#words span");
+    assert.equal(await page.locator("#words").textContent(), "甲乙");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator("#words span").first().tap();
+    await page.waitForFunction(() => +document.querySelector("#seek").value > 0.1);
+    await page.locator("#play").tap();
+    await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector("#words span").firstChild);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+    await page.locator("#remove").tap();
+    await page.waitForFunction(() => document.querySelector("#words").textContent === "乙");
+    await page.locator("summary").last().tap();
+    await page.locator("#cuts button").first().tap();
+    await page.waitForFunction(() => document.querySelector("#words").textContent === "甲乙");
+    await page.reload();
+    await page.waitForSelector("#words span");
+    console.log("窄屏、点字播放、删除、恢复、刷新重连通过");
+  } finally {
+    await browser.close();
+  }
+}
+
+async function smoke() {
 try {
   const input = join(folder, "test.wav");
   const subtitle = join(folder, "test.srt");
@@ -27,6 +61,7 @@ try {
   const [line] = await Promise.race([once(lines, "line"), once(server, "exit").then(() => { throw Error("服务提前退出"); })]);
   const { url } = JSON.parse(line).result;
   const { origin, hash } = new URL(url);
+  if (process.env.HATECUT_BROWSER_DRIVER) return await browserTest(url);
   const send = (path, secret, body) => fetch(origin + "/" + path, {
     headers: { "x-hatecut": secret, "content-type": "application/json" },
     method: body ? "POST" : "GET", body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
@@ -66,3 +101,5 @@ try {
   }
   rmSync(folder, { recursive: true, force: true });
 }
+}
+await smoke();

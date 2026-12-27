@@ -114,6 +114,7 @@ fn routes(s: Shared) -> Router {
         .route("/changed", post(edit::changed))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))
+        .route("/editor.css",get(|| async {([("content-type","text/css")],include_str!("remote/editor.css"))}))
         .route(
             "/",
             get(|| async { Html(include_str!("remote/index.html")) }),
