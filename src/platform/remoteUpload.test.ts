@@ -7,12 +7,12 @@ it("报告上传进度，取消中断发送且不重传文件", async () => {
   const send = vi.fn();
   const headers = new Map<string, string>();
   class Transfer {
-    upload = {} as XMLHttpRequestUpload;
+    upload: { onprogress?: (event: ProgressEvent) => void } = {};
     open() {}
     setRequestHeader(name: string, value: string) { headers.set(name, value); }
     send(file: File) {
       send(file);
-      this.upload.onprogress?.call(this.upload, { lengthComputable: true, loaded: 3, total: 4 } as ProgressEvent);
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 3, total: 4 } as ProgressEvent);
     }
     abort() { (this as unknown as XMLHttpRequest).onabort?.call(this as unknown as XMLHttpRequest, {} as ProgressEvent<XMLHttpRequest>); }
   }

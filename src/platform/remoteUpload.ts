@@ -1,7 +1,7 @@
 import { remoteFailure, sessionHeaders } from "./remoteSession";
 
 export const pendingUpload = "hatecut.remote.upload";
-type Receipt = { state: "missing" | "pending" } | { state: "done"; id: string };
+type Receipt = { state: "missing" } | { state: "pending" } | { state: "done"; id: string };
 
 // Query without resending bytes. A closed socket can outlive the upload handler.
 export async function uploadReceipt(id: string): Promise<Receipt> {
