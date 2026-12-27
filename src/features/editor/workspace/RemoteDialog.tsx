@@ -2,7 +2,7 @@ import { readRecentProjects, rememberRecentSource, sourcePrefix } from "../../pr
 import type { ProjectEntry } from "../../../platform/projects";
 import { useEffect, useRef, useState } from "react";
 import { EditLease } from "./EditLease";
-import { Smartphone } from "lucide-react";
+import { MonitorSmartphone } from "lucide-react";
 import { remoteAddresses, remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
 import "./RemoteDialog.css";
 
@@ -61,10 +61,11 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
       setBusy(false);
     }
   }
-  const title = link ? "网页访问已开启" : "网页访问";
+  const state = message ? "error" : link?.paired ? "paired" : link ? "waiting" : "idle";
+  const title = { idle: "网页访问", waiting: "等待设备配对", paired: "设备已配对", error: "网页访问异常" }[state];
   return <>
     {path && link?.paired && <EditLease path={path} />}
-    <button type="button" title={title} aria-label={title} className="editor-icon"
+    <button type="button" title={title} aria-label="网页访问" aria-description={title} aria-haspopup="dialog" data-sharing={state} className="editor-icon remote-trigger"
       onClick={() => {
         dialog.current?.showModal();
         setOptions(readRecentProjects().filter(item => item.id !== sourcePrefix + path));
@@ -73,7 +74,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
           setAddresses(options);
           setAddress(old => options.includes(old) ? old : options[0] ?? "");
         }).catch(() => setMessage("无法读取本机地址"));
-      }}><Smartphone size={16} />{link && "●"}</button>
+      }}><MonitorSmartphone size={17} aria-hidden /></button>
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
       <h2>{title}</h2>
       {!link ? <>
