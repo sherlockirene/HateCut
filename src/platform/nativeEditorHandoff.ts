@@ -32,7 +32,9 @@ export function copyEditorHandoff(path: string) {
   return invoke<void>("copy_codex_handoff", { path });
 }
 
-export function writeGuidePrompt(text: string) {
+export const writeGuidePrompt = writeClipboardText;
+
+export function writeClipboardText(text: string) {
   // The native App already includes the clipboard plugin. Guide samples need
   // write access only, and never have to read the clipboard or the project path.
   return isTauri() ? invoke<void>("plugin:clipboard-manager|write_text", { text }) : navigator.clipboard.writeText(text);

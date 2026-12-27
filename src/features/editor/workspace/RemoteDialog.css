@@ -1,26 +1,3 @@
-.remote-dialog {
-  width: min(380px, 85vw);
-  border: 1px solid var(--border-subtle);
-  border-radius: 18px;
-  padding: 24px;
-  color: var(--text-primary);
-  background: var(--surface-overlay);
-  white-space: normal;
-  line-height: 1.6;
-}
-.remote-dialog code { overflow-wrap: anywhere; }
-.remote-dialog img { display: block; margin: auto; }
-.remote-dialog input { display: block; width: 100%; margin: 12px 0; }
-.remote-dialog button {
-  background: var(--surface-panel);
-  padding: 8px 12px;
-  border-radius: 10px;
-  margin: 8px 8px 0 0;
-}
-.remote-dialog fieldset { max-height: 160px; overflow: auto; border: 1px solid var(--border-subtle); }
-.remote-dialog label { display: flex; align-items: center; gap: 8px; }
-.remote-dialog input[type="checkbox"] { width: auto; }
-
 button.editor-icon.remote-trigger {
   display: inline-grid;
   place-items: center;
@@ -41,3 +18,103 @@ button.remote-trigger[data-sharing="error"] { color: var(--error-text); }
   .remote-trigger[data-sharing="waiting"] svg { animation: sharing-wait 2s ease-in-out infinite; }
 }
 @keyframes sharing-wait { 50% { opacity: .52; } }
+
+dialog.remote-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 20px 24px 24px;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  box-shadow: 0 18px 54px var(--confirmation-shadow);
+  font: 13px/1.5 system-ui, sans-serif;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.remote-dialog::backdrop { background: var(--confirmation-shadow); backdrop-filter: blur(5px); }
+.remote-dialog :is(header, .remote-row, .remote-actions, label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.remote-dialog h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.remote-dialog h3 { margin: 8px 0 4px; font-size: 17px; }
+.remote-dialog strong { font-weight: 550; }
+.remote-dialog p { margin: 6px 0 12px; color: var(--text-muted); font-size: 12px; }
+.remote-dialog p[role="alert"] { color: var(--error-text); margin: 10px 0 0; }
+.remote-dialog code { font: 12px/1.5 ui-monospace, monospace; user-select: text; }
+.remote-dialog time { font-variant-numeric: tabular-nums; }
+dialog.remote-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+dialog.remote-dialog button:hover:enabled { background: var(--surface-hover); }
+dialog.remote-dialog button:disabled { opacity: .55; cursor: default; }
+dialog.remote-dialog header button { width: 30px; padding: 0; border-radius: 50%; color: var(--text-muted); background: transparent; }
+dialog.remote-dialog button.remote-text { color: var(--accent-text); background: transparent; padding: 3px 6px; font-size: 12px; }
+.remote-dialog :is(input, select, summary, button):focus-visible { outline: 2px solid var(--text-muted); outline-offset: 2px; }
+.remote-tabs { display: flex; border-radius: 11px; padding: 3px; margin: 16px 0; background: var(--surface-panel); }
+dialog.remote-dialog .remote-tabs button { flex: 1; padding: 4px; color: var(--text-muted); background: transparent; }
+dialog.remote-dialog .remote-tabs button[aria-pressed="true"] {
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.remote-files {
+  max-height: min(188px, 30dvh);
+  overflow-y: auto;
+  padding: 5px;
+  background: var(--surface-control);
+  border-radius: 12px;
+  margin: 6px 0 10px;
+}
+.remote-files label { min-height: 34px; padding: 0 8px; border-radius: 7px; cursor: pointer; color: var(--text-muted); font-size: 12px; }
+.remote-files label:hover { background: var(--surface-hover); }
+.remote-files span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-primary); font-size: 13px; }
+.remote-files input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent-fill); }
+.remote-dialog :is(input[type="url"], input[type="search"], select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 5px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--surface-control);
+  font: inherit;
+}
+.remote-dialog select { width: auto; }
+.remote-dialog details { border-top: 1px solid var(--border-subtle); padding: 10px 0; }
+.remote-dialog summary { cursor: pointer; color: var(--text-muted); }
+.remote-dialog summary:hover { color: var(--text-primary); }
+.remote-dialog details[open] summary { margin-bottom: 8px; }
+.remote-hero { text-align: center; padding: 12px 0 18px; }
+.remote-hero > svg { color: var(--accent-text); }
+.remote-hero img { display: block; margin: 8px auto; width: min(208px, 100%); height: auto; border-radius: 12px; }
+.remote-hero .remote-actions { justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+dialog.remote-dialog :is(.remote-primary, .remote-stop) { width: 100%; min-height: 38px; margin-top: 12px; font-weight: 550; border-radius: 10px; }
+dialog.remote-dialog .remote-primary { background: var(--accent-fill); color: var(--accent-contrast); }
+dialog.remote-dialog .remote-primary:hover:enabled { background: var(--accent-fill-hover); }
+dialog.remote-dialog .remote-stop { color: var(--error-text); background: var(--error-fill); }
+dialog.remote-dialog .remote-stop:hover:enabled { background: var(--confirmation-danger-hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .remote-dialog[open] section { animation: sharing-reveal 160ms ease-out; }
+}
+@keyframes sharing-reveal { from { opacity: 0; transform: translateY(4px); } }

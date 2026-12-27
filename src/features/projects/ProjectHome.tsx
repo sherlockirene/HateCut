@@ -193,7 +193,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
           {onConnectCodex && host?.appUpdates !== false && <UpdateDialog disabled={creating || busy || Boolean(menu || confirmation || rename)} />}
           {onConnectCodex && <ComponentManager welcomeReference={!creating && host?.referenceModels !== false} />}
           {onConnectCodex && <StorageDialog canUninstall={host?.storageUninstall} readOnly={host?.storageCleanup === false} disabled={busy || creating || Boolean(loading)} projects={projects} onRefresh={onReload} />}
-          {host?.desktop && <RemoteDialog path="" onChange={async () => onReload?.()} />}
+          {host?.desktop && <RemoteDialog path="" onOpen={id => void act(() => onOpen(id))} onChange={async () => onReload?.()} />}
           <AppearanceControl compact />
           {onConnectCodex && <div className="project-codex-tools">
             {skillVersion ? <SkillVersionPopover actions={skillVersion} disabled={busy || creating}
