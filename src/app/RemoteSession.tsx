@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { activateBrowserAudio } from "../platform/browserPlayback";
 import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
 import { json, pairRemote, request } from "../platform/remoteSession";
 import type { ProjectEntry } from "../platform/projects";
@@ -43,6 +44,17 @@ export default function RemoteSession() {
       window.removeEventListener("online", load);
     };
   }, [load]);
+
+  useEffect(() => {
+    if (!project) return;
+    const activate = () => activateBrowserAudio();
+    document.addEventListener("touchend", activate, { capture: true, passive: true });
+    document.addEventListener("click", activate, true);
+    return () => {
+      document.removeEventListener("touchend", activate, true);
+      document.removeEventListener("click", activate, true);
+    };
+  }, [project]);
 
   async function upload(input: File) {
     if (input.size > 512 * 1024 * 1024) return setError("请选择 512 MiB 以内的音频。");

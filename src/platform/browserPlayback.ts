@@ -12,6 +12,42 @@ type Output = {
 };
 let context: AudioContext | undefined;
 let active: Output | undefined;
+type MediaSession = { type: string };
+let restoreSession: (() => void) | undefined;
+
+function audioOutput() {
+  if (context && context.state !== "closed") return context;
+  const session = (globalThis.navigator as Navigator & { audioSession?: MediaSession })?.audioSession;
+  if (session && !restoreSession) {
+    const previous = session.type;
+    try {
+      session.type = "playback";
+      restoreSession = () => { if (session.type === "playback") session.type = previous; };
+    } catch { /* Optional on WebKit. Keep the standard Web Audio path. */ }
+  }
+  context = new AudioContext();
+  return context;
+}
+
+// Run before any async project refresh can consume the gesture.
+export function activateBrowserAudio() {
+  try {
+    const ctx = audioOutput();
+    if (ctx.state !== "running") void Promise.resolve(ctx.resume()).catch(() => {});
+  } catch { /* start() reports failures through the normal playback controls. */ }
+}
+
+async function resume(ctx: AudioContext) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const blocked = Error("浏览器未启动音频，请回到前台并再次轻点播放。");
+  try {
+    await Promise.race([ctx.resume(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(blocked), 3000);
+    })]);
+    if (ctx.state && ctx.state !== "running") throw blocked;
+  } catch { throw blocked; }
+  finally { clearTimeout(timer); }
+}
 const buffers = new Map<string, AudioBuffer>();
 const windowUs = 6_000_000;
 
@@ -19,6 +55,10 @@ export function status(id: number): PlaybackStatus | null {
   if (!active || active.id !== id) return null;
   const { queued, state } = active;
   const now = context?.currentTime ?? 0;
+  if (state.phase === "playing" && context?.state && context.state !== "running") {
+    state.phase = "failed";
+    state.error = Error("音频输出已中断，请再次轻点播放。");
+  }
   for (const part of queued) {
     if (part.when > now) break;
     state.positionUs = Math.min(part.end, part.start + Math.round((now - part.when) * 1e6));
@@ -41,6 +81,7 @@ export function clearBrowserAudio() {
   buffers.clear();
   void context?.close();
   context = undefined;
+  try { restoreSession?.(); } finally { restoreSession = undefined; }
 }
 
 async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end: number, signal: AbortSignal) {
@@ -49,19 +90,24 @@ async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end
   const key = JSON.stringify([path, plan.audioRevision, start, end, compressed]);
   const hit = buffers.get(key);
   if (hit) return hit;
-  const decode = async (compressed: boolean) => {
-    const res = await request(path, "preview", { revision: plan.revision, start, end, compressed },
+  const decode = async (opus: boolean): Promise<AudioBuffer> => {
+    const res = await request(path, "preview", { revision: plan.revision, start, end, compressed: opus },
       AbortSignal.any([signal, AbortSignal.timeout(20000)]));
-    return ctx.decodeAudioData(await res.arrayBuffer());
+    const bytes = await res.arrayBuffer();
+    signal.throwIfAborted();
+    let buffer: AudioBuffer;
+    try {
+      buffer = await ctx.decodeAudioData(bytes);
+    } catch {
+      signal.throwIfAborted();
+      if (opus) return decode(false);
+      throw Error("浏览器无法解码试听音频，请刷新页面后重新播放。");
+    }
+    if (opus && Math.abs(buffer.duration - (end - start) / 1e6) > .002) return decode(false);
+    console.debug("[HateCut] 试听", res.headers?.get("content-type"), buffer.duration, ctx.state);
+    return buffer;
   };
-  let buffer: AudioBuffer;
-  try {
-    buffer = await decode(compressed);
-    if (Math.abs(buffer.duration - (end - start) / 1e6) > .002 && compressed) buffer = await decode(false);
-  } catch (error) {
-    if (signal.aborted || !compressed || !(error instanceof DOMException) || error.name !== "EncodingError") throw error;
-    buffer = await decode(false);
-  }
+  const buffer = await decode(compressed);
   signal.throwIfAborted();
   buffers.set(key, buffer);
   if (buffers.size > 8) buffers.delete(buffers.keys().next().value!);
@@ -70,7 +116,8 @@ async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end
 
 async function schedule(ctx: AudioContext, input: StartPlayback, output: Output, limit: number) {
   const { signal } = output.abort;
-  await ctx.resume();
+  await resume(ctx);
+  if (signal.aborted) return;
   let head = input.request.startUs;
   let next = 0;
   while (head < limit && !signal.aborted) {
@@ -86,6 +133,8 @@ async function schedule(ctx: AudioContext, input: StartPlayback, output: Output,
     output.queued.push({ node, start: head, end, when });
     output.state.phase = "playing";
     node.onended = () => {
+      node.disconnect();
+      if (signal.aborted || output.state.phase === "failed") return;
       output.queued = output.queued.filter(item => item.node !== node);
       output.state.positionUs = end;
       if (end === limit) output.state.phase = "finished";
@@ -103,12 +152,13 @@ export function start(input: StartPlayback) {
   if (!doc || input.assetId) return Promise.reject(Error("请在主序列中试听"));
   const limit = Math.min(input.request.endUs ?? Infinity, Math.round(doc.timeline.sampleCount * 1e6 / doc.timeline.sampleRate));
   if (input.request.startUs >= limit) return Promise.reject(Error("已到达音频末尾"));
-  context ??= new AudioContext();
+  const ctx = audioOutput();
   const output: Output = { id: input.id, abort: new AbortController(), queued: [],
     state: { phase: "preparing", positionUs: input.request.startUs, revision: input.request.revision, caching: [] } };
   active = output;
-  void schedule(context, input, output, limit).catch(error => {
+  void schedule(ctx, input, output, limit).catch(error => {
     if (!output.abort.signal.aborted) {
+      console.debug("[HateCut] 播放失败", ctx.state, error?.name);
       output.state.phase = "failed";
       output.state.error = error?.code === "PROJECT_CHANGED" ? { code: "VERSION_CONFLICT" } : error;
     }

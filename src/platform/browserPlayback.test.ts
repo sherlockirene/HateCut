@@ -63,3 +63,22 @@ it("停止时中断请求，不让迟到的音频再次发声", async () => {
   expect(play).not.toHaveBeenCalled();
   expect(status(1)).toBeNull();
 });
+
+it("压缩解码抛出普通异常也回退 WAV", async () => {
+  decode.mockRejectedValueOnce(new TypeError("unsupported"));
+  await run(1);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledOnce(), { timeout: 400 });
+  expect(request.mock.calls.map(call => call[2].compressed)).toEqual([true, false]);
+});
+
+it("音频仍被挂起时不能报告正在播放", async () => {
+  vi.stubGlobal("AudioContext", class {
+    state = "suspended";
+    resume() {}
+    close() {}
+  });
+  await run(1);
+  await vi.waitFor(() => expect(status(1)?.phase).toBe("failed"));
+  expect(request).not.toHaveBeenCalled();
+  expect(status(1)?.error).toMatchObject({ message: expect.stringContaining("播放") });
+});
