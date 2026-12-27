@@ -266,10 +266,11 @@ export default function App({
     setNotice("已定位剪口。在底部波形试听，再手动选择范围。");
   }
 
-  const selectedEnd = !playing && chosen.length ? chosen[backward ? 0 : chosen.length - 1] : undefined;
+  const scrubbing = playback.seekPreview !== undefined;
+  const selectedEnd = !sourceTrack?.sequenceOnly && !scrubbing && !playing && chosen.length ? chosen[backward ? 0 : chosen.length - 1] : undefined;
   const caretId = selectedEnd ?? playbackCue?.id;
   const caretKind = selectedEnd ? backward ? "located" : "gap"
-    : !playing && caretId && currentPosition >= clipOf(caretId)?.end ? "gap" : playbackCue?.kind;
+    : !playing && caretId && playback.displayPosition >= clipOf(caretId)?.end ? "gap" : playbackCue?.kind;
   const commands = useDraftCommands({ selection, view, edit, place, sourceTrack, waveActions, apply, setNotice });
   const move = useManuscriptMove({
     selection, order, groups, place, clipOf, sourceTrack, waveActions, editing: view === "edit",
@@ -429,7 +430,7 @@ export default function App({
                   else sourceTrack.seek(clipOf(id).end);
                 } : undefined}
                 playbackId={caretId} playbackKind={caretKind}
-                playing={playing} followPlayback={followPlayback && !annotations.editing} timelineSeek={timelineSeek}
+                playing={playing} scrubbing={scrubbing} followPlayback={(scrubbing || followPlayback) && !annotations.editing} timelineSeek={timelineSeek}
                 onSuspendFollowing={pauseFollowing}
                 onRange={(left, right, extend, ranged, slices, reversed) => {
                   const touchSelection = Boolean(layout.compact && sourceTrack?.sequenceOnly && ranged);

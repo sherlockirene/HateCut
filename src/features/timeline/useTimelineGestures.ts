@@ -12,11 +12,15 @@ export function useTimelineGestures(
   onSeek: (time: number) => void,
   onRange?: (range?: Span) => void,
   mobile = false,
+  scrub?: { time?: number; preview(time?: number): void },
 ) {
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const [seekPreview, setSeekPreview] = useState<number>();
+  const [localPreview, setLocalPreview] = useState<number>();
+  const seekPreview = scrub ? scrub.time : localPreview;
+  const setSeekPreview = scrub?.preview ?? setLocalPreview;
+  useEffect(() => () => setSeekPreview(undefined), [setSeekPreview, duration, expanded, mobile]);
   const [rangePreview, setRangePreview] = useState<Span>();
   const [zoom, setZoom] = useState(1);
   const pendingZoom = useRef<{ scale: number; scroll: number } | undefined>(undefined);

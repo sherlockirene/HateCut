@@ -30,6 +30,7 @@ export function clockLabel(seconds: number, compact = false) {
 
 type Props = {
   compactSequence?: boolean;
+  scrub?: { time?: number; preview(time?: number): void };
   zoomHost?: HTMLElement | null;
   tracks?: SourceTrack;
   duration: number;
@@ -48,9 +49,9 @@ type Props = {
   onDeleteRange?: () => void;
 };
 
-export default function WorkspaceTimeline({ compactSequence, tracks, duration, cursor, levels, expanded, auditioning, onSelect, onSolo, onSeek, onSetPrimary, range, onRange, sequence, draggedAsset, onDeleteRange, zoomHost }: Props) {
+export default function WorkspaceTimeline({ scrub, compactSequence, tracks, duration, cursor, levels, expanded, auditioning, onSelect, onSolo, onSeek, onSetPrimary, range, onRange, sequence, draggedAsset, onDeleteRange, zoomHost }: Props) {
   const { viewport, canvas, position, seekPreview, rangePreview, zoom, changeZoom, visibleWindow, slider, cancel } =
-    useTimelineGestures(duration, cursor, expanded, onSeek, onRange, compactSequence);
+    useTimelineGestures(duration, cursor, expanded, onSeek, onRange, compactSequence, scrub);
   const shownRange = rangePreview ?? range;
   const ticks = rulerTicks(duration, visibleWindow.width * zoom, visibleWindow.scroll, visibleWindow.width);
   const preciseTicks = ticks.some((tick) => tick % 1 !== 0);

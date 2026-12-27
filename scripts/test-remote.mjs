@@ -143,6 +143,20 @@ async function browserTest(url) {
     assert.equal(await body.evaluate(el => el.isContentEditable), true);
     assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
     await words("甲乙丙丁戊己庚");
+    const marker = body.locator("[data-playhead]");
+    // Check before releasing the mouse. A successful seek after release alone
+    // does not prove the manuscript and the preview clock move together.
+    const desktopRuler = await page.locator(".track-ruler").boundingBox();
+    const rulerY = desktopRuler.y + desktopRuler.height / 2;
+    await page.mouse.move(desktopRuler.x + desktopRuler.width * .05, rulerY);
+    await page.mouse.down();
+    await page.mouse.move(desktopRuler.x + desktopRuler.width * .54, rulerY);
+    await page.waitForFunction(() => document.querySelector(".transport-time strong")?.textContent.startsWith("00:07."), null, { timeout: 1600 });
+    await page.waitForFunction(() => document.querySelector("[data-playhead]")?.textContent === "己", null, { timeout: 1500 });
+    await page.mouse.move(desktopRuler.x + desktopRuler.width * .25, rulerY);
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector(".transport-time strong")?.textContent.startsWith("00:03."));
+    await page.waitForFunction(() => document.querySelector("[data-playhead]")?.textContent === "乙丙丁", null, { timeout: 1500 });
     // Inject a late browser selection while our handles or drag own the gesture.
     async function staleSelection() {
       await body.evaluate(root => {
@@ -175,6 +189,8 @@ async function browserTest(url) {
     await page.waitForFunction(() => window.audioSignal === true);
     await page.waitForFunction(() => document.querySelector('.transport-play[aria-label="暂停播放"]'));
     await page.waitForFunction(() => /00:0[78]\.\d{3}/.test(document.querySelector(".transport-time strong").title), null, { timeout: 12500 });
+    await page.waitForFunction(() => ["己", "庚"].includes(document.querySelector("[data-playhead]")?.textContent),
+      null, { timeout: 1000 });
     // Long press during playback must stop it, without seeking or starting another preview.
     const touch = await page.context().newCDPSession(page);
     async function press(point, type) {
@@ -448,10 +464,28 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
     await browse();
     const prior = await time();
+    const originalMarker = await marker.textContent();
+    await scrollExtent(true);
+    await pane.evaluate(el => el.scrollTop = 320);
+    const readingTop = await pane.evaluate(el => el.scrollTop);
+    assert(readingTop > 200);
+    const rulerBox = await page.locator(".track-ruler").boundingBox();
+    const seekPoint = fraction => ({ x: rulerBox.x + rulerBox.width * fraction, y: rulerBox.y + 12 });
+    await press(seekPoint(.28), "touchStart");
+    await press(seekPoint(.07), "touchMove");
+    await page.waitForFunction(() => document.querySelector(".transport-time strong")?.textContent.startsWith("00:00."), null, { timeout: 1500 });
+    await page.waitForFunction(() => document.querySelector("[data-playhead]")?.textContent === "甲" &&
+      document.querySelector(".editor-manuscript").scrollTop < 100, null, { timeout: 1500 });
+    await press(null, "touchCancel");
+    await page.waitForFunction(old => document.querySelector(".transport-time strong")?.title === old, prior);
+    await page.waitForFunction(top => document.querySelector(".editor-manuscript").scrollTop === top, readingTop, { timeout: 1500 });
+    assert.equal(await marker.textContent(), originalMarker);
+    await scrollExtent(false);
     await page.locator(".track-lane.active").tap({ position: { x: 20, y: 14 } });
     assert.equal(await time(), prior);
     await gesture("seek", [.12], [.24]);
     assert.notEqual(await time(), prior);
+    await page.waitForFunction(() => document.querySelector("[data-playhead]")?.textContent === "乙丙丁", null, { timeout: 1500 });
     await page.getByLabel("设选区起点", { exact: true }).tap();
     await gesture("seek", [.38], [.62]);
     await page.getByLabel("设选区终点", { exact: true }).tap();
@@ -492,7 +526,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("迷你播放条、选区避让、双指缩放、平移、时间尺定位、I/O 选段与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、七轨纵向浏览、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
+    console.log("桌面及触摸播放头联动、取消恢复、迷你播放条、选区避让、双指缩放、平移、时间尺定位、I/O 选段与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、七轨纵向浏览、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }

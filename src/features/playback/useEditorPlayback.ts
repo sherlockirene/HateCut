@@ -51,6 +51,7 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
     if (!startAtSource || !trackControl) return 0;
     return sequencePosition(editSpans(initialEdit.order.map((id) => ({ ...clipOf(id), id })), initialEdit), startAtSource, 0);
   });
+  const [seekPreview, setSeekPreview] = useState<number>();
   const [timelineSeek, setTimelineSeek] = useState(0);
   const [followPlayback, setFollowPlayback] = useState(true);
   const pauseFollowing = useCallback(() => setFollowPlayback(false), []);
@@ -103,7 +104,10 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
     return cues.sort((a, b) => a.end - b.end);
   }, [order, clipOf, edit.deleted, view, source.start, nativeCuePositions, nativeSequence, sourceAudition, speechCues]);
 
-  const playbackPosition = originalPosition ?? (!sourceTrack && audio.playing ? audio.position : currentPosition);
+  // Scrubbing only projects a time into the UI. Never feed it to the player
+  // or use it as a resume point until the gesture commits.
+  const displayPosition = seekPreview ?? currentPosition;
+  const playbackPosition = seekPreview ?? originalPosition ?? (!sourceTrack && audio.playing ? audio.position : currentPosition);
   const playbackCue = nativeSequence && sourceTrack?.auditionVersion
     ? undefined : transcriptPlaybackAt(playbackCues, playbackPosition, playing);
 
@@ -122,12 +126,14 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
     if (selection.coarseSelection) { setNotice("所选文字缺少精确时间，请选择完整的对齐单元。"); return; }
     const resume = pausedSelection.current === key && currentPosition > start && currentPosition < end;
     pausedSelection.current = undefined;
+    setFollowPlayback(true);
     sourceTrack.play(resume ? currentPosition : start, end);
   }
 
   function seekSelection(id: string, keepPlayback: boolean) {
     pausedSelection.current = undefined;
     if (keepPlayback) { pauseFollowing(); return; }
+    if (nativeSequence) setFollowPlayback(true);
     audio.stop();
     if (sourceTrack) {
       if (sourceTrack.sequenceOnly || !sourceTrack.seekSource) sourceTrack.seek(boundary(id));
@@ -222,11 +228,14 @@ export function useEditorPlayback({ media, isActive, sourceTrack, trackControl, 
   }
 
   return {
-    currentPosition, total, ready, playing, trackStatus, levels, playbackCue, followPlayback, timelineSeek,
+    currentPosition, displayPosition, seekPreview, setSeekPreview, total, ready, playing, trackStatus, levels, playbackCue, followPlayback, timelineSeek,
     tracks: trackControl ? { ...trackControl, waveforms: arrangedWaveforms } : tracks,
     auditioning: Boolean(sourceTrack?.playing || trackControl?.playing), previewKind: audio.playing,
     error: audio.error, stop: audio.stop, hasEditedAudio: editedSpans.length > 0 || Boolean(nativeSequence && speechCues?.length),
-    playFromWord: (id: string) => sourceTrack?.play(boundary(id)),
+    playFromWord(id: string) {
+      setFollowPlayback(true);
+      sourceTrack?.play(boundary(id));
+    },
     playSelection, playSequence, preview, download, seek, seekSelection, selectTrack, soloTrack, resumeFollowing,
     pauseFollowing, positionAfterEdit, positionForView,
   };

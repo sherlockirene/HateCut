@@ -64,6 +64,7 @@ type Props = {
   playbackId?: string;
   playbackKind?: TranscriptPlaybackKind;
   followPlayback?: boolean;
+  scrubbing?: boolean;
   onSuspendFollowing: () => void;
   onVisibleText?(id: string): void;
   playing?: boolean;
@@ -356,7 +357,8 @@ export default function TranscriptSurface(props: Props) {
     };
   }, [editor, props.blocks, props.transcriptionGaps, props.headingAnchor]);
 
-  const { playbackId, playbackKind, playing, followPlayback, timelineSeek } = props;
+  const { playbackId, playbackKind, playing, followPlayback, timelineSeek, scrubbing } = props;
+  const beforeScrub = useRef<{ top: number; seek?: number } | undefined>(undefined);
   useEffect(() => {
     if (!editor) return;
     const tools = props.onCaret && props.onParagraphAtCaret && !playing && !props.selected.length && !selectedTrace && !cutEndpoint;
@@ -372,12 +374,23 @@ export default function TranscriptSurface(props: Props) {
   }, [editor, props.blocks, playbackId, playbackKind, playing, props.selected.length, selectedTrace, cutEndpoint]);
 
   useEffect(() => {
-    if (!editor || !followPlayback || selecting.current) return;
-    const explicit = timelineSeek !== undefined && timelineSeek !== followedSeek.current;
-    if (!explicit && !playing) return;
-    const marker = editor.view.dom.querySelector("[data-playhead]");
+    if (!editor || selecting.current) return;
     const scroller = editor.view.dom.closest(".editor-manuscript");
-    if (!marker || !scroller) return;
+    if (!scroller) return;
+    if (!scrubbing && beforeScrub.current) {
+      const previous = beforeScrub.current;
+      beforeScrub.current = undefined;
+      if (previous.seek === timelineSeek) {
+        scrollDestination.current = previous.top;
+        scroller.scrollTop = previous.top;
+      }
+    }
+    if (!followPlayback) return;
+    if (scrubbing) beforeScrub.current ??= { top: scroller.scrollTop, seek: timelineSeek };
+    const explicit = timelineSeek !== undefined && timelineSeek !== followedSeek.current;
+    if (!explicit && !playing && !scrubbing) return;
+    const marker = editor.view.dom.querySelector("[data-playhead]");
+    if (!marker) return;
     if (explicit) followedSeek.current = timelineSeek;
     const { top, bottom } = scroller.getBoundingClientRect();
     const range = marker.getBoundingClientRect();
@@ -388,7 +401,7 @@ export default function TranscriptSurface(props: Props) {
       scrollDestination.current = next;
       scroller.scrollTo({ top: next, behavior: "instant" });
     }
-  }, [editor, props.blocks, playbackId, playing, followPlayback, timelineSeek]);
+  }, [editor, props.blocks, playbackId, playing, followPlayback, timelineSeek, scrubbing]);
 
   useEffect(() => {
     const scroller = editor?.view.dom.closest(".editor-manuscript");

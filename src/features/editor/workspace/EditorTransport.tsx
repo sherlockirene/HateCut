@@ -27,7 +27,7 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
   const [zoomHost, setZoomHost] = useState<HTMLDivElement | null>(null);
   const mobile = Boolean(compact && sourceTrack?.sequenceOnly);
   const mini = mobile && !showWave;
-  const current = Math.min(currentPosition, total);
+  const current = Math.min(playback.displayPosition, total);
   const toggleLabel = showWave ? "折叠波形" : "展开波形";
   const playbackLabel = sourceTrack?.preparing ? "取消缓存并停止" : playing ? "暂停播放" : "播放当前音频";
   return (
@@ -69,7 +69,7 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
       </div>
       <div className="editor-timeline-scroll">
         {waveActions && sourceTrack && !sourceTrack.sequenceOnly && <WaveEditTools actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
-        <WorkspaceTimeline compactSequence={mobile} zoomHost={zoomHost} sequence={sequenceTimeline} draggedAsset={draggedAsset} range={waveActions?.range}
+        <WorkspaceTimeline compactSequence={mobile} scrub={{ time: playback.seekPreview, preview: playback.setSeekPreview }} zoomHost={zoomHost} sequence={sequenceTimeline} draggedAsset={draggedAsset} range={waveActions?.range}
           onDeleteRange={waveActions?.busy ? undefined : waveActions?.remove}
           onRange={waveActions && !mobile ? (range) => {
             if (range && sequenceTimeline) dismissSelection();
