@@ -1,3 +1,4 @@
+import { useTranscriptSelectionGuard } from "./useTranscriptSelectionGuard";
 import { transcriptSlices } from "./transcriptRange";
 import TouchRange from "./TouchRange";
 import type { SourceEmotion } from "../../../shared/workspace";
@@ -145,6 +146,7 @@ export default function TranscriptSurface(props: Props) {
   useEffect(() => () => window.clearTimeout(hoverTimeout.current), []);
   const [caretMenu, setCaretMenu] = useState(false);
   const [drawing, setDrawing] = useState(false);
+  const [traceTools, setTraceTools] = useState<HTMLDivElement | null>(null);
   const [selectedTrace, setSelectedTrace] = useState<{
     id: string; end?: MoveEnd; line?: number; selection?: { start: number; end: number };
   }>();
@@ -192,11 +194,15 @@ export default function TranscriptSurface(props: Props) {
     const marker = boundary(range.startContainer) ?? boundary(range.endContainer);
     const id = marker?.dataset.traceId;
     if (!id || !editor.view.dom.contains(range.startContainer) || !editor.view.dom.contains(range.endContainer)) return false;
+    return selectTraceRange(id, editor.view.posAtDOM(range.startContainer, range.startOffset),
+      editor.view.posAtDOM(range.endContainer, range.endOffset));
+  }
+
+  function selectTraceRange(id: string, from: number, to: number) {
     const at = positions.current.getTrace(id);
-    if (!at) return false;
-    const from = editor.view.posAtDOM(range.startContainer, range.startOffset);
-    const to = editor.view.posAtDOM(range.endContainer, range.endOffset);
+    if (!editor || !at) return false;
     if (from < at.from || to > at.to || from >= to) return false;
+    rememberRange(from, to);
     const text = editor.state.doc.textBetween(from, to);
     if (!text) return false;
     const start = [...editor.state.doc.textBetween(at.from, from)].length;
@@ -279,6 +285,7 @@ export default function TranscriptSurface(props: Props) {
       },
     },
   });
+  const rememberRange = useTranscriptSelectionGuard(editor);
 
   const nearby = useNearbyParagraphs(editor, props.prioritizeViewport);
   useEffect(() => {
@@ -523,6 +530,7 @@ export default function TranscriptSurface(props: Props) {
       const end = Math.max(anchor, head);
       const slices = transcriptSlices(editor.state.doc, start, end);
       if (slices.length) {
+        rememberRange(start, end);
         setSelectedTrace(undefined);
         setCutEndpoint(undefined);
         current.current.onRange(slices[0].id, slices[slices.length - 1].id, event.shiftKey, true, slices, head < anchor);
@@ -686,7 +694,7 @@ export default function TranscriptSurface(props: Props) {
         }
       }}
       onPointerDownCapture={(event) => {
-        if (props.onTouchPlay && event.pointerType === "touch" && event.target instanceof Element && event.target.closest("[data-piece]")) {
+        if (props.onTouchPlay && event.pointerType === "touch" && event.target instanceof Element && event.target.closest('[data-piece], [data-edit-trace="delete"] del')) {
           suppressMouseUp.current = true;
           return;
         }
@@ -742,7 +750,9 @@ export default function TranscriptSurface(props: Props) {
     <>
       {manuscript}
       {editor && props.onTouchPlay && <TouchRange editor={editor} positions={positions.current} selected={props.selected}
-        partial={props.partialSlices} tools={props.touchTools ?? null}
+        partial={props.partialSlices} tools={selectedTrace?.selection ? traceTools : props.touchTools ?? null}
+        trace={selectedTrace?.selection && activeTrace ? { id: activeTrace.id, ...selectedTrace.selection } : undefined}
+        selectTrace={selectTraceRange}
         tap={id => {
           setSelectedTrace(undefined);
           setCutEndpoint(undefined);
@@ -767,10 +777,11 @@ export default function TranscriptSurface(props: Props) {
       {!drawing && selectedTrace && activeTrace && props.traceReview?.host &&
         <SpeechReviewPopover key={`trace-detail:${activeTrace.id}:${selectedTrace.end ?? ""}:${selectedTrace.selection ? "selection" : "whole"}`}
           host={props.traceReview.host} anchorLine={selectedTrace.line}
-          label={selectedTrace.selection ? "删痕选区操作" : "剪辑痕迹详情"} related="[data-trace-id],.trace-entry,.move-connector-edge"
+          label={selectedTrace.selection ? "删痕选区操作" : "剪辑痕迹详情"} related="[data-trace-id],.trace-entry,.move-connector-edge,.range-handle"
           anchor={() => (selectedTrace.selection ? article.current?.querySelector<HTMLElement>(
             '[data-trace-selection="' + CSS.escape(activeTrace.id) + '"]') : undefined) ??
             markerFor(activeTrace.id, selectedTrace.end) ?? null} close={closeTrace}>
+          {props.onTouchPlay && selectedTrace.selection && <div ref={setTraceTools} className="trace-touch-tools" />}
           <EditTraceDetail key={selectedTrace.selection ? selectedTrace.selection.start + ":" + selectedTrace.selection.end : "full"}
             trace={activeTrace} context={context || undefined} audio={props.cutAudio?.deleted} textRange={selectedTrace.selection}
             previous={traces[traceIndex - 1] && (() => locateTrace(traces[traceIndex - 1].id))}

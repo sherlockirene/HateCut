@@ -1,5 +1,5 @@
 @media (pointer: coarse) {
-  [data-touch-select] [data-piece] {
+  [data-touch-select] :is([data-piece], [data-edit-trace="delete"] del) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -55,3 +55,11 @@
 .selection-dock:has(.range-steps) .selection-toolbar { margin: 0; padding: 4px 0; gap: 0; }
 .selection-dock:has(.range-steps) .selection-toolbar button { min-height: 42px; font-size: 14px; }
 .editor-manuscript:has(.range-steps) { padding-bottom: 180px; }
+
+.speech-review-popover:has(.trace-touch-tools) {
+  inset: auto 6px max(6px, env(safe-area-inset-bottom)) !important;
+  width: auto;
+  max-height: 46dvh;
+  overflow: auto;
+}
+.speech-review-popover:has(.trace-touch-tools) .trace-detail button { min-height: 40px; }

@@ -90,7 +90,7 @@ async function browserTest(url) {
     await page.locator(".project-name").first().tap();
     const body = page.locator(".ProseMirror");
     const words = value => page.waitForFunction(expected => Array.from(document.querySelectorAll(".ProseMirror .piece .alignment-cue"), el => el.textContent).join("") === expected, value);
-    await words("甲乙丙丁");
+    await words("甲乙丙丁戊己庚");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const width of [375, 390, 430, 768]) {
       await page.setViewportSize({ width, height: 740 });
@@ -112,7 +112,32 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelector("#editor-library-content")?.clientWidth > 140);
     assert.equal(await page.locator(".wave-point-buttons").count(), 1);
     assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
-    await words("甲乙丙丁");
+    await words("甲乙丙丁戊己庚");
+    // Inject a late browser selection while our handles or drag own the gesture.
+    async function staleSelection() {
+      await body.evaluate(root => {
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+      });
+      await page.waitForFunction(() => window.getSelection().isCollapsed, null, { timeout: 1100 });
+    }
+    const middle = await body.locator(".alignment-cue").nth(1).boundingBox();
+    await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
+    await page.mouse.down();
+    await staleSelection();
+    await page.mouse.up();
+    assert.equal(await body.locator("[data-selected-id]").count(), 0);
+    await body.locator(".alignment-cue").first().evaluate(el => {
+      window.getSelection().setBaseAndExtent(el.firstChild, 0, el.firstChild, 1);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    const dragPiece = body.locator("[data-selected-id]").first();
+    await dragPiece.waitFor({ timeout: 1600 });
+    await staleSelection();
+    assert.equal(await dragPiece.textContent(), "甲");
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 375, height: 720 });
     await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= 367);
     assert.equal(await page.locator(".wave-point-buttons").count(), 0);
@@ -126,7 +151,7 @@ async function browserTest(url) {
       await touch.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
     }
     const cue = body.locator(".alignment-cue").first();
-    const multi = await body.locator(".alignment-cue").last().boundingBox();
+    const multi = await body.locator(".alignment-cue").nth(1).boundingBox();
     await press({ x: multi.x + multi.width / 2, y: multi.y + multi.height / 2 }, "touchStart");
     await page.waitForTimeout(560);
     await press(null, "touchEnd");
@@ -152,9 +177,10 @@ async function browserTest(url) {
     await press(null, "touchEnd");
     const selected = () => body.locator("[data-selected-id]").allTextContents();
     await page.getByLabel("终点后移一字").waitFor({ timeout: 1600 });
+    await staleSelection();
     assert.deepEqual(await selected(), ["甲"]);
     const handle = await page.getByLabel("拖动选区终点").boundingBox();
-    const second = await body.locator(".alignment-cue").last().boundingBox();
+    const second = await body.locator(".alignment-cue").nth(1).boundingBox();
     assert(handle.width >= 52 && handle.height >= 48);
     const grab = { x: handle.x + handle.width / 2 + 23, y: handle.y + handle.height / 2 + 8 };
     await press(grab, "touchStart");
@@ -173,12 +199,51 @@ async function browserTest(url) {
     assert.deepEqual(await selected(), ["甲"]);
     assert.equal(previews, 0);
     await page.getByTitle("删除所选文字和音频").tap();
-    await words("乙丙丁");
+    await words("乙丙丁戊己庚");
     await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));
     await page.locator('button[aria-label^="撤销"]').tap();
+    await words("甲乙丙丁戊己庚");
+
+    async function holdAt(box, fraction = .5) {
+      await press({ x: box.x + box.width * fraction, y: box.y + box.height / 2 }, "touchStart");
+      await page.waitForTimeout(520);
+      await press(null, "touchEnd");
+    }
+    await holdAt(await body.getByText("戊", { exact: true }).first().boundingBox());
+    await page.getByLabel("终点后移一字").tap();
+    await page.getByLabel("终点后移一字").tap();
+    assert.equal((await selected()).join(""), "戊己庚");
+    await page.getByTitle("删除所选文字和音频").tap();
     await words("甲乙丙丁");
+    const deleted = body.locator('[data-edit-trace="delete"] del').first();
+    await deleted.waitFor();
+    assert.equal(await deleted.textContent(), "戊己庚");
+    await page.waitForFunction(() => document.body.innerText.includes("00:11.000"));
+    const deletedBox = await deleted.boundingBox();
+    await holdAt(deletedBox);
+    const restore = page.getByRole("button", { name: "恢复所选文字和音频", exact: true });
+    await restore.waitFor({ timeout: 2000 });
+    const traceText = async () => (await body.locator("[data-trace-selection]").allTextContents()).join("");
+    assert.equal(await traceText(), "己");
+    assert.deepEqual(await selected(), []);
+    await staleSelection();
+    const leftHandle = await page.getByLabel("拖动选区起点").boundingBox();
+    const finger = { x: leftHandle.x + leftHandle.width / 2, y: leftHandle.y + leftHandle.height / 2 };
+    await press(finger, "touchStart");
+    await press({ ...finger, x: finger.x - deletedBox.width / 3 }, "touchMove");
+    await page.waitForTimeout(130);
+    await press(null, "touchEnd");
+    assert.equal(await traceText(), "戊己");
+    await page.getByLabel("起点前移一字").tap();
+    assert.equal(await traceText(), "戊己");
+    await page.getByLabel("起点后移一字").tap();
+    assert.equal(await traceText(), "己");
+    await restore.tap();
+    await words("甲乙丙丁己");
     await page.reload();
-    await words("甲乙丙丁");
+    await words("甲乙丙丁己");
+    assert.equal((await body.locator('[data-edit-trace="delete"] del').allTextContents()).join(""), "戊庚");
+    await page.waitForFunction(() => document.body.innerText.includes("00:12.000"));
     const output = page.getByLabel("定位成片", { exact: true });
     async function sweepWave() {
       const box = await output.boundingBox();
@@ -211,7 +276,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、逐字微调、删除、撤销、上传与切换通过");
+    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }
@@ -241,7 +306,7 @@ async function smoke() {
     const input = join(folder, "test.wav");
     const subtitle = join(folder, "test.srt");
     execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=14", input]);
-    const suffix = process.env.HATECUT_BROWSER_DRIVER ? "丙丁" : "";
+    const suffix = process.env.HATECUT_BROWSER_DRIVER ? "丙丁\n\n3\n00:00:06,000 --> 00:00:07,000\n戊\n\n4\n00:00:07,000 --> 00:00:08,000\n己\n\n5\n00:00:08,000 --> 00:00:09,000\n庚" : "";
     writeFileSync(subtitle, "1\n00:00:00,000 --> 00:00:02,000\n甲\n\n2\n00:00:03,000 --> 00:00:05,000\n乙" + suffix + "\n");
     const items = join(folder, "items.json");
     writeFileSync(items, JSON.stringify([{ input, subtitle }]));

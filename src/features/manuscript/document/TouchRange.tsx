@@ -14,6 +14,8 @@ type Props = {
   selected: readonly string[];
   partial?: readonly TextDeleteSlice[];
   tools: HTMLElement | null;
+  trace?: { id: string; start: number; end: number };
+  selectTrace(id: string, from: number, to: number): void;
   tap(id: string): void;
   change(slices: TextDeleteSlice[]): void;
 };
@@ -29,15 +31,19 @@ function character(editor: Editor, from: number, to: number, x: number, y: numbe
 }
 
 export default function TouchRange(props: Props) {
-  const { editor, positions, selected, partial, tools } = props;
+  const { editor, positions, selected, partial, tools, trace } = props;
   const latest = useRef(props);
   latest.current = props;
   const [handles, setHandles] = useState<Partial<Record<Side, Point>>>({});
   const drag = useRef<{ side: Side; point: Point; offset: Point; pointer: number; frame: number } | undefined>(undefined);
   const first = positions.get(selected[0]);
   const last = positions.get(selected[selected.length - 1]);
-  const start = first && first.from + (partial?.find(s => s.id === selected[0])?.from ?? 0);
-  const end = last && last.from + (partial?.find(s => s.id === selected[selected.length - 1])?.to ?? last.to - last.from);
+  const span = trace && positions.getTrace(trace.id);
+  const region = span && span.to <= editor.state.doc.content.size ? span : undefined;
+  const text = region ? editor.state.doc.textBetween(region.from, region.to) : "";
+  const tracePoint = (offset: number) => region!.from + Array.from(text).slice(0, offset).join("").length;
+  const start = region && trace ? tracePoint(trace.start) : first && first.from + (partial?.find(s => s.id === selected[0])?.from ?? 0);
+  const end = region && trace ? tracePoint(trace.end) : last && last.from + (partial?.find(s => s.id === selected[selected.length - 1])?.to ?? last.to - last.from);
   const range = useRef({ start, end });
   range.current = { start, end };
 
@@ -45,23 +51,27 @@ export default function TouchRange(props: Props) {
     const root = editor.view.dom;
     const mode = root.inputMode;
     root.inputMode = "none";
-    let press: { id: number; x: number; y: number; word: string; time: number; held: boolean } | undefined;
+    let press: { id: number; x: number; y: number; word: string; deleted: boolean; time: number; held: boolean } | undefined;
     let timer: number;
     function cancel() { clearTimeout(timer); press = undefined; }
     function down(event: PointerEvent) {
       cancel();
       if (!event.isPrimary || event.pointerType !== "touch") return;
-      const word = event.target instanceof Element && event.target.closest<HTMLElement>("[data-piece]")?.dataset.piece;
-      if (!word || !positions.has(word)) return;
+      if (!(event.target instanceof Element) || event.target.closest("button")) return;
+      const marker = event.target.closest("del")?.closest<HTMLElement>('[data-edit-trace="delete"]');
+      const deleted = Boolean(marker);
+      const word = marker?.dataset.traceId ?? event.target.closest<HTMLElement>("[data-piece]")?.dataset.piece;
+      if (!word || !(deleted ? positions.getTrace(word) : positions.has(word))) return;
       event.preventDefault();
-      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, time: event.timeStamp, held: false };
+      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, deleted, time: event.timeStamp, held: false };
       const doc = editor.state.doc;
       timer = window.setTimeout(() => {
-        const span = positions.get(word);
+        const span = deleted ? positions.getTrace(word) : positions.get(word);
         if (!span || editor.state.doc !== doc || !press) return cancel();
         press.held = true;
         const hit = character(editor, span.from, span.to, item.x, item.y);
-        latest.current.change(transcriptSlices(doc, hit.start, hit.end));
+        if (deleted) latest.current.selectTrace(word, hit.start, hit.end);
+        else latest.current.change(transcriptSlices(doc, hit.start, hit.end));
       }, 340);
     }
     function move(event: PointerEvent) {
@@ -72,12 +82,12 @@ export default function TouchRange(props: Props) {
       const item = press;
       cancel();
       // A late timer or a hesitant release must never turn a hold into playback.
-      if (!item.held && event.timeStamp - item.time < 220 &&
+      if (!item.deleted && !item.held && event.timeStamp - item.time < 220 &&
           Math.hypot(event.clientX - item.x, event.clientY - item.y) <= 10 &&
           positions.has(item.word)) latest.current.tap(item.word);
     }
     function menu(event: Event) {
-      if (event.target instanceof Element && event.target.closest("[data-piece]")) event.preventDefault();
+      if (event.target instanceof Element && event.target.closest('[data-piece], [data-edit-trace="delete"] del')) event.preventDefault();
     }
     root.addEventListener("pointerdown", down, true);
     root.addEventListener("contextmenu", menu);
@@ -131,7 +141,16 @@ export default function TouchRange(props: Props) {
     if (start === undefined || end === undefined || value === range.current[side]) return;
     const left = side === "start" ? value : start;
     const right = side === "end" ? value : end;
-    if (left < right) latest.current.change(transcriptSlices(editor.state.doc, left, right));
+    if (left >= right) return;
+    if (trace) {
+      if (region && left >= region.from && right <= region.to) latest.current.selectTrace(trace.id, left, right);
+    } else latest.current.change(transcriptSlices(editor.state.doc, left, right));
+  }
+  function step(pos: number, direction: number) {
+    if (!region) return nextBoundary(editor.state.doc, pos, direction);
+    const stops = boundaries(text);
+    const index = stops.indexOf(pos - region.from);
+    return index < 0 ? pos : region.from + (stops[index + direction] ?? stops[index]);
   }
   function follow() {
     const current = drag.current;
@@ -149,8 +168,8 @@ export default function TouchRange(props: Props) {
     const near = current.side === "start" ? resolved?.nodeAfter : resolved?.nodeBefore;
     const id = near?.marks.find(m => m.type.name === "sourcePiece" && !m.attrs.trace)?.attrs.id
       ?? document.elementsFromPoint(x, top).find(el => el.hasAttribute("data-piece"))?.getAttribute("data-piece");
-    const span = id && positions.get(id);
-    if (span && hit) {
+    const span = region ?? (id && positions.get(id));
+    if (span && hit && span.to <= editor.state.doc.content.size) {
       const steps = boundaries(editor.state.doc.textBetween(span.from, span.to));
       const nearest = steps.reduce((best, n) =>
         Math.abs(span.from + n - hit.pos) < Math.abs(span.from + best - hit.pos) ? n : best);
@@ -166,7 +185,7 @@ export default function TouchRange(props: Props) {
         const pos = side === "start" ? start : end;
         return <div key={side}><span>{label}</span>{[-1, 1].map(dir =>
           <button key={dir} type="button" aria-label={label + (dir < 0 ? "前移一字" : "后移一字")}
-            onClick={() => adjust(side, nextBoundary(editor.state.doc, pos, dir))}>{dir < 0 ? "−" : "+"}</button>)}</div>;
+            onClick={() => adjust(side, step(pos, dir))}>{dir < 0 ? "−" : "+"}</button>)}</div>;
       })}
     </div>, tools)}
     {sides.map(side => {
