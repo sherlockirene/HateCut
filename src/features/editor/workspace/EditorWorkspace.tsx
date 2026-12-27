@@ -161,12 +161,12 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
   const { touchHeight, initialLayout, editorStack, readingGroup, sidebarPanel, manuscriptPanel, reviewPanel, timelinePanel,
     initialReviewWidth, initialTimelineHeight, libraryMaximum, manuscriptMinimum, reviewMaximum,
     saveLayout, setSidebarVisible, setShowReview } = layout.panels;
-  const [waveMinimum, setWaveMinimum] = useState(160);
+  const [waveMinimum, setWaveMinimum] = useState(184);
   useEffect(() => {
     const stack = editorStack.current;
     if (!layout.touch || !showWave || !stack) return;
     const observer = new ResizeObserver(() => {
-      setWaveMinimum(Math.min(160, Math.floor(stack.clientHeight * .46)));
+      setWaveMinimum(Math.min(184, Math.floor(stack.clientHeight * .48)));
     });
     observer.observe(stack);
     return () => observer.disconnect();

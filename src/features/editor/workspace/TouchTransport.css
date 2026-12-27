@@ -5,14 +5,14 @@
 [data-touch-editor] .editor-divider.horizontal[hidden] { display: none; }
 [data-touch-wave].editor-transport.is-compact {
   display: grid;
-  grid-template-columns: 44px auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
   grid-template-rows: 44px;
   align-items: center;
   padding: 4px;
   column-gap: 3px;
   box-shadow: inset 0 1px var(--border-subtle);
 }
-[data-touch-wave].is-compact :is(.transport-strip, .transport-playback, .transport-time, .transport-navigation) {
+[data-touch-wave].is-compact :is(.transport-strip, .transport-playback, .transport-navigation) {
   display: contents;
 }
 [data-touch-wave].editor-transport .transport-strip button:is(.editor-wave-button, .transport-play, .transport-follow) {
@@ -21,10 +21,19 @@
   padding: 0;
   justify-content: center;
 }
-[data-touch-wave].is-compact .transport-time strong { font-size: 12px; grid-column: 2; }
-[data-touch-wave].is-compact .transport-time > span { grid-column: 4; }
+[data-touch-wave].is-compact .transport-time {
+  grid-area: 1 / 2;
+  align-self: start;
+  justify-content: space-between;
+  padding-inline: 4px;
+  pointer-events: none;
+  z-index: 1;
+  line-height: 14px;
+}
+[data-touch-wave].is-compact .transport-time strong { font-size: 11px; }
+[data-touch-wave].is-compact .track-board .track-lane.active .timeline-signal { inset-block: 15px 2px; }
 [data-touch-wave].is-compact .editor-timeline-scroll {
-  grid-area: 1 / 3;
+  grid-area: 1 / 2;
   min-width: 0;
   height: 44px;
   overflow: hidden;
@@ -41,8 +50,17 @@
   opacity: .12;
 }
 [data-touch-wave].is-compact .track-viewport { overflow: hidden; }
-[data-touch-wave].is-compact .transport-follow { grid-column: 5; }
-[data-touch-wave].is-compact .editor-wave-button { grid-column: 6; }
+[data-touch-editor] .touch-follow {
+  display: grid;
+  place-items: center;
+  margin-inline-start: auto;
+  width: 44px;
+  height: 40px;
+  background: transparent;
+  color: var(--accent-text);
+  border: 0;
+}
+[data-touch-wave].is-compact .editor-wave-button { grid-column: 3; }
 
 .editing-workspace[data-touch-editor] {
   grid-template-rows: auto auto minmax(0, 1fr);
@@ -82,9 +100,29 @@
 @media (max-width: 395px) {
   [data-touch-wave]:not(.is-compact) .transport-time strong { font-size: 11px; }
   [data-touch-wave]:not(.is-compact) .transport-strip .timeline-zoom button { min-width: 34px; }
-  [data-touch-wave]:not(.is-compact) .transport-follow { display: none; }
 }
 @media (max-height: 480px) {
-  [data-touch-wave]:not(.is-compact) .transport-strip .wave-edit-tools { order: 0; flex: auto; }
+  [data-touch-wave]:not(.is-compact) .transport-strip .wave-edit-tools { order: 0; flex: 1 1 auto; }
   [data-touch-wave]:not(.is-compact) .wave-edit-tools > div { justify-content: center; }
 }
+
+[data-touch-wave] .track-viewport {
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-touch-wave] .track-lane input { cursor: grab; }
+[data-touch-wave] .track-board.is-expanded { --ruler-height: 36px; }
+[data-touch-wave] .track-ruler span { top: 10px; font-size: 11px; }
+[data-touch-wave] .wave-point-buttons button { min-width: 48px; font-weight: 600; }
+[data-touch-wave] .wave-edit-tools output { font-size: 11px; padding: 0; }
+[data-touch-wave] .wave-edit-tools > div > span { white-space: nowrap; }
+[data-touch-wave] .wave-selection { min-width: 2px; }
+@media (max-width: 359px) {
+  [data-touch-wave] .wave-edit-tools button { font-size: 12px; padding-inline: 3px; }
+  [data-touch-wave] .wave-edit-tools output { font-size: 10px; }
+}
+/* Keep the sliders keyboard-accessible. Touch belongs to the whole viewport,
+   otherwise the native range control also seeks during a two-finger gesture. */
+[data-touch-wave] :is(.track-lane, .track-ruler) input { pointer-events: none; }

@@ -1,3 +1,4 @@
+import { useTouchTimeline } from "./useTouchTimeline";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { dragSelection, timeAtPointer, wheelZoom, zoomAround } from "./timelineGestures";
 import type { Span } from "./timeline";
@@ -10,6 +11,7 @@ export function useTimelineGestures(
   expanded: boolean,
   onSeek: (time: number) => void,
   onRange?: (range?: Span) => void,
+  mobile = false,
 ) {
   const viewport = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -19,6 +21,15 @@ export function useTimelineGestures(
   const [zoom, setZoom] = useState(1);
   const pendingZoom = useRef<{ scale: number; scroll: number } | undefined>(undefined);
   const [visibleWindow, setWindow] = useState({ width: 0, scroll: 0, scrollbar: 0 });
+
+  function applyZoom(next: { scale: number; scroll: number }) {
+    pendingZoom.current = next.scale === zoom ? undefined : next;
+    if (next.scale === zoom && viewport.current) viewport.current.scrollLeft = next.scroll;
+    setZoom(next.scale);
+  }
+  const browsing = useTouchTimeline(viewport, mobile, expanded, duration,
+    () => pendingZoom.current ?? { scale: zoom, scroll: viewport.current?.scrollLeft ?? 0 },
+    applyZoom, setSeekPreview, onSeek);
 
   useLayoutEffect(() => {
     const view = viewport.current;
@@ -44,7 +55,7 @@ export function useTimelineGestures(
   const position = duration > 0 ? Math.max(0, Math.min(1, (seekPreview ?? cursor) / duration)) : 0;
   useEffect(() => {
     const view = viewport.current;
-    if (!view || drag.current || !duration) return;
+    if (!view || browsing.current || drag.current || !duration) return;
     const x = view.scrollWidth * cursor / duration;
     if (x < view.scrollLeft || x > view.scrollLeft + view.clientWidth - 12) {
       view.scrollLeft = x - view.clientWidth / 2;
@@ -65,15 +76,13 @@ export function useTimelineGestures(
       ? zoomAround(scale, factor, width, position * width * scale - anchor, anchor)
       : zoomAround(scale, factor, width, scroll, anchor);
     if (next.scale === scale) return;
-    pendingZoom.current = next.scale === zoom ? undefined : next;
-    if (next.scale === zoom) view.scrollLeft = next.scroll;
-    setZoom(next.scale);
+    applyZoom(next);
   }
 
   const zoomFromGesture = useEffectEvent(changeZoom);
   useEffect(() => {
     const view = viewport.current;
-    if (!view || !expanded) return;
+    if (!view || !expanded || mobile) return;
     let gestureScale: number | undefined;
     type PinchEvent = Event & { scale: number; clientX: number };
     function wheel(event: WheelEvent) {
@@ -107,7 +116,7 @@ export function useTimelineGestures(
       view.removeEventListener("gesturechange", pinch);
       view.removeEventListener("gestureend", endPinch);
     };
-  }, [expanded]);
+  }, [expanded, mobile]);
 
   function pointerTime(event: PointerEvent<HTMLInputElement>) {
     const rect = canvas.current?.getBoundingClientRect();

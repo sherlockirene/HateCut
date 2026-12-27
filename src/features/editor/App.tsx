@@ -1,3 +1,4 @@
+import { LocateFixed } from "lucide-react";
 import { EditorToolbar } from "./workspace/EditorToolbar";
 import { guideTargetsForSequence, recommendGuide } from "../agent-guide/guideStages";
 import type { MainSequenceClip } from "../../shared/mainSequence";
@@ -204,6 +205,7 @@ export default function App({
   const waitingForFirstWords = !hasTimedText && scopedSpeech?.some((job) => job.kind === "transcribe" && speechTrackState(job).active);
   function setWavePoint(point: "start" | "end") {
     if (!waveActions || waveActions.busy || !total) return;
+    if (layout.touch && (sourceTrack?.playing || sourceTrack?.preparing)) sourceTrack.pausePlayback?.();
     if (sequenceTimeline) dismissSelection();
     waveActions.select(rangeWithPoint(waveActions.range, Math.max(0, Math.min(total, currentPosition)), point));
   }
@@ -365,6 +367,10 @@ export default function App({
                 </button> : sourceLibrary && (wordTiming.cues > 0 || wordTiming.characters > 0) &&
                   <span>{[wordTiming.characters > 0 && `已对齐 ${wordTiming.characters} 字`,
                     wordTiming.cues > 0 && `${wordTiming.cues} 条仅有句级时间`].filter(Boolean).join(" · ")}</span>}
+                {layout.touch && !followPlayback && playbackCue &&
+                  <button type="button" className="touch-follow" aria-label="回到播放位置" onClick={playback.resumeFollowing}>
+                    <LocateFixed size={18} aria-hidden />
+                  </button>}
               </div>
             </div>
             {move.cutStatus}
@@ -394,7 +400,7 @@ export default function App({
             {!(showMarks && traceList.length) && (waitingForFirstWords || !blocks.length && !hasTimedText) ? (
               sourceLibrary?.assets.length ? transcriptionGaps.map((gap) => <button key={gap.id} className="transcription-gap" data-transcription-review={gap.id} onClick={() => openInlineReview(gap.id)}>{gap.label}</button>) : <section className="untimed-document" aria-label="待对齐文稿">
                 <h2>{media?.draft ? "文稿待对齐" : "还没有带时间的文稿"}</h2>
-                <p>{waveActions ? "拖选底部波形即可剪辑。也可定位后设置选区起点和终点。" : sourceTrack ? "对齐文稿准备好后会显示在这里。当前可以切换音轨或定位试听。" : "当前可试听原音。可从「导入素材」选配 SRT，按字幕时间剪辑。"}</p>
+                <p>{layout.touch && waveActions ? "展开波形后拖动时间尺定位，点击 I 和 O 设置选区。" : waveActions ? "拖选底部波形即可剪辑。也可定位后设置选区起点和终点。" : sourceTrack ? "对齐文稿准备好后会显示在这里。当前可以切换音轨或定位试听。" : "当前可试听原音。可从「导入素材」选配 SRT，按字幕时间剪辑。"}</p>
                 {media?.draft && <pre>{media.draft}</pre>}
               </section>
             ) : <div ref={documentRef} {...move.clipboard}>

@@ -97,9 +97,10 @@ async function browserTest(url) {
         const bar = document.querySelector("[data-touch-wave].is-compact");
         return bar && bar.clientHeight > 0 && bar.clientHeight <= 56;
       }, null, { timeout: 1800 });
-      const boxes = await page.evaluate(() => [".transport-play", ".transport-time strong", "#timeline-audio", ".transport-time > span", ".editor-wave-button"]
+      const widthAvailable = await page.evaluate(() => innerWidth);
+      const boxes = await page.evaluate(() => [".transport-play", "#timeline-audio", ".editor-wave-button"]
         .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()));
-      assert(boxes[0].width >= 42 && boxes[2].width >= 70 && boxes[4].width >= 40);
+      assert(boxes[0].width >= 42 && boxes[1].width >= widthAvailable - 112 && boxes[2].width >= 40);
       for (const [i, box] of boxes.entries()) {
         assert(box.left >= 0 && box.right <= await page.evaluate(() => innerWidth + 1));
         if (i) assert(box.left >= boxes[i - 1].right - 1);
@@ -362,30 +363,37 @@ async function browserTest(url) {
     assert.equal((await body.locator('[data-edit-trace="delete"] del').allTextContents()).join(""), "戊庚");
     await page.waitForFunction(() => document.querySelector(".transport-time > span")?.title.includes("00:12.000"));
     const output = page.getByLabel("定位成片", { exact: true });
-    async function sweepWave() {
-      await output.evaluate(el => new Promise((resolve, reject) => {
-        const deadline = performance.now() + 1500;
-        let last;
-        function measure() {
-          const rect = el.getBoundingClientRect();
-          const hit = document.elementFromPoint(rect.x + rect.width / 4, rect.y + rect.height / 2);
-          const geometry = JSON.stringify(rect);
-          if (performance.now() > deadline) return reject(new Error("波形触点被遮挡 " + geometry + " " + hit?.className));
-          if (hit === el && last === geometry) resolve();
-          else { last = geometry; requestAnimationFrame(measure); }
-        }
-        measure();
-      }));
-      const box = await output.boundingBox();
-      const y = box.y + box.height / 2;
-      await press({ x: box.x + box.width * .25, y }, "touchStart");
-      await press({ x: box.x + box.width * .5, y }, "touchMove");
-      await press(null, "touchEnd");
+    const viewport = page.locator(".track-viewport");
+    const time = () => page.locator(".transport-time strong").getAttribute("title");
+    const scale = () => viewport.evaluate(el => el.scrollWidth / el.clientWidth);
+    async function gesture(kind, from, to) {
+      const box = await viewport.boundingBox();
+      const row = await (kind === "seek" ? page.locator(".track-ruler") : output).boundingBox();
+      const points = xs => xs.map((x, id) => ({ id, x: box.x + x * box.width, y: row.y + row.height / 2 }));
+      const send = (type, xs) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points(xs) });
+      await send("touchStart", from);
+      await send("touchMove", to);
+      await send(kind === "cancel" ? "touchCancel" : "touchEnd", []);
+      await page.waitForTimeout(100);
+    }
+    async function browse() {
+      const before = await time();
+      await gesture("pinch", [.35, .65], [.16, .84]);
+      assert(await scale() > 1.7);
+      const left = await viewport.evaluate(el => el.scrollLeft);
+      assert(left > 0);
+      await gesture("pan", [.7], [.45]);
+      assert(await viewport.evaluate(el => el.scrollLeft) > left + 10);
+      await gesture("pinch", [.13, .87], [.45, .55]);
+      assert.equal(await scale(), 1);
+      await gesture("cancel", [.2], [.6]);
+      assert.equal(await time(), before);
+      assert.equal(await page.locator(".wave-selection").count(), 0);
     }
     assert.equal(await page.locator(".wave-point-buttons").count(), 0);
-    await sweepWave();
+    await browse();
+    await page.locator(".track-lane.active").tap();
     await page.waitForFunction(() => /00:0[67]\./.test(document.querySelector(".transport-time strong").title));
-    assert.equal(await page.locator(".wave-selection").count(), 0);
     await page.getByRole("button", { name: "展开波形" }).tap();
     await page.waitForFunction(() => document.querySelector(".track-board.is-expanded"));
     await page.waitForFunction(() => document.querySelector("#timeline-audio").clientWidth > innerWidth * .7);
@@ -397,13 +405,32 @@ async function browserTest(url) {
     assert(await page.getByRole("button", { name: "折叠波形" }).isVisible());
     await page.setViewportSize({ width: 375, height: 720 });
     await page.waitForFunction(() => document.querySelector("#editor-timeline").clientHeight >= 155);
-    await sweepWave();
+    await browse();
+    const prior = await time();
+    await page.locator(".track-lane.active").tap({ position: { x: 20, y: 14 } });
+    assert.equal(await time(), prior);
+    await gesture("seek", [.12], [.24]);
+    assert.notEqual(await time(), prior);
+    await page.getByLabel("设选区起点", { exact: true }).tap();
+    await gesture("seek", [.38], [.62]);
+    await page.getByLabel("设选区终点", { exact: true }).tap();
+    const boundaries = await page.locator(".wave-selection").first().getAttribute("style");
+    const located = await time();
+    await gesture("pinch", [.3, .7], [.1, .9]);
+    await gesture("pan", [.75], [.35]);
+    assert.equal(await time(), located);
+    assert.equal(await page.locator(".wave-selection").first().getAttribute("style"), boundaries);
+    await gesture("pinch", [.1, .9], [.45, .55]);
     await page.getByRole("button", { name: "试听选段" }).tap();
     await page.getByLabel("暂停播放", { exact: true }).tap();
     assert(await page.locator(".wave-selection").count() > 0);
     await page.getByRole("button", { name: "取消选段" }).tap();
     assert.equal(await page.locator(".wave-selection").count(), 0);
-    await sweepWave();
+    await browse();
+    await gesture("seek", [.12], [.24]);
+    await page.getByLabel("设选区起点", { exact: true }).tap();
+    await gesture("seek", [.38], [.62]);
+    await page.getByLabel("设选区终点", { exact: true }).tap();
     await page.getByRole("button", { name: "试听选段" }).waitFor();
     await holdAt(await cue.boundingBox());
     await checkDock(".selection-dock");
@@ -413,7 +440,7 @@ async function browserTest(url) {
     await page.getByLabel("放大时间线", { exact: true }).tap();
     await page.getByRole("button", { name: "折叠波形" }).tap();
     await miniBar();
-    assert(await page.locator(".track-viewport").evaluate(el => el.scrollWidth === el.clientWidth));
+    assert(await scale() > 1);
     await page.context().setOffline(true);
     await page.getByText("连接中断，正在重连…").waitFor();
     await page.context().setOffline(false);
@@ -424,7 +451,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("迷你播放条、选区避让、缩放与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
+    console.log("迷你播放条、选区避让、双指缩放、平移、时间尺定位、I/O 选段与横竖屏、断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }

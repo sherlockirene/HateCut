@@ -50,7 +50,7 @@ type Props = {
 
 export default function WorkspaceTimeline({ compactSequence, tracks, duration, cursor, levels, expanded, auditioning, onSelect, onSolo, onSeek, onSetPrimary, range, onRange, sequence, draggedAsset, onDeleteRange, zoomHost }: Props) {
   const { viewport, canvas, position, seekPreview, rangePreview, zoom, changeZoom, visibleWindow, slider, cancel } =
-    useTimelineGestures(duration, cursor, expanded, onSeek, onRange);
+    useTimelineGestures(duration, cursor, expanded, onSeek, onRange, compactSequence);
   const shownRange = rangePreview ?? range;
   const ticks = rulerTicks(duration, visibleWindow.width * zoom, visibleWindow.scroll, visibleWindow.width);
   const preciseTicks = ticks.some((tick) => tick % 1 !== 0);
@@ -149,7 +149,7 @@ export default function WorkspaceTimeline({ compactSequence, tracks, duration, c
       {(!compactSequence || expanded) && <Separator className="editor-divider vertical" aria-label="调整轨名列宽度" />}
       <Panel id="timeline-audio" minSize="58%">
         <div ref={viewport} className="track-viewport">
-          <div className="track-runway" ref={canvas} style={{ width: compactSequence && !expanded ? "100%" : `${100 * zoom}%` }}>
+          <div className="track-runway" ref={canvas} style={{ width: `${100 * zoom}%` }}>
             <div className="track-ruler">
               {ticks.map((tick) => <span key={tick} aria-hidden="true" style={{ left: `${100 * tick / duration}%` }}>
                 {preciseTicks ? clockLabel(tick).slice(0, -2) : clockLabel(tick).split(".")[0]}
@@ -191,7 +191,7 @@ export default function WorkspaceTimeline({ compactSequence, tracks, duration, c
               {selection}
               {row.id === "output" && !duration && <span className="sequence-empty">从素材库拖入素材</span>}
               <input type="range" aria-label={row.asset ? `定位 ${row.asset} ${row.label}` : "定位成片"}
-                title={onRange ? "拖动选择成片区间" : "拖动定位播放头"} data-range={Boolean(onRange)} {...sliderValues}
+                title={compactSequence ? expanded ? "横滑浏览，双指缩放" : "轻点定位，双指缩放" : onRange ? "拖动选择成片区间" : "拖动定位播放头"} data-range={Boolean(onRange)} {...sliderValues}
                 {...slider(onRange ? "range" : "seek")} onChange={(event) => onSeek(Number(event.currentTarget.value))} />
             </div>) : rows.map((row) => {
               const active = row.streamIndex === (tracks?.track ?? 0);

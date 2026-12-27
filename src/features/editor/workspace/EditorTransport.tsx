@@ -53,8 +53,8 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
           <button disabled={!first || !ready} onClick={() => preview("original")}>试听原音</button>
           <button disabled={!first || !ready || !playback.hasEditedAudio} onClick={() => preview("edited")}>试听剪后</button>
         </div>}
-        {!followPlayback && playbackCue && <button type="button" className="transport-follow" aria-label={mobile ? "回到播放位置" : undefined} onClick={playback.resumeFollowing}>
-          <LocateFixed size={mobile ? 18 : 13} aria-hidden />{!mobile && "回到播放位置"}</button>}
+        {!mobile && !followPlayback && playbackCue && <button type="button" className="transport-follow" onClick={playback.resumeFollowing}>
+          <LocateFixed size={13} aria-hidden />回到播放位置</button>}
         {waveActions && sourceTrack?.sequenceOnly && (!mobile || showWave) && <WaveEditTools touch={mobile} actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
         <div className="transport-navigation">
           {waveformLoading && <span className="transport-waveform-status" role="status">正在读取波形…</span>}
@@ -71,8 +71,7 @@ export function EditorTransport({ compact, playback, sourceTrack, waveActions, s
         {waveActions && sourceTrack && !sourceTrack.sequenceOnly && <WaveEditTools actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
         <WorkspaceTimeline compactSequence={mobile} zoomHost={zoomHost} sequence={sequenceTimeline} draggedAsset={draggedAsset} range={waveActions?.range}
           onDeleteRange={waveActions?.busy ? undefined : waveActions?.remove}
-          onRange={waveActions && (!mobile || showWave) ? (range) => {
-            if (mobile && range && (sourceTrack?.playing || sourceTrack?.preparing)) sourceTrack.pausePlayback?.();
+          onRange={waveActions && !mobile ? (range) => {
             if (range && sequenceTimeline) dismissSelection();
             waveActions.select(range);
           } : undefined} tracks={playback.tracks} duration={total} cursor={currentPosition} levels={levels}
