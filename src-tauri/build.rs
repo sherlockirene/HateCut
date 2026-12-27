@@ -257,6 +257,11 @@ fn web_assets() {
             .unwrap();
         }
     }
+    if !dist.join("index.html").is_file() {
+        table.push_str(
+            r#" "/" => ("text/plain", b"Run pnpm run build before building the host".as_slice()),"#,
+        );
+    }
     table.push_str("_ => return Err(StatusCode::NOT_FOUND), }");
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("remote_assets.rs"),

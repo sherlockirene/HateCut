@@ -1,6 +1,7 @@
 import { readRecentProjects, rememberRecentSource, sourcePrefix } from "../../projects/recent/recentProjects";
 import type { ProjectEntry } from "../../../platform/projects";
 import { useEffect, useRef, useState } from "react";
+import { EditLease } from "./EditLease";
 import { Smartphone } from "lucide-react";
 import { remoteAddresses, remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
 import "./RemoteDialog.css";
@@ -62,6 +63,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
   }
   const title = link ? "网页访问已开启" : "网页访问";
   return <>
+    {path && link?.paired && <EditLease path={path} />}
     <button type="button" title={title} aria-label={title} className="editor-icon"
       onClick={() => {
         dialog.current?.showModal();
@@ -82,7 +84,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
           return <label key={item.id}><input type="checkbox" checked={selected.includes(file)}
             onChange={event => setSelected(event.target.checked ? [...selected, file] : selected.filter(p => p !== file))} />{item.name}</label>;
         })}</fieldset>}
-        
+
         {addresses.length > 0 && <select aria-label="局域网地址" value={address} onChange={event => setAddress(event.target.value)}>
           {addresses.map(ip => <option key={ip}>{ip}</option>)}
         </select>}

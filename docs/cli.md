@@ -647,4 +647,4 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 ### 网页剪辑
 
-`podcastctl remote serve --project PATH [--mode local|lan]` 前台共享一个已存在项目。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。
+`podcastctl remote serve --project PATH [--mode local|lan] [--input PROJECTS.json]` 前台共享已有项目。可选的 JSON 文件是额外项目路径的数组，例如 `["/Users/me/其他.podedit"]`，同一项目只展示一次。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。

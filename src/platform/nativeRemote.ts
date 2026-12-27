@@ -1,3 +1,4 @@
+import { remote, request } from "./remoteSession";
 import { invoke } from "@tauri-apps/api/core";
 
 export type RemoteLink = { url: string; fingerprint: string; qr: string; paired: boolean; changed: boolean; imported: string[] };
@@ -12,4 +13,9 @@ export function remoteStatus() {
 }
 export function remoteAddresses() {
   return invoke<string[]>("remote_addresses");
+}
+
+export async function editLease(path: string, action: "check" | "take" | "release") {
+  if (remote) return (await request(path, "lease", action, AbortSignal.timeout(4500))).text();
+  return invoke<string>("remote_lease", { path, action });
 }

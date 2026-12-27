@@ -171,8 +171,15 @@ fn run(args: Args) -> Result<Value> {
             Some("lan") => true,
             _ => return Err(Error::new("INVALID_ARGUMENT", "请选择 local 或 lan")),
         };
+        let projects = args
+            .flags
+            .get("--input")
+            .map(|_| args.input())
+            .transpose()?
+            .unwrap_or_default();
         return tauri::async_runtime::block_on(async move {
             let server = podcast_desktop_lib::remote::Server::start(path, lan).await?;
+            server.authorize_projects(projects)?;
             println!(
                 "{}",
                 json!({"schemaVersion":1,"ok":true,"result":server.info()})

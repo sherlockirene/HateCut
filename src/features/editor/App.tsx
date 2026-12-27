@@ -84,6 +84,7 @@ type AppProps = {
   sequenceTimeline?: SequenceTimeline;
   cueAlignment?: ReadonlyMap<string, CueAlignment>;
   onRetryAlignment?(cues: readonly CueTarget[]): Promise<void>;
+  speechStatus?: Pick<AssetLibrarySource, "assets" | "speechJobs"> & { speechLoading: boolean; speechSetupError: string };
   sourceLibrary?: AssetLibrarySource & {
     speechModels?: SpeechModels | null;
     speechRepair?(target: { assetId: string; stream: number }, stage?: SpeechStage): Promise<SpeechRepairResult>;
@@ -99,7 +100,7 @@ export default function App({
   layoutStorage, waveformLoading, projectTitle, versionControl, demo = emptyWorkspace, media, active: isActive = true,
   liveSession, onHome, onCopyCodex, guideClips, debugTools, savedEdit, onSave, projectError, saveStatus, sourceTrack, waveActions,
   review, trackControl, startAtSource, initialSelection, onVisibleText, sourceMarks, onSourceMark, onCorrectText,
-  onSourceStructure, sourceLibrary, sequenceTimeline, cueAlignment, onRetryAlignment,
+  onSourceStructure, sourceLibrary, speechStatus, sequenceTimeline, cueAlignment, onRetryAlignment,
 }: AppProps) {
   const { source, groups, firstEdit, editTraces } = demo;
   const [history, setHistory] = useState<Draft[]>(savedEdit?.history ?? [{ ...firstEdit, moved: [], placements: {} }]);
@@ -179,9 +180,10 @@ export default function App({
     changeSelection(historySelection.map(s => s.id), historySelection[0].id, true, historySelection);
   }, [historySelection]);
   const pendingDeletes = waveActions?.pendingDeletes;
+  const progress = sourceLibrary ?? speechStatus;
   const scopedSpeech = sourceLibrary?.selected
     ? sourceLibrary.speechJobs?.filter((job) => job.assetId === sourceLibrary.selected && job.stream === sourceTrack?.track)
-    : sourceLibrary?.speechJobs;
+    : progress?.speechJobs;
   const speechFallbackAsset = sourceLibrary?.assets.find((asset) => asset.id === sourceLibrary.selected) ?? sourceLibrary?.assets[0];
   const { transcriptionGaps, openInlineReview, closeInlineReview, reviewAnchor, popover: reviewPopover, retryReview } = useTranscriptionReview({
     jobs: sourceLibrary?.speechJobs, issueAccess: sourceLibrary?.speechIssues, visible, clipOf, time,
@@ -424,9 +426,9 @@ export default function App({
               />
               {move.endTarget}
             </div>}
-            {sourceLibrary && <SpeechTranscriptSkeleton jobs={scopedSpeech ?? []}
-              hasMedia={Boolean(sourceLibrary.assets.length)} hasText={hasTimedText || Boolean(speechFallbackAsset?.alignedStreams.length)}
-              loading={sourceLibrary.speechLoading ?? false} error={sourceLibrary.speechSetupError} />}
+            {progress && <SpeechTranscriptSkeleton jobs={scopedSpeech ?? []}
+              hasMedia={Boolean(progress.assets.length)} hasText={hasTimedText || Boolean(speechFallbackAsset?.alignedStreams.length)}
+              loading={progress.speechLoading ?? false} error={progress.speechSetupError} />}
           </div>
         </main>
         <div className="speech-review-host" ref={setReviewHost} />
@@ -435,19 +437,19 @@ export default function App({
 
       <footer className="editor-status" aria-label="剪辑状态">
         <span role="status" title={versionStatus ? status : undefined}>{handleStatus ?? ""}</span>
-        {sourceLibrary && <SpeechProgress timingPath={sourceLibrary.timingPath} playbackCache={sourceLibrary.playbackCache} retryReview={retryReview} jobs={scopedSpeech ?? []} hasMedia={Boolean(sourceLibrary.assets.length)}
-          loading={sourceLibrary.speechLoading ?? false} hasText={hasTimedText}
-          hasSubtitle={({ assetId, stream }) => sourceLibrary.assets.some(item => item.id === assetId && item.alignedStreams.includes(stream))}
+        {progress && <SpeechProgress timingPath={sourceLibrary?.timingPath} playbackCache={sourceLibrary?.playbackCache} retryReview={retryReview} jobs={scopedSpeech ?? []} hasMedia={Boolean(progress.assets.length)}
+          loading={progress.speechLoading ?? false} hasText={hasTimedText}
+          hasSubtitle={({ assetId, stream }) => progress.assets.some(item => item.id === assetId && item.alignedStreams.includes(stream))}
           subtitleFor={({ assetId, stream }) => {
-            const asset = sourceLibrary.assets.find(item => item.id === assetId);
-            const add = sourceLibrary.importSubtitle;
-            return asset && add && !asset.alignedStreams.includes(stream) && !sourceLibrary.busy
+            const asset = progress.assets.find(item => item.id === assetId);
+            const add = sourceLibrary?.importSubtitle;
+            return asset && add && !asset.alignedStreams.includes(stream) && !sourceLibrary?.busy
               ? () => add(asset, stream) : undefined;
           }}
-          fallback={speechFallbackAsset && { assetId: speechFallbackAsset.id, stream: sourceLibrary.selected
+          fallback={speechFallbackAsset && { assetId: speechFallbackAsset.id, stream: sourceLibrary?.selected
             ? sourceTrack?.track ?? speechFallbackAsset.media.primaryStreamIndex : speechFallbackAsset.media.primaryStreamIndex }}
-          trackLabel={speechTrackLabel} openReview={sourceLibrary.speechIssues ? layout.openSpeech : undefined}
-          inlineReview={Boolean(alignmentSummary?.review)} error={sourceLibrary.speechSetupError} onControl={sourceLibrary.speechControl} onRepair={sourceLibrary.speechRepair} />}
+          trackLabel={speechTrackLabel} openReview={sourceLibrary?.speechIssues ? layout.openSpeech : undefined}
+          inlineReview={Boolean(alignmentSummary?.review)} error={progress.speechSetupError} onControl={sourceLibrary?.speechControl} onRepair={sourceLibrary?.speechRepair} />}
         <span><i aria-hidden="true" />{playing ? "正在听" : "试听"}：{trackStatus}</span>
         {active && <span>选区 {(chosen.reduce((sum, id) => { const clip = clipOf(id); return sum + clip.end - clip.start; }, 0)).toFixed(3)} 秒</span>}
         {sourceLibrary?.speechModels !== undefined && <SpeechModelStatus models={sourceLibrary.speechModels} />}

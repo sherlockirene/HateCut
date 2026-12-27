@@ -1,5 +1,6 @@
 //! A desktop-authorized project library. Only a single browser can redeem a link.
 mod edit;
+pub mod lease;
 mod library;
 mod read;
 mod transfer;
@@ -33,10 +34,13 @@ struct Access {
     paired: AtomicBool,
     active: Arc<AtomicBool>,
     child: Mutex<Vec<Shared>>,
+    lease: Mutex<lease::Lease>,
     uploaded: bool,
     speech: Mutex<&'static str>,
+    render: Arc<tokio::sync::Semaphore>,
+    upload: Arc<tokio::sync::Semaphore>,
     export: Arc<tokio::sync::Semaphore>,
-    changed: AtomicBool,
+    changed: Arc<AtomicBool>,
     start: Instant,
 }
 fn token() -> Result<String> {
@@ -124,6 +128,7 @@ fn routes(s: Shared) -> Router {
         .route("/document", get(document))
         .route("/deleted", post(edit::deleted))
         .route("/preview", post(edit::preview))
+        .route("/lease", post(lease::web))
         .route("/edit", post(edit::edit))
         .route("/projects", get(library::projects))
         .route("/read", post(read::read))
@@ -193,10 +198,13 @@ impl Server {
             paired: false.into(),
             active: Arc::new(true.into()),
             child: Default::default(),
+            lease: Default::default(),
             uploaded: false,
             speech: Mutex::new("idle"),
+            render: Arc::new(tokio::sync::Semaphore::new(2)),
+            upload: Arc::new(tokio::sync::Semaphore::new(2)),
             export: Arc::new(tokio::sync::Semaphore::new(1)),
-            changed: false.into(),
+            changed: Arc::new(false.into()),
             start: Instant::now(),
         });
         let ip = if lan {
@@ -269,6 +277,20 @@ impl Server {
             },
         })
     }
+    pub fn authorize_projects(&self, paths: Vec<PathBuf>) -> Result<()> {
+        for path in paths {
+            let project = self.access.project(path, false)?;
+            let mut children = self.access.child.lock().unwrap();
+            if project.identity != self.access.identity
+                && !children
+                    .iter()
+                    .any(|item| item.identity == project.identity)
+            {
+                children.push(project);
+            }
+        }
+        Ok(())
+    }
     pub fn info(&self) -> Link {
         Link {
             imported: self
@@ -286,8 +308,8 @@ impl Server {
         }
     }
 }
-#[derive(Default)]
-pub struct Sharing(Mutex<Option<Server>>);
+#[derive(Default, Clone)]
+pub struct Sharing(Arc<Mutex<Option<Server>>>);
 #[tauri::command]
 pub async fn remote_start(
     path: PathBuf,
@@ -319,12 +341,7 @@ pub async fn remote_start(
         server.link.url = format!("{}#{}", base, server.access.pin);
         server.link.qr = qr_code(&server.link.url)?;
     }
-    for path in projects.unwrap_or_default() {
-        let project = server.access.project(path, false)?;
-        if project.identity != server.access.identity {
-            server.access.child.lock().unwrap().push(project);
-        }
-    }
+    server.authorize_projects(projects.unwrap_or_default())?;
     let link = server.info();
     *state.0.lock().unwrap() = Some(server);
     Ok(link)

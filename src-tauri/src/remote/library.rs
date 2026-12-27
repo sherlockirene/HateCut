@@ -14,9 +14,12 @@ impl Access {
             paired: true.into(),
             active: self.active.clone(),
             start: self.start,
-            changed: false.into(),
+            changed: self.changed.clone(),
+            render: self.render.clone(),
+            upload: self.upload.clone(),
             export: self.export.clone(),
             child: Default::default(),
+            lease: Default::default(),
             uploaded,
             speech: Mutex::new(if uploaded { "running" } else { "idle" }),
         }))

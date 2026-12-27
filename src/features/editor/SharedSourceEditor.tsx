@@ -1,4 +1,5 @@
 import { remote } from "../../platform/remoteSession";
+import { EditLease } from "./workspace/EditLease";
 import { RemoteDialog } from "./workspace/RemoteDialog";
 import { useEditorMediaImport } from "./media/useEditorMediaImport";
 import { useEditorWaveforms } from "./media/useEditorWaveforms";
@@ -647,7 +648,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={!remote && mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
+    versionControl={remote ? <EditLease path={path} /> : mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
@@ -660,7 +661,8 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     savedEdit={editingPaired ? paired.edit() : undefined} onSave={editingPaired ? paired.save : undefined}
     projectError={audio.failure || assetReadError || (editingPaired ? paired.error || error : undefined)} saveStatus={editingPaired ? paired.saveStatus : undefined} onHome={exit.requestHome}
     cueAlignment={cueAlignment}
-    onRetryAlignment={speech.retryCues}
+    onRetryAlignment={remote ? undefined : speech.retryCues}
+    speechStatus={remote ? { assets, speechJobs: speech.jobs, speechLoading: speech.loading, speechSetupError: speech.setupError } : undefined}
     sequenceTimeline={mainMode && timeline ? {
       sampleRate: timeline.sampleRate,
       sampleCount: timeline.sampleCount,

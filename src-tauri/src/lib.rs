@@ -146,6 +146,7 @@ pub fn run() {
             remote::remote_start,
             remote::remote_stop,
             remote::remote_status,
+            remote::lease::remote_lease,
             #[cfg(all(target_os = "macos", debug_assertions))]
             agent::demo::demo_bind,
             #[cfg(all(target_os = "macos", debug_assertions))]

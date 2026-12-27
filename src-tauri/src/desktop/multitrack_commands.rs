@@ -389,13 +389,17 @@ pub async fn timeline_operation(path: PathBuf, id: String) -> Result<Option<serd
 
 #[tauri::command]
 pub async fn apply_text_delete(
+    sharing: tauri::State<'_, crate::remote::Sharing>,
     path: PathBuf,
     plan: crate::live::TextDeletePlan,
     operation_id: String,
 ) -> Result<serde_json::Value> {
+    let sharing = sharing.inner().clone();
     task(move || {
-        let identity = format!("desktop:{}", serde_json::to_string(&plan)?);
-        Store::open(&path)?.apply_text_delete_once(plan, true, &operation_id, &identity)
+        sharing.desktop_edit(&path, || {
+            let identity = format!("desktop:{}", serde_json::to_string(&plan)?);
+            Store::open(&path)?.apply_text_delete_once(plan, true, &operation_id, &identity)
+        })
     })
     .await
 }
@@ -487,22 +491,33 @@ pub async fn timeline_cut_audition(
 
 #[tauri::command]
 pub async fn timeline_edit(
+    sharing: tauri::State<'_, crate::remote::Sharing>,
     path: PathBuf,
     revision: u64,
     command: crate::timeline::EditCommand,
 ) -> Result<crate::timeline::TimelineView> {
-    task(move || Store::open(&path)?.timeline_desktop_edit(revision, command)).await
+    let sharing = sharing.inner().clone();
+    task(move || {
+        sharing.desktop_edit(&path, || {
+            Store::open(&path)?.timeline_desktop_edit(revision, command)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn timeline_history(
+    sharing: tauri::State<'_, crate::remote::Sharing>,
     path: PathBuf,
     revision: u64,
     forward: bool,
     operation_id: String,
 ) -> Result<serde_json::Value> {
+    let sharing = sharing.inner().clone();
     task(move || {
-        Store::open(&path)?.manuscript_history_once(revision, forward, true, &operation_id)
+        sharing.desktop_edit(&path, || {
+            Store::open(&path)?.manuscript_history_once(revision, forward, true, &operation_id)
+        })
     })
     .await
 }

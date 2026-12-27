@@ -1,3 +1,4 @@
+import { remote, json } from "../../../platform/remoteSession";
 import { speechTrackState } from "./speechTrackState";
 import { createSpeechSession } from "./speechSession";
 import { projectBusy, retrySpeechBusy, speechFailure } from "./speechBusy";
@@ -31,6 +32,7 @@ function equalJob(a: SpeechJob, b: SpeechJob) {
 }
 type Target = { assetId: string; stream: number };
 
+
 export function useSpeechJobs(path: string, serial: number | undefined, publishTranscript: (event: TranscriptSaved) => Promise<void>, autoPrepare = true) {
   const onTranscript = useRef(publishTranscript);
   onTranscript.current = publishTranscript;
@@ -50,6 +52,22 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
   const nextFocus = useRef<{ key: string; timer: number }>(undefined);
 
   useEffect(() => {
+    if (remote) {
+      let open = true;
+      let timer: number;
+      async function refresh() {
+        const status = await json<{ state: string; jobs: SpeechJob[] }>(path, "progress").catch(() => undefined);
+        if (!open) return;
+        if (status) {
+          setJobs(status.jobs);
+          setLoading(status.state === "running" && !status.jobs.length);
+          setSetupError(["running", "done", "idle"].includes(status.state) ? "" : "语音处理未完成，请在桌面检查模型与任务。");
+        }
+        timer = window.setTimeout(refresh, status?.state === "running" ? 1300 : 6000);
+      }
+      void refresh();
+      return () => { open = false; clearTimeout(timer); };
+    }
     if (!serial) return;
     const audioSession = serial;
     const current = { path, running: false, blocked: false };
@@ -200,6 +218,7 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
       return tasksForProject().retryCues(targets);
     },
     protectPlayback() {
+      if (remote) return;
       const now = performance.now();
       if (lastBudget.current && now - lastBudget.current < 650) return;
       lastBudget.current = now;

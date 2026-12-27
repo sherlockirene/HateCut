@@ -1,3 +1,4 @@
+import { remote } from "./remoteSession";
 import { editorRequest as invoke } from "./editorTransport";
 import type { CutAudioPlan, CutAudioTarget, CutFrames, DeletedInput, DeletedView } from "../shared/cutAudio";
 import type { MainSequenceDocument, ManuscriptFeed, mainTextTarget } from "../shared/mainSequence";
@@ -8,6 +9,7 @@ type DeleteTarget = TextDeleteSlice & { clipId?: string; wordId?: string };
 // The native planner owns its targets. Return the whole plan unchanged.
 type TextDeletePlan = { project: string; targets: unknown[]; text: string };
 type JournalEdit =
+  | ["timeline_edit", { revision: number; command: DesktopTimelineCommand }]
   | ["apply_text_delete", { plan: TextDeletePlan }]
   | ["timeline_history", { revision: number; forward: boolean }];
 
@@ -86,5 +88,7 @@ export type DesktopTimelineCommand =
 export type VersionedTimelineEdit = { path: string; revision: number; command: DesktopTimelineCommand };
 
 export function writeTimelineEdit(request: VersionedTimelineEdit) {
+  const { path, revision, command } = request;
+  if (remote) return commitManuscriptEdit(path, "timeline_edit", { revision, command });
   return invoke<{ revision: number }>("timeline_edit", request);
 }

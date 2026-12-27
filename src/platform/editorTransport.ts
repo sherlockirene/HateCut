@@ -18,7 +18,7 @@ export async function editorRequest<T>(command: string, args: { path: string; [k
     case "timeline_history":
       return json<T>(path, "edit", { ...input, op: input.forward ? "redo" : "undo" });
     case "timeline_edit":
-      return json<T>(path, "edit", { ...input, op: "command", operationId: crypto.randomUUID() });
+      return json<T>(path, "edit", { ...input, op: "command" });
     case "timeline_deleted_audition":
     case "timeline_cut_audition":
       return (await request(path, command === "timeline_deleted_audition" ? "deleted" : "join", input)).arrayBuffer() as Promise<T>;

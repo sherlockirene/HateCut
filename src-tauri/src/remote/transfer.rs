@@ -61,6 +61,11 @@ pub(super) async fn upload(
     headers: HeaderMap,
     mut body: Body,
 ) -> Http<Json<Value>> {
+    let permit = s
+        .upload
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     let title = headers
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
@@ -130,6 +135,7 @@ pub(super) async fn upload(
     s.child.lock().unwrap().push(new.clone());
     let result = json!({"id":new.identity});
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let run = || -> Result<()> {
             Store::speech_handoff_models()?;
             let store = Store::open(&new.path)?;
@@ -145,21 +151,46 @@ pub(super) async fn upload(
 }
 pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {
-        let jobs = s
-            .store()?
-            .speech_status()
-            .map_err(|_| StatusCode::CONFLICT)?;
+        // The first poll may overlap the speech worker creating its tables.
+        let store = s.store()?;
+        let mut jobs = store.speech_status();
+        for delay in [25, 75, 150] {
+            if !matches!(&jobs, Err(e) if e.code == "PROJECT_BUSY") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            jobs = store.speech_status();
+        }
+        let jobs = jobs.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let summary = jobs
             .into_iter()
             .map(|job| {
                 let data = serde_json::to_value(job).map_err(|_| IO)?;
-                Ok(json!({
-                    "done": data["done"],
-                    "queued": data["queued"],
-                    "running": data["running"],
-                    "failed": data["failed"],
-                    "paused": data["paused"],
-                }))
+                let mut summary = json!({});
+                for key in [
+                    "assetId",
+                    "stream",
+                    "kind",
+                    "done",
+                    "queued",
+                    "running",
+                    "failed",
+                    "paused",
+                    "cancelled",
+                    "review",
+                    "runningKind",
+                    "transcribedUs",
+                    "transcriptionTotalUs",
+                    "transcription",
+                    "alignment",
+                    "punctuation",
+                    "emotions",
+                ] {
+                    if let Some(value) = data.get(key) {
+                        summary[key] = value.clone();
+                    }
+                }
+                Ok(summary)
             })
             .collect::<Http<Vec<_>>>()?;
         Ok(Json(
