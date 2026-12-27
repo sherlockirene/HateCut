@@ -1,0 +1,45 @@
+.editing-workspace[data-touch-editor] {
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+[data-touch-editor] .editor-divider.horizontal[hidden] { display: none; }
+[data-touch-wave].editor-transport.is-compact {
+  display: grid;
+  grid-template-columns: 44px auto minmax(0, 1fr) auto auto auto;
+  grid-template-rows: 44px;
+  align-items: center;
+  padding: 4px;
+  column-gap: 3px;
+  box-shadow: inset 0 1px var(--border-subtle);
+}
+[data-touch-wave].is-compact :is(.transport-strip, .transport-playback, .transport-time, .transport-navigation) {
+  display: contents;
+}
+[data-touch-wave].editor-transport .transport-strip button:is(.editor-wave-button, .transport-play, .transport-follow) {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+[data-touch-wave].is-compact .transport-time strong { font-size: 12px; grid-column: 2; }
+[data-touch-wave].is-compact .transport-time > span { grid-column: 4; }
+[data-touch-wave].is-compact .editor-timeline-scroll {
+  grid-area: 1 / 3;
+  min-width: 0;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+[data-touch-wave].editor-transport.is-compact .track-board { --ruler-height: 0px; }
+[data-touch-wave].is-compact .track-ruler { display: none; }
+[data-touch-wave].is-compact .timeline-cursor::after {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 100vw;
+  background: var(--playhead);
+  opacity: .12;
+}
+[data-touch-wave].is-compact .track-viewport { overflow: hidden; }
+[data-touch-wave].is-compact .transport-follow { grid-column: 5; }
+[data-touch-wave].is-compact .editor-wave-button { grid-column: 6; }

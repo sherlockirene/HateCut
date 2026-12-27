@@ -108,7 +108,7 @@ export default function App({
   const [draftView, setView] = useState<DocumentView>("edit");
   const view = sourceTrack ? "source" : draftView;
   const layout = useEditorLayout(layoutStorage, Boolean(sourceLibrary?.speechIssues || editTraces),
-    Boolean(sourceTrack && waveActions && !sourceTrack.sequenceOnly));
+    Boolean(sourceTrack && waveActions && !sourceTrack.sequenceOnly), Boolean(sourceTrack?.sequenceOnly));
   const { sidebarVisible, showReview, canReview, showMarks, showWave, toggleWave, reviewTab } = layout;
   const [localMarks, setLocalMarks] = useState(() => savedEdit?.marks ?? []);
   useEffect(() => {
@@ -305,7 +305,7 @@ export default function App({
   }
 
   return (
-    <div className="desktop editing-workspace" onKeyDown={handleKeys} onDragEnd={() => { move.finishDrag(); setDraggedAsset(undefined); }}
+    <div data-touch-editor={layout.touch ? "" : undefined} className="desktop editing-workspace" onKeyDown={handleKeys} onDragEnd={() => { move.finishDrag(); setDraggedAsset(undefined); }}
       onDragOver={move.clearOutside}>
       <EditorToolbar layout={layout} title={title} subtitle={sourceTrack?.sequenceOnly && projectTitle ? sourceTrack.name : undefined}
         onHome={onHome} versionControl={versionControl} onCopyCodex={onCopyCodex} setCodexFeedback={setCodexFeedback}

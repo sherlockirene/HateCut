@@ -9,7 +9,7 @@ function panelSpaceInPixels(group: HTMLElement | null, dimension: "width" | "hei
     child.hasAttribute("data-panel") ? size + child.getBoundingClientRect()[dimension] : size, 0);
 }
 
-export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, canReview: boolean, multiTrack: boolean) {
+export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, canReview: boolean, multiTrack: boolean, sequenceOnly = false) {
   const compact = useCompactEditor();
   const [drawer, setDrawer] = useState<"library" | "review">();
   const [initialLayout] = useState(() => readEditorLayout(layoutStorage));
@@ -20,7 +20,10 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }
   const [showMarks, setShowMarks] = useState(initialLayout.showMarks);
   const [reviewTab, setReviewTab] = useState<"speech" | "traces">(initialLayout.reviewTab ?? "speech");
-  const [showWave, setShowWave] = useState(initialLayout.waveExpanded);
+  const touch = compact && sequenceOnly;
+  const [desktopWave, setDesktopWave] = useState(initialLayout.waveExpanded);
+  const [touchWave, setTouchWave] = useState(false);
+  const showWave = touch ? touchWave : desktopWave;
   function defaultCompactHeight() {
     const wraps = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
     return wraps || multiTrack ? 126 : 96;
@@ -68,9 +71,10 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
 
   function toggleWave() {
     const expanded = !showWave;
+    if (touch) return setTouchWave(expanded);
     const { waveHeight, compactHeight } = savedLayout.current;
     timelinePanel.current?.resize(expanded ? waveHeight : compactHeight ?? defaultCompactHeight());
-    setShowWave(expanded);
+    setDesktopWave(expanded);
     saveLayout({ waveExpanded: expanded });
   }
 
@@ -108,7 +112,7 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
   }
 
   return {
-    compact, drawer, setDrawer,
+    compact, touch, drawer, setDrawer,
     sidebarVisible: compact ? drawer === "library" : sidebarVisible,
     showReview: compact ? drawer === "review" : showReview, showWave, showMarks, reviewTab, canReview,
     toggleLibrary, toggleReview, toggleWave, toggleMarks, selectReview, openSpeech,
@@ -128,6 +132,7 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
   onReviewClose?: () => void;
 }) {
   const { sidebarVisible, showReview, showWave, canReview, compact, drawer, setDrawer } = layout;
+  const mini = layout.touch && !showWave;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const panel = dialog.current;
@@ -153,9 +158,9 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
       </div>
       {drawer === "library" ? library : review}
     </dialog>}
-    <Group orientation="vertical" className="editor-stack" elementRef={editorStack} onLayoutChanged={(layout, { isUserInteraction }) => {
-      if (!isUserInteraction) return;
-      const height = panelSpaceInPixels(editorStack.current, "height") * layout["editor-timeline"] / 100;
+    <Group orientation="vertical" className="editor-stack" elementRef={editorStack} onLayoutChanged={(sizes, { isUserInteraction }) => {
+      if (layout.touch || !isUserInteraction) return;
+      const height = panelSpaceInPixels(editorStack.current, "height") * sizes["editor-timeline"] / 100;
       if (height > 0) saveLayout(showWave ? { waveHeight: height } : { compactHeight: height });
     }}>
       <Panel id="editor-reading" minSize="34%">
@@ -192,8 +197,8 @@ export function EditorWorkspace({ layout, library, children, review, timeline, o
           </Panel>
         </Group>
       </Panel>
-      <Separator className="editor-divider horizontal" aria-label="调整时间线高度" />
-      <Panel id="editor-timeline" panelRef={timelinePanel} defaultSize={initialTimelineHeight} minSize={82} maxSize="66%"
+      <Separator hidden={mini} disabled={mini} className="editor-divider horizontal" aria-label="调整时间线高度" />
+      <Panel id="editor-timeline" panelRef={timelinePanel} defaultSize={mini ? 52 : initialTimelineHeight} minSize={mini ? 52 : 82} maxSize={mini ? 52 : "66%"}
         groupResizeBehavior="preserve-pixel-size">
         {timeline}
       </Panel>
