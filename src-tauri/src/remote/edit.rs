@@ -14,7 +14,7 @@ pub(super) async fn preview(
     Json(w): Json<Window>,
 ) -> Http<axum::response::Response> {
     if w.start >= w.end || w.end - w.start > 20_000_000 {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
     render(s, w.compressed, move |store, path| {
         store.timeline_render(w.revision, Some((w.start, w.end)), path)
@@ -51,7 +51,7 @@ async fn render(
         let _permit = permit;
         let dir = tempfile::tempdir().map_err(|_| StatusCode::INSUFFICIENT_STORAGE)?;
         let path = dir.path().join("preview.wav");
-        run(s.store()?, &path).map_err(conflict)?;
+        run(s.store()?, &path)?;
         if compressed
             && let Ok(output) = crate::media::ffmpeg::run(
                 "ffmpeg",
@@ -78,12 +78,6 @@ async fn render(
         Ok(([("content-type", "audio/wav")], data).into_response())
     })
     .await
-}
-fn conflict(e: Error) -> StatusCode {
-    match e.code {
-        "ALIGNMENT_REQUIRED" => StatusCode::UNPROCESSABLE_ENTITY,
-        _ => StatusCode::CONFLICT,
-    }
 }
 #[derive(Deserialize)]
 pub(super) struct Join {
@@ -132,40 +126,31 @@ pub(super) async fn edit(
     work(move || {
         let mut guard = s.lease.lock().unwrap();
         if !guard.claim(&client) {
-            return Err(StatusCode::LOCKED);
+            return Err(StatusCode::LOCKED.into());
         }
         let store = s.store()?;
         let revision = req.revision;
         let id = &req.operation_id;
         let result = match req.action {
             Action::Delete { selection } => {
-                if let Some(receipt) = store
-                    .manuscript_operation(id, Some(&identity))
-                    .map_err(conflict)?
-                {
+                if let Some(receipt) = store.manuscript_operation(id, Some(&identity))? {
                     return Ok(Json(receipt));
                 }
-                let plan = store
-                    .prepare_precise_text_delete(selection)
-                    .map_err(conflict)?;
-                store
-                    .apply_remote_delete(plan, revision, id, &identity)
-                    .map_err(conflict)?
+                let plan = store.prepare_precise_text_delete(selection)?;
+                store.apply_remote_delete(plan, revision, id, &identity)?
             }
             Action::Command { command } => {
-                if let Some(receipt) = store
-                    .manuscript_operation(id, Some(&identity))
-                    .map_err(conflict)?
-                {
+                if let Some(receipt) = store.manuscript_operation(id, Some(&identity))? {
                     return Ok(Json(receipt));
                 }
-                store
-                    .timeline_remote_edit(revision, *command, id, &identity)
-                    .map_err(conflict)?
+                store.timeline_remote_edit(revision, *command, id, &identity)?
             }
-            Action::Undo | Action::Redo => store
-                .manuscript_history_once(revision, matches!(req.action, Action::Redo), true, id)
-                .map_err(conflict)?,
+            Action::Undo | Action::Redo => store.manuscript_history_once(
+                revision,
+                matches!(req.action, Action::Redo),
+                true,
+                id,
+            )?,
         };
         s.changed.store(true, Ordering::Release);
         Ok(Json(result))

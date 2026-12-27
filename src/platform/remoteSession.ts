@@ -28,14 +28,11 @@ export async function request(path: string, route: string, data?: unknown, signa
       ...(file ? { "x-filename": encodeURIComponent(data.name.replace(/\.[^.]+$/, "")) } : {}), "content-type": file ? "application/octet-stream" : "application/json" },
     body: file ? data : JSON.stringify(data),
   });
-  if (response.status === 401 || response.status === 410) {
-    window.dispatchEvent(new Event("remote-expired"));
-    throw Error("共享已停止或工程已移动，请重新配对。");
+  if (!response.ok) {
+    const details = response.headers.get("content-type")?.includes("application/json")
+      ? await response.json().catch(() => null) : null;
+    throw remoteFailure(response.status, path, details);
   }
-  if (response.status === 409) throw Object.assign(Error("工程已更新，请核对最新内容后重试。"), { code: "PROJECT_CHANGED" });
-  if (response.status === 422) throw Object.assign(Error("选区缺少准确音频边界，请重新选择。"), { code: "ALIGNMENT_REQUIRED" });
-  if (response.status === 423) throw Object.assign(Error("该项目正在另一设备编辑，请先接管。"), { code: "EDIT_BUSY" });
-  if (!response.ok) throw Error("桌面请求失败（" + response.status + "）");
   return response;
 }
 
@@ -68,4 +65,29 @@ export function subscribe(path: string, refresh: () => void) {
     clearInterval(fallback);
     window.removeEventListener("online", refresh);
   };
+}
+
+export function remoteFailure(status: number, path: string, details?: { code?: string; message?: string; currentRevision?: number }) {
+  if (status === 401) {
+    sessionStorage.removeItem(storage);
+    session = "";
+    pairing = undefined;
+    window.dispatchEvent(new Event("remote-expired"));
+    return Object.assign(Error("共享已停止，请重新扫码。"), { code: "REMOTE_EXPIRED" });
+  }
+  if (status === 410 || (status === 403 && path)) {
+    window.dispatchEvent(new CustomEvent("remote-project-gone", { detail: path }));
+    return Object.assign(Error("该项目已移走或不再共享。"), { code: "REMOTE_PROJECT_GONE" });
+  }
+  if (details?.code && details.message) {
+    return Object.assign(Error(details.message), { code: details.code, currentRevision: details.currentRevision });
+  }
+  const messages: Record<number, string> = {
+    408: "上传超时，请检查网络后重试。", 409: "工程已更新，请核对最新内容后重试。",
+    413: "请选择 512 MiB 以内的音频。", 415: "无法读取音频，请选择 WAV、MP3、M4A 或 FLAC 文件。",
+    422: "选区缺少准确音频边界，请重新选择。", 423: "该项目正在另一设备编辑，请先接管。",
+    429: "桌面正在处理其他任务，请稍后重试。", 507: "无法保存文件，请检查桌面磁盘空间和写入权限。",
+  };
+  const codes: Record<number, string> = { 409: "PROJECT_CHANGED", 422: "ALIGNMENT_REQUIRED", 423: "EDIT_BUSY" };
+  return Object.assign(Error(messages[status] ?? "桌面请求失败（" + status + "）"), { code: codes[status] ?? "REMOTE_HTTP" });
 }

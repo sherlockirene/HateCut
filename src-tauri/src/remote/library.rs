@@ -27,7 +27,7 @@ impl Access {
     }
     pub(super) fn select(self: &Shared, id: &str) -> Http<Shared> {
         if !self.valid() || !self.paired.load(Ordering::Acquire) {
-            return Err(StatusCode::UNAUTHORIZED);
+            return Err(StatusCode::UNAUTHORIZED.into());
         }
         if id.is_empty() || id == self.identity {
             return Ok(self.clone());
@@ -38,7 +38,7 @@ impl Access {
             .iter()
             .find(|p| p.identity == id)
             .cloned()
-            .ok_or(StatusCode::FORBIDDEN)
+            .ok_or(StatusCode::FORBIDDEN.into())
     }
 }
 pub(super) async fn projects(State(root): State<Shared>) -> Json<Value> {

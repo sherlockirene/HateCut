@@ -23,10 +23,8 @@ pub(super) async fn export(
         let _permit = permit;
         let dir = tempfile::tempdir().map_err(|_| IO)?;
         let path = dir.path().join("HateCut.wav");
-        s.store()?
-            .timeline_render(revision, None, &path)
-            .map_err(|_| StatusCode::CONFLICT)?;
-        std::fs::File::open(path).map_err(|_| IO)
+        s.store()?.timeline_render(revision, None, &path)?;
+        Ok(std::fs::File::open(path).map_err(|_| IO)?)
     })
     .await?;
     let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file));
@@ -52,7 +50,7 @@ fn format(bytes: &[u8]) -> Http<&'static str> {
     } else if bytes.get(4..8) == Some(b"ftyp") {
         Ok("m4a")
     } else {
-        Err(INVALID)
+        Err(INVALID.into())
     }
 }
 
@@ -108,7 +106,7 @@ pub(super) async fn upload(
         };
         size += bytes.len();
         if size > 512 * 1024 * 1024 {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            return Err(StatusCode::PAYLOAD_TOO_LARGE.into());
         }
         header.extend_from_slice(&bytes[..bytes.len().min(16 - header.len())]);
         output.write_all(&bytes).await.map_err(|_| IO)?;
@@ -123,7 +121,7 @@ pub(super) async fn upload(
             original.store()?;
         }
         if !original.valid() {
-            return Err(StatusCode::GONE);
+            return Err(StatusCode::GONE.into());
         }
         let (path, _) =
             Store::create_single_recording(folder.path(), &title, file).map_err(|_| INVALID)?;
@@ -161,7 +159,7 @@ pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value
             std::thread::sleep(std::time::Duration::from_millis(delay));
             jobs = store.speech_status();
         }
-        let jobs = jobs.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let jobs = jobs?;
         let summary = jobs
             .into_iter()
             .map(|job| {

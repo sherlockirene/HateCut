@@ -1,5 +1,6 @@
 //! A desktop-authorized project library. Only a single browser can redeem a link.
 mod edit;
+mod error;
 pub mod lease;
 mod library;
 mod read;
@@ -24,7 +25,7 @@ use std::{
     time::Instant,
 };
 
-type Http<T> = std::result::Result<T, StatusCode>;
+type Http<T> = std::result::Result<T, error::Failure>;
 type Shared = Arc<Access>;
 struct Access {
     path: PathBuf,
@@ -62,9 +63,9 @@ impl Access {
     fn store(&self) -> Http<Store> {
         if !self.valid() || crate::agent::identity(&self.path).ok().as_ref() != Some(&self.identity)
         {
-            return Err(StatusCode::GONE);
+            return Err(StatusCode::GONE.into());
         }
-        Store::open(&self.path).map_err(|_| StatusCode::GONE)
+        Ok(Store::open(&self.path)?)
     }
 }
 async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
@@ -73,7 +74,7 @@ async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
         || headers.get("x-hatecut").is_none_or(|v| v != s.pin.as_str())
         || s.paired.swap(true, Ordering::AcqRel)
     {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err(StatusCode::UNAUTHORIZED.into());
     }
     Ok(s.key.clone())
 }
@@ -83,14 +84,14 @@ async fn authorize(
     next: axum::middleware::Next,
 ) -> Http<axum::response::Response> {
     if !s.valid() || !s.paired.load(Ordering::Acquire) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err(StatusCode::UNAUTHORIZED.into());
     }
     let key = req
         .headers()
         .get("x-hatecut")
         .ok_or(StatusCode::UNAUTHORIZED)?;
     if key != s.key.as_str() {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err(StatusCode::UNAUTHORIZED.into());
     }
     let selected = s.select(
         req.headers()
@@ -108,10 +109,7 @@ async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -
 }
 async fn document(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {
-        let doc = s
-            .store()?
-            .timeline_document()
-            .map_err(|_| StatusCode::CONFLICT)?;
+        let doc = s.store()?.timeline_document()?;
         Ok(Json(doc))
     })
     .await
@@ -454,7 +452,9 @@ mod tests {
     }
 }
 
-async fn web_asset(uri: axum::http::Uri) -> Http<axum::response::Response> {
+async fn web_asset(
+    uri: axum::http::Uri,
+) -> std::result::Result<axum::response::Response, StatusCode> {
     use axum::response::IntoResponse;
     let (mime, bytes): (&str, &'static [u8]) =
         include!(concat!(env!("OUT_DIR"), "/remote_assets.rs"));

@@ -37,9 +37,7 @@ pub(super) async fn read(
 ) -> Http<Json<Value>> {
     work(move || {
         let store = s.store()?;
-        query(&store, input)
-            .map(Json)
-            .map_err(|_| StatusCode::CONFLICT)
+        query(&store, input).map(Json).map_err(Into::into)
     })
     .await
 }
