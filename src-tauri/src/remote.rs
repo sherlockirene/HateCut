@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    net::{SocketAddr, TcpListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -124,6 +124,7 @@ async fn secure(mut response: axum::response::Response) -> axum::response::Respo
 fn routes(s: Shared) -> Router {
     Router::new()
         .route("/document", get(document))
+        .route("/deleted", post(edit::deleted))
         .route("/preview", post(edit::preview))
         .route("/edit", post(edit::edit))
         .route("/changed", post(edit::changed))
@@ -177,8 +178,27 @@ impl Drop for Server {
         self.handle.shutdown();
     }
 }
+#[tauri::command]
+pub fn remote_addresses() -> Result<Vec<Ipv4Addr>> {
+    let mut addresses: Vec<_> = if_addrs::get_if_addrs()
+        .map_err(failure)?
+        .into_iter()
+        .filter(|item| item.is_oper_up() && !item.is_p2p())
+        .filter_map(|item| match item.ip() {
+            IpAddr::V4(ip) if ip.is_private() => Some(ip),
+            _ => None,
+        })
+        .collect();
+    addresses.sort_by_key(|ip| (ip.octets()[0] != 192, *ip));
+    addresses.dedup();
+    Ok(addresses)
+}
+
 impl Server {
     pub async fn start(path: PathBuf, lan: bool) -> Result<Self> {
+        Self::bind(path, lan, None).await
+    }
+    async fn bind(path: PathBuf, lan: bool, address: Option<Ipv4Addr>) -> Result<Self> {
         Store::open(&path).map_err(|_| Error::new("REMOTE_PROJECT", "请先打开有效项目。"))?;
         let access = Arc::new(Access {
             identity: crate::agent::identity(&path)?,
@@ -195,15 +215,11 @@ impl Server {
             start: Instant::now(),
         });
         let ip = if lan {
-            let socket = UdpSocket::bind("0.0.0.0:0").map_err(failure)?;
-            socket.connect("192.0.2.1:80").map_err(failure)?;
-            let std::net::IpAddr::V4(ip) = socket.local_addr().map_err(failure)?.ip() else {
-                return Err(failure("需要 IPv4"));
-            };
-            if !ip.is_private() {
-                return Err(failure("请选择私有局域网"));
-            }
-            ip
+            let options = remote_addresses()?;
+            address
+                .or_else(|| options.first().copied())
+                .filter(|ip| options.contains(ip))
+                .ok_or_else(|| failure("找不到有效局域网地址，请检查 Wi-Fi 或网线。"))?
         } else {
             std::net::Ipv4Addr::LOCALHOST
         };
@@ -289,6 +305,7 @@ pub async fn remote_start(
     path: PathBuf,
     lan: bool,
     tunnel: Option<String>,
+    address: Option<Ipv4Addr>,
     state: tauri::State<'_, Sharing>,
 ) -> Result<Link> {
     let origin = tunnel
@@ -296,7 +313,7 @@ pub async fn remote_start(
         .filter(|s| !lan && !s.is_empty())
         .map(tunnel_origin)
         .transpose()?;
-    let mut server = Server::start(path, lan).await?;
+    let mut server = Server::bind(path, lan, address).await?;
     if let Some(base) = origin {
         server.link.url = format!("{}#{}", base, server.access.pin);
         server.link.qr = qr_code(&server.link.url)?;

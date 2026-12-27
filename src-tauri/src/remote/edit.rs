@@ -14,12 +14,34 @@ pub(super) async fn preview(
     if w.start >= w.end || w.end - w.start > 20_000_000 {
         return Err(StatusCode::BAD_REQUEST);
     }
+    render(s, move |store, path| {
+        store.timeline_render(w.revision, Some((w.start, w.end)), path)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub(super) struct Deleted {
+    revision: u64,
+    input: crate::project::deleted_audio::DeletedAudition,
+}
+pub(super) async fn deleted(
+    Extension(s): Extension<Shared>,
+    Json(w): Json<Deleted>,
+) -> Http<axum::response::Response> {
+    render(s, move |store, path| {
+        store.deleted_audition(w.revision, w.input, path)
+    })
+    .await
+}
+async fn render(
+    s: Shared,
+    run: impl FnOnce(Store, &std::path::Path) -> Result<u64> + Send + 'static,
+) -> Http<axum::response::Response> {
     work(move || {
         let dir = tempfile::tempdir().map_err(|_| StatusCode::INSUFFICIENT_STORAGE)?;
         let path = dir.path().join("preview.wav");
-        s.store()?
-            .timeline_render(w.revision, Some((w.start, w.end)), &path)
-            .map_err(conflict)?;
+        run(s.store()?, &path).map_err(conflict)?;
         let data = std::fs::read(path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         Ok(([("content-type", "audio/wav")], data).into_response())
     })

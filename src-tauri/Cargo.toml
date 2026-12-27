@@ -25,6 +25,7 @@ editor-test-timing = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+if-addrs = "0.16"
 axum = { version = "0.8", default-features = false, features = ["http1","tokio","json"] }
 axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring","std"] }

@@ -142,6 +142,7 @@ pub fn run() {
         .manage(remote::Sharing::default())
         .manage(playback::Transport::default())
         .invoke_handler(tauri::generate_handler![
+            remote::remote_addresses,
             remote::remote_start,
             remote::remote_stop,
             remote::remote_status,

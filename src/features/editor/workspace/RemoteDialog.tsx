@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Smartphone } from "lucide-react";
-import { remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
+import { remoteAddresses, remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
 import "./RemoteDialog.css";
 
 export function RemoteDialog({ path, onChange }: { path: string; onChange(): Promise<void> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [message, setMessage] = useState("");
+  const [addresses, setAddresses] = useState<string[]>([]);
+  const [address, setAddress] = useState("");
   const [tunnel, setTunnel] = useState("");
   const [busy, setBusy] = useState(false);
   const refresh = useRef(onChange);
@@ -35,7 +37,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
         setLink(null);
       } else {
         active.current = true;
-        const next = await startRemote(path, lan, tunnel.trim());
+        const next = await startRemote(path, lan, tunnel.trim(), lan && address ? address : undefined);
         if (!dialog.current) await stopRemote();
         else setLink(next);
       }
@@ -48,11 +50,20 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
   const title = link ? "网页访问已开启" : "网页访问";
   return <>
     <button type="button" title={title} aria-label={title} className="editor-icon"
-      onClick={() => dialog.current?.showModal()}><Smartphone size={16} />{link && "●"}</button>
+      onClick={() => {
+        dialog.current?.showModal();
+        void remoteAddresses().then(options => {
+          setAddresses(options);
+          setAddress(old => options.includes(old) ? old : options[0] ?? "");
+        }).catch(() => setMessage("无法读取本机地址"));
+      }}><Smartphone size={16} />{link && "●"}</button>
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
       <h2>{title}</h2>
       {!link ? <>
         <p>授权一个浏览器试听、修改、导出当前工程，并可在工程旁上传一份新录音（最多 512 MiB）。只在可信设备上打开链接。</p>
+        {addresses.length > 0 && <select aria-label="局域网地址" value={address} onChange={event => setAddress(event.target.value)}>
+          {addresses.map(ip => <option key={ip}>{ip}</option>)}
+        </select>}
         <button disabled={busy} onClick={() => toggle(true)}>局域网扫码</button>
         <p>外网访问需先将自己的 HTTPS 隧道指向 http://127.0.0.1:8765，开启隧道身份验证。留空仅在本机使用。</p>
         <input type="url" aria-label="隧道地址" placeholder="https://edit.example.com" value={tunnel}

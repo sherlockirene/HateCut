@@ -63,12 +63,12 @@ function stop() {
   playing = null;
   $("play").textContent = "播放";
 }
-async function play(from, until = +seek.max) {
+async function play(from, until = +seek.max, deletion) {
   stop();
   const controller = new AbortController();
   playing = controller;
   const signal = controller.signal;
-  const { revision } = doc;
+  const { revision, timeline: { sampleRate } } = doc;
   $("play").textContent = "暂停";
   try {
     context ??= new AudioContext();
@@ -76,7 +76,11 @@ async function play(from, until = +seek.max) {
     let at = 0;
     while (from < until && !signal.aborted) {
       const end = Math.min(until, from + 8);
-      const response = await request("preview", {
+      const response = await request(deletion ? "deleted" : "preview", deletion ? {
+        revision, input: { deleteId: deletion, range: {
+          start: Math.round(from * sampleRate), end: Math.round(end * sampleRate),
+        } },
+      } : {
         revision, start: Math.round(from * 1e6), end: Math.round(end * 1e6),
       }, AbortSignal.any([signal, AbortSignal.timeout(20000)]));
       const buffer = await context.decodeAudioData(await response.arrayBuffer());
@@ -97,7 +101,7 @@ async function play(from, until = +seek.max) {
         if (delta >= 0) position(Math.min(until, base + Math.min(delta, buffer.duration)));
         if (delta < buffer.duration) requestAnimationFrame(tick);
       };
-      tick();
+      if (!deletion) tick();
       from = end;
       while (!signal.aborted && context.currentTime < at - (from < until ? 4 : 0)) {
         await new Promise(resolve => setTimeout(resolve, 80));
@@ -120,7 +124,7 @@ function render(next) {
   $("undo").disabled = !(doc.desktopCanUndo ?? doc.canUndo);
   $("redo").disabled = !(doc.desktopCanRedo ?? doc.canRedo);
   seek.max = String(doc.timeline.sampleCount / doc.timeline.sampleRate);
-  $("play").disabled = !+seek.max;
+  $("play").disabled = !+seek.max && !doc.editTraces?.some(t => t.audioFrames);
   $("review").disabled = cutAt == null;
   const fragment = document.createDocumentFragment();
   doc.words.forEach((word, index) => {
@@ -139,6 +143,12 @@ function render(next) {
     restore.textContent = "恢复 · " + trace.text;
     restore.onclick = () => edit({ op: "restore", id: trace.deleteId });
     $("cuts").appendChild(restore);
+    if (trace.audioFrames) {
+      const listen = document.createElement("button");
+      listen.textContent = "试听已删除片段 · " + clock(trace.audioFrames / doc.timeline.sampleRate);
+      listen.onclick = () => play(0, trace.audioFrames / doc.timeline.sampleRate, trace.deleteId);
+      $("cuts").appendChild(listen);
+    }
   }
   position(+seek.value);
   status.textContent = "已连接 · 版本 " + doc.revision;
@@ -207,7 +217,7 @@ async function poll() {
     if (current !== generation || busy) return;
     if (changed && selected.length) status.textContent = "工程有更新，请刷新";
     else if (changed || offline) await refresh();
-    if (current === generation) await progress();
+    if (current === generation && key === sessionStorage.getItem("child")) await progress();
     offline = false;
   } catch (error) {
     offline = true;
