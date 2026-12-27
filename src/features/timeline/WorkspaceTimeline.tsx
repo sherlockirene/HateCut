@@ -28,6 +28,7 @@ export function clockLabel(seconds: number) {
 }
 
 type Props = {
+  compactSequence?: boolean;
   zoomHost?: HTMLElement | null;
   tracks?: SourceTrack;
   duration: number;
@@ -46,7 +47,7 @@ type Props = {
   onDeleteRange?: () => void;
 };
 
-export default function WorkspaceTimeline({ tracks, duration, cursor, levels, expanded, auditioning, onSelect, onSolo, onSeek, onSetPrimary, range, onRange, sequence, draggedAsset, onDeleteRange, zoomHost }: Props) {
+export default function WorkspaceTimeline({ compactSequence, tracks, duration, cursor, levels, expanded, auditioning, onSelect, onSolo, onSeek, onSetPrimary, range, onRange, sequence, draggedAsset, onDeleteRange, zoomHost }: Props) {
   const { viewport, canvas, position, seekPreview, rangePreview, zoom, changeZoom, visibleWindow, slider, cancel } =
     useTimelineGestures(duration, cursor, expanded, onSeek, onRange);
   const shownRange = rangePreview ?? range;
@@ -121,7 +122,7 @@ export default function WorkspaceTimeline({ tracks, duration, cursor, levels, ex
       }
     }}>
     <Group orientation="horizontal" className="track-layout">
-      <Panel id="timeline-labels" defaultSize={150} minSize={88} maxSize="42%" groupResizeBehavior="preserve-pixel-size">
+      {(!compactSequence || expanded) && <Panel id="timeline-labels" defaultSize={compactSequence ? 80 : 150} minSize={compactSequence ? 64 : 88} maxSize={compactSequence ? "26%" : "42%"} groupResizeBehavior="preserve-pixel-size">
         <div className="track-heads">
           <div className="track-heading"><AudioLines size={14} aria-hidden="true" /> {sequence ? "主序列" : "轨道"}</div>
           {sequence ? sequence.rows.map((row) => <div key={row.id}
@@ -143,8 +144,8 @@ export default function WorkspaceTimeline({ tracks, duration, cursor, levels, ex
             </div>;
           })}
         </div>
-      </Panel>
-      <Separator className="editor-divider vertical" aria-label="调整轨名列宽度" />
+      </Panel>}
+      {(!compactSequence || expanded) && <Separator className="editor-divider vertical" aria-label="调整轨名列宽度" />}
       <Panel id="timeline-audio" minSize="58%">
         <div ref={viewport} className="track-viewport">
           <div className="track-runway" ref={canvas} style={{ width: `${100 * zoom}%` }}>

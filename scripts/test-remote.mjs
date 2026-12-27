@@ -110,10 +110,12 @@ async function browserTest(url) {
     // Switching back to the wide layout restores a real column without losing the manuscript.
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.waitForFunction(() => document.querySelector("#editor-library-content")?.clientWidth > 140);
+    assert.equal(await page.locator(".wave-point-buttons").count(), 1);
     assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
     await words("甲乙丙丁");
     await page.setViewportSize({ width: 375, height: 720 });
     await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= 367);
+    assert.equal(await page.locator(".wave-point-buttons").count(), 0);
     await body.locator(".alignment-cue").first().tap();
     await page.waitForFunction(() => window.audioSignal === true);
     await page.waitForFunction(() => document.body.innerText.includes("正在听"));
@@ -177,6 +179,28 @@ async function browserTest(url) {
     await words("甲乙丙丁");
     await page.reload();
     await words("甲乙丙丁");
+    const output = page.getByLabel("定位成片", { exact: true });
+    async function sweepWave() {
+      const box = await output.boundingBox();
+      const y = box.y + box.height / 2;
+      await press({ x: box.x + box.width * .25, y }, "touchStart");
+      await press({ x: box.x + box.width * .5, y }, "touchMove");
+      await press(null, "touchEnd");
+    }
+    assert.equal(await page.locator(".wave-point-buttons").count(), 0);
+    await sweepWave();
+    await page.waitForFunction(() => /00:0[67]\./.test(document.querySelector(".transport-time strong").textContent));
+    assert.equal(await page.locator(".wave-selection").count(), 0);
+    await page.getByRole("button", { name: "展开波形" }).tap();
+    await page.waitForFunction(() => document.querySelector(".track-board.is-expanded"));
+    await page.waitForFunction(() => document.querySelector("#timeline-audio").clientWidth > innerWidth * .7);
+    await sweepWave();
+    await page.getByRole("button", { name: "试听选段" }).tap();
+    await page.getByLabel("暂停播放", { exact: true }).tap();
+    assert(await page.locator(".wave-selection").count() > 0);
+    await page.getByRole("button", { name: "取消选段" }).tap();
+    assert.equal(await page.locator(".wave-selection").count(), 0);
+    await page.getByRole("button", { name: "折叠波形" }).tap();
     await page.context().setOffline(true);
     await page.getByText("连接中断，正在重连…").waitFor();
     await page.context().setOffline(false);
@@ -187,7 +211,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、长按拖选、逐字微调、删除、撤销、上传与切换通过");
+    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、逐字微调、删除、撤销、上传与切换通过");
   } finally {
     await browser.close();
   }

@@ -6,8 +6,9 @@ import type { EditorPlayback } from "../../playback/useEditorPlayback";
 import WaveEditTools from "../../timeline/WaveEditTools";
 import WorkspaceTimeline, { clockLabel, type SequenceTimeline } from "../../timeline/WorkspaceTimeline";
 
-export function EditorTransport({ playback, sourceTrack, waveActions, sequenceTimeline, draggedAsset,
+export function EditorTransport({ compact, playback, sourceTrack, waveActions, sequenceTimeline, draggedAsset,
   waveformLoading, showWave, toggleWave, setWavePoint, dismissSelection, setPrimary, first }: {
+  compact?: boolean;
   playback: EditorPlayback;
   sourceTrack?: SourceTrack;
   waveActions?: WaveActions;
@@ -23,9 +24,10 @@ export function EditorTransport({ playback, sourceTrack, waveActions, sequenceTi
 }) {
   const { playSequence, preview, playing, ready, total, currentPosition, followPlayback, playbackCue, levels } = playback;
   const [zoomHost, setZoomHost] = useState<HTMLDivElement | null>(null);
+  const mobile = Boolean(compact && sourceTrack?.sequenceOnly);
   const playbackLabel = sourceTrack?.preparing ? "取消缓存并停止" : playing ? "暂停播放" : "播放当前音频";
   return (
-    <div className={`editor-transport${showWave ? "" : " is-compact"}`}>
+    <div data-touch-wave={mobile ? "" : undefined} className={`editor-transport${showWave ? "" : " is-compact"}`}>
       <div className="transport-strip">
         <div className="transport-playback">
           <button type="button" className="transport-play" onClick={playSequence} disabled={!ready || !total}
@@ -49,20 +51,24 @@ export function EditorTransport({ playback, sourceTrack, waveActions, sequenceTi
         </div>}
         {!followPlayback && playbackCue && <button type="button" className="transport-follow" onClick={playback.resumeFollowing}>
           <LocateFixed size={13} aria-hidden />回到播放位置</button>}
-        {waveActions && sourceTrack?.sequenceOnly && <WaveEditTools actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
+        {waveActions && sourceTrack?.sequenceOnly && (!mobile || showWave) && <WaveEditTools touch={mobile} actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
         <div className="transport-navigation">
           {waveformLoading && <span className="transport-waveform-status" role="status">正在读取波形…</span>}
           <div ref={setZoomHost} className="transport-zoom-host" />
-          <button type="button" className="editor-wave-button" aria-expanded={showWave} onClick={toggleWave}>
+          <button type="button" className="editor-wave-button" aria-expanded={showWave} onClick={() => {
+            if (mobile && showWave) waveActions?.select(undefined);
+            toggleWave();
+          }}>
             <AudioLines size={15} aria-hidden /> {showWave ? "折叠波形" : "展开波形"}
           </button>
         </div>
       </div>
       <div className="editor-timeline-scroll">
         {waveActions && sourceTrack && !sourceTrack.sequenceOnly && <WaveEditTools actions={waveActions} source={sourceTrack} onSetPoint={setWavePoint} />}
-        <WorkspaceTimeline zoomHost={zoomHost} sequence={sequenceTimeline} draggedAsset={draggedAsset} range={waveActions?.range}
+        <WorkspaceTimeline compactSequence={mobile} zoomHost={zoomHost} sequence={sequenceTimeline} draggedAsset={draggedAsset} range={waveActions?.range}
           onDeleteRange={waveActions?.busy ? undefined : waveActions?.remove}
-          onRange={waveActions ? (range) => {
+          onRange={waveActions && (!mobile || showWave) ? (range) => {
+            if (mobile && range && (sourceTrack?.playing || sourceTrack?.preparing)) sourceTrack.pausePlayback?.();
             if (range && sequenceTimeline) dismissSelection();
             waveActions.select(range);
           } : undefined} tracks={playback.tracks} duration={total} cursor={currentPosition} levels={levels}

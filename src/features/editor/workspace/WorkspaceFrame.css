@@ -513,3 +513,25 @@
   .editor-manuscript { scrollbar-gutter: auto; padding-inline: 14px; }
   .editor-status { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
 }
+
+[data-touch-wave] .transport-strip { gap: 2px 6px; padding: 4px 8px; }
+[data-touch-wave] .transport-strip button { min-height: 40px; }
+[data-touch-wave] .transport-strip .transport-play { width: 42px; height: 42px; }
+[data-touch-wave] .transport-time strong { font-size: 13px; }
+[data-touch-wave] .transport-waveform-status { display: none; }
+[data-touch-wave] .transport-strip .wave-edit-tools { order: 3; flex: 1 0 100%; }
+[data-touch-wave] .wave-edit-tools > div { justify-content: space-between; gap: 2px; }
+[data-touch-wave] .wave-edit-tools > div > span {
+  padding: 6px 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+[data-touch-wave] .wave-edit-tools button { font-size: 13px; padding-inline: 5px; }
+[data-touch-wave] .transport-strip .timeline-zoom button { min-width: 38px; }
+[data-touch-wave] .track-board.is-sequence { --track-min-height: 44px; }
+[data-touch-wave].is-compact .track-board { --ruler-height: 22px; }
+[data-touch-wave] .track-lane input { touch-action: pan-y; }
+@media (max-width: 425px) {
+  [data-touch-wave]:not(.is-compact) .transport-time > span { display: none; }
+  [data-touch-wave] .transport-navigation { gap: 3px; }
+}

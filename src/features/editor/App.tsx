@@ -337,7 +337,7 @@ export default function App({
             layout.revealMarks();
             setTraceRequest({ id: trace.id });
           }} />} />}
-        timeline={<EditorTransport playback={playback} sourceTrack={sourceTrack} waveActions={waveActions}
+        timeline={<EditorTransport compact={layout.compact} playback={playback} sourceTrack={sourceTrack} waveActions={waveActions}
           sequenceTimeline={sequenceTimeline} draggedAsset={draggedAsset} waveformLoading={waveformLoading}
           showWave={showWave} toggleWave={toggleWave} setWavePoint={setWavePoint} first={first}
           dismissSelection={dismissSelection} setPrimary={sourceLibrary?.setPrimary} />}>

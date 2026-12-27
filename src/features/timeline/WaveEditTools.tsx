@@ -3,7 +3,8 @@ import { ArrowLeftToLine, ArrowRightToLine } from "lucide-react";
 import { trackName, type SourceTrack, type WaveActions, type WaveRange } from "../../shared/multitrack";
 import { clockLabel } from "./WorkspaceTimeline";
 
-export default function WaveEditTools({ actions, source, onSetPoint }: {
+export default function WaveEditTools({ touch, actions, source, onSetPoint }: {
+  touch?: boolean;
   actions: WaveActions;
   source: SourceTrack;
   onSetPoint(point: keyof WaveRange): void;
@@ -17,16 +18,20 @@ export default function WaveEditTools({ actions, source, onSetPoint }: {
   const valid = range && range.end > range.start;
   return <div className="wave-edit-tools">
     <div role="group" aria-label="波形选区编辑">
-      <div className="wave-point-buttons">
+      {touch && !valid && <span>在波形上横拖选段，轻点定位</span>}
+      {touch && valid && <button disabled={actions.busy} onClick={() => source.play(range.start, range.end)}>试听选段</button>}
+      {!touch && <div className="wave-point-buttons">
         <button type="button" disabled={actions.busy || !source.duration} aria-keyshortcuts="I" title="设选区起点（I）"
           onClick={() => onSetPoint("start")}><ArrowLeftToLine size={13} aria-hidden />设选区起点<kbd>I</kbd></button>
         <button type="button" disabled={actions.busy || !source.duration} aria-keyshortcuts="O" title="设选区终点（O）"
           onClick={() => onSetPoint("end")}><ArrowRightToLine size={13} aria-hidden />设选区终点<kbd>O</kbd></button>
-      </div>
-      <button disabled={!valid || actions.busy} onClick={actions.remove}>{source.sequenceOnly ? "删除并合拢" : "波纹删除"}</button>
+      </div>}
+      {(!touch || valid) && <button disabled={!valid || actions.busy} onClick={actions.remove}>{source.sequenceOnly ? "删除并合拢" : "波纹删除"}</button>}
+      {touch && valid && <button onClick={() => actions.select(undefined)}>取消选段</button>}
       {!source.sequenceOnly && <button disabled={!valid || !track || actions.busy} aria-expanded={open}
         onClick={() => { setKeep([]); setOpen(!open); }}>静音当前轨</button>}
-      {valid && <output>{clockLabel(range.start)}–{clockLabel(range.end)}</output>}
+      {touch && valid && <output>{(range.end - range.start).toFixed(2)} 秒</output>}
+      {!touch && valid && <output>{clockLabel(range.start)}–{clockLabel(range.end)}</output>}
     </div>
     {open && valid && track && <fieldset>
       <legend>静音 {trackName(track)}，保留选区时长</legend>
