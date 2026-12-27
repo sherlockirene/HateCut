@@ -63,13 +63,14 @@ impl Args {
                 | "--no-speech" => {
                     flags.insert(item, "true".into());
                 }
-                "--pipeline-matrix" | "--backend" | "--pairs" | "--project-id" | "--project"
-                | "--input" | "--preset" | "--intent" | "--base-revision" | "--offset"
-                | "--limit" | "--max-chars" | "--primary-stream" | "--asset" | "--stream"
-                | "--start-us" | "--end-us" | "--before-us" | "--output" | "--keep-streams"
-                | "--word" | "--cursor" | "--section" | "--mark" | "--emotion" | "--type"
-                | "--origin" | "--text" | "--apply-plan" | "--operation-id" | "--after"
-                | "--id" | "--cue" | "--stage" | "--state" | "--thread" | "--name" => {
+                "--mode" | "--pipeline-matrix" | "--backend" | "--pairs" | "--project-id"
+                | "--project" | "--input" | "--preset" | "--intent" | "--base-revision"
+                | "--offset" | "--limit" | "--max-chars" | "--primary-stream" | "--asset"
+                | "--stream" | "--start-us" | "--end-us" | "--before-us" | "--output"
+                | "--keep-streams" | "--word" | "--cursor" | "--section" | "--mark"
+                | "--emotion" | "--type" | "--origin" | "--text" | "--apply-plan"
+                | "--operation-id" | "--after" | "--id" | "--cue" | "--stage" | "--state"
+                | "--thread" | "--name" => {
                     let value = items
                         .next()
                         .filter(|value| !value.starts_with("--"))
@@ -163,6 +164,23 @@ fn unknown_command() -> Error {
 
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
+    if action == ("remote", "serve") {
+        let path = Path::new(args.required("--project")?).to_owned();
+        let lan = match args.flags.get("--mode").map(String::as_str) {
+            None | Some("local") => false,
+            Some("lan") => true,
+            _ => return Err(Error::new("INVALID_ARGUMENT", "请选择 local 或 lan")),
+        };
+        return tauri::async_runtime::block_on(async move {
+            let server = podcast_desktop_lib::remote::Server::start(path, lan).await?;
+            println!(
+                "{}",
+                json!({"schemaVersion":1,"ok":true,"result":server.info()})
+            );
+            let _ = std::io::stdout().flush();
+            std::future::pending().await
+        });
+    }
     if args.flags.contains_key("--no-speech")
         && !matches!(action, ("project", "ingest" | "from-audio"))
     {
@@ -935,6 +953,9 @@ fn main() {
             ));
         }
 
+        if args.command == "remote" {
+            return run_and_print(args, None);
+        }
         let mut activity = args.flags.get("--project").and_then(|project| {
             agent::activity::Call::start(Path::new(project), &args.command, &args.subcommand)
         });

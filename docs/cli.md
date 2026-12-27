@@ -644,3 +644,7 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 ### Windows 原生转写与字级对齐
 
 [本地配置步骤](windows-speech.md)。随包的 PodcastSpeech/podcast-speech.exe 使用原生 ONNX 推理，无需 Python。默认配置分别用 transcribe 和 align 启动同一程序，转写后自动排队细化字界。已有句级文稿可以在删除、局部恢复时按需对齐。仅转写可显式配置 `{"asrOnly":true,"transcribe":{"program":"…","args":["…"],"model":"…"}}` 使用已有 JSON Lines 转写协议。此模式不依赖 align，`project from-audio` 可正常排队，`speech run` 写入句级文稿，`speech prepare` 不为已导入的字幕新建对齐任务。已有对齐任务仍需相应模型。没有 asrOnly 标记的普通配置仍须提供 align。CLI 参数和帮助不变。
+
+### 网页剪辑
+
+`podcastctl remote serve --project PATH [--mode local|lan]` 前台共享一个已存在项目。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。

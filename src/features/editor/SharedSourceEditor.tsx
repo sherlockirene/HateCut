@@ -1,3 +1,4 @@
+import { RemoteDialog } from "./workspace/RemoteDialog";
 import { useEditorMediaImport } from "./media/useEditorMediaImport";
 import { useEditorWaveforms } from "./media/useEditorWaveforms";
 import { useProjectAssetInventory } from "./media/useProjectAssetInventory";
@@ -645,12 +646,12 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={mainMode && mainDocument && <ProjectSnapshots path={path} revision={mainDocument.revision}
+    versionControl={mainMode && mainDocument && <><RemoteDialog key={path} path={path} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
         await refreshMainDocument(revision, change);
-      }} />}
+      }} /></>}
     onCopyCodex={mainMode ? () => copyEditorHandoff(path) : undefined}
     guideClips={mainMode ? mainDocument?.timeline.clips : undefined}
     demo={mainMode ? mainWorkspace : editingPaired ? paired.media.workspace : projection.workspace}

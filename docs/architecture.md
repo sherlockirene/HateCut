@@ -208,3 +208,7 @@ Windows 冷启动由 `agent/speech_handoff/windows_launch.rs` 负责，只向已
 ### Windows 发布预检
 
 Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验收包和当前候选包。只有候选包进入 windows-dist。scripts/windows-upgrade.ps1 校验安装登记和升级前后的数据摘要，scripts/windows-release.ps1 检查已安装文件、许可和发布者，scripts/release-windows.mjs 生成内测清单并复用 update-package.mjs 的签名验证。正式渠道前置条件和验收边界见 [Windows 发布准备](windows-release.md)。
+
+## 网页剪辑
+
+`src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个监听器只接受一次配对，按工程身份访问 Store，浏览器无需 Tauri。静态页面随二进制嵌入，编辑器工具栏通过 src/platform/nativeRemote.ts 控制服务。

@@ -12,6 +12,7 @@ pub mod perf;
 mod project;
 #[cfg(hatecut_reference_gui_check)]
 mod reference_gui_check;
+pub mod remote;
 mod speech;
 mod startup;
 pub mod storage;
@@ -138,8 +139,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(mkv_upload::Uploads::default())
+        .manage(remote::Sharing::default())
         .manage(playback::Transport::default())
         .invoke_handler(tauri::generate_handler![
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_status,
             #[cfg(all(target_os = "macos", debug_assertions))]
             agent::demo::demo_bind,
             #[cfg(all(target_os = "macos", debug_assertions))]

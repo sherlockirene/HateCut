@@ -1,0 +1,19 @@
+.remote-dialog {
+  width: min(380px, 85vw);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 24px;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  white-space: normal;
+  line-height: 1.6;
+}
+.remote-dialog code { overflow-wrap: anywhere; }
+.remote-dialog img { display: block; margin: auto; }
+.remote-dialog input { display: block; width: 100%; margin: 12px 0; }
+.remote-dialog button {
+  background: var(--surface-panel);
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin: 8px 8px 0 0;
+}

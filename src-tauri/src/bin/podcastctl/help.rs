@@ -1,4 +1,5 @@
 const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
+  remote serve --project PATH [--mode local|lan]    前台共享单个项目，Ctrl+C 停止
   perf speech --quick|--matrix --input MEDIA  Apple Silicon 内置：6/48 轮静音 ONNX 对照，固定第 0 流，结果保存到下载目录；用 --check 代替 --input 检查入口
   perf speech --input MEDIA --backend onnx --timeline [--stream N]  含波形时间线和仅语音对照，最多 10 分钟
   perf speech --input MEDIA --backend onnx --compare-pipeline [--stream N] [--pairs 1..4]  同时扫描波形，对比原串行队列与多级流水的时间线，最多 10 分钟
@@ -126,6 +127,7 @@ Command responses use the versioned JSON envelope.
 ";
 
 const ROOT: &str = " · podcastctl
+  remote serve --project PATH    网页剪辑
 用文稿剪辑本地 .podedit 项目
 
   podcastctl --project PATH COMMAND [OPTIONS]

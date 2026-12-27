@@ -1,0 +1,12 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type RemoteLink = { url: string; fingerprint: string; qr: string; paired: boolean };
+export function startRemote(path: string, lan: boolean) {
+  return invoke<RemoteLink>("remote_start", { path, lan });
+}
+export function stopRemote() {
+  return invoke<void>("remote_stop");
+}
+export function remoteStatus() {
+  return invoke<RemoteLink | null>("remote_status");
+}
