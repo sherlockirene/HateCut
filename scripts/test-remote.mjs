@@ -721,9 +721,17 @@ async function smoke() {
     const receipt = await (await edit(doc.revision, { ...del, operationId })).json();
     assert.equal(await next, receipt.change);
     socket.close();
+    assert.equal(await (await take()).text(), "mine");
+    assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);
+    assert.equal((await edit(receipt.revision, { op: "undo" })).status, 423);
+    assert.equal(await (await send("lease", key, "take")).text(), "mine");
+    assert.notEqual((await edit(doc.revision, { op: "undo", operationId })).status, 200);
     assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);
     assert.deepEqual(await (await send("read", key, { op: "timeline_operation", id: operationId })).json(), receipt);
     assert.equal((await edit(doc.revision, del)).status, 409);
+    const stale = await edit(doc.revision, { op: "undo" });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, "VERSION_CONFLICT");
     const cut = await read();
     const trace = cut.editTraces.find(t => t.kind === "delete");
     const deleted = await send("deleted", key, { revision: cut.revision, input: { deleteId: trace.deleteId, range: { start: 0, end: trace.audioFrames } } });

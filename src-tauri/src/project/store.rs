@@ -294,15 +294,15 @@ impl Store {
     }
 
     pub fn undo(&self, revision: u64) -> Result<Snapshot> {
-        self.travel(revision, false, false, None)
+        self.travel(revision, false, false, None, true)
     }
     pub fn redo(&self, revision: u64) -> Result<Snapshot> {
-        self.travel(revision, true, false, None)
+        self.travel(revision, true, false, None, true)
     }
 
     #[cfg(test)]
     pub(crate) fn timeline_desktop_travel(&self, revision: u64, forward: bool) -> Result<Snapshot> {
-        self.travel(revision, forward, true, None)
+        self.travel(revision, forward, true, None, false)
     }
 
     pub fn manuscript_history_once(
@@ -312,8 +312,32 @@ impl Store {
         desktop: bool,
         id: &str,
     ) -> Result<serde_json::Value> {
-        let identity = format!("history:{desktop}:{revision}:{forward}");
-        self.travel(revision, forward, desktop, Some((id, &identity)))?;
+        self.history_once(revision, forward, desktop, id, !desktop)
+    }
+
+    pub(crate) fn shared_history_once(
+        &self,
+        revision: u64,
+        forward: bool,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.history_once(revision, forward, true, id, true)
+    }
+
+    pub(crate) fn history_identity(revision: u64, forward: bool, desktop: bool) -> String {
+        format!("history:{desktop}:{revision}:{forward}")
+    }
+
+    fn history_once(
+        &self,
+        revision: u64,
+        forward: bool,
+        desktop: bool,
+        id: &str,
+        strict: bool,
+    ) -> Result<serde_json::Value> {
+        let identity = Self::history_identity(revision, forward, desktop);
+        self.travel(revision, forward, desktop, Some((id, &identity)), strict)?;
         self.manuscript_operation(id, Some(&identity))?
             .ok_or_else(|| Error::new("NO_HISTORY", "没有可撤销或重做的操作。"))
     }
@@ -324,9 +348,10 @@ impl Store {
         forward: bool,
         desktop: bool,
         operation: Option<(&str, &str)>,
+        strict: bool,
     ) -> Result<Snapshot> {
         self.write_main_edit("history", operation, |state, transaction| {
-            if !desktop || revision > state.current.revision {
+            if strict || revision > state.current.revision {
                 check_revision(&state.current, revision)?;
             }
             history::travel(

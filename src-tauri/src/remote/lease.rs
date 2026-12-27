@@ -34,8 +34,11 @@ impl Lease {
             _ => "busy",
         }
     }
+    pub(super) fn available(&mut self, client: &str) -> bool {
+        self.update(client, Action::Check) != "busy"
+    }
     pub(super) fn claim(&mut self, client: &str) -> bool {
-        if self.update(client, Action::Check) == "busy" {
+        if !self.available(client) {
             return false;
         }
         self.update(client, Action::Take);
@@ -67,16 +70,18 @@ impl Sharing {
     pub(crate) fn desktop_edit<T>(
         &self,
         path: &std::path::Path,
-        run: impl FnOnce() -> Result<T>,
+        run: impl FnOnce(bool) -> Result<T>,
     ) -> Result<T> {
         let Some(project) = self.project(path) else {
-            return run();
+            return run(false);
         };
         let mut guard = project.lease.lock().unwrap();
-        if !guard.claim("desktop") {
+        if !guard.available("desktop") {
             return Err(Error::new("EDIT_BUSY", "另一设备正在编辑，请先接管编辑。"));
         }
-        run()
+        let result = run(true)?;
+        guard.claim("desktop");
+        Ok(result)
     }
 }
 #[tauri::command]

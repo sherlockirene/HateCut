@@ -396,7 +396,7 @@ pub async fn apply_text_delete(
 ) -> Result<serde_json::Value> {
     let sharing = sharing.inner().clone();
     task(move || {
-        sharing.desktop_edit(&path, || {
+        sharing.desktop_edit(&path, |_| {
             let identity = format!("desktop:{}", serde_json::to_string(&plan)?);
             Store::open(&path)?.apply_text_delete_once(plan, true, &operation_id, &identity)
         })
@@ -498,7 +498,7 @@ pub async fn timeline_edit(
 ) -> Result<crate::timeline::TimelineView> {
     let sharing = sharing.inner().clone();
     task(move || {
-        sharing.desktop_edit(&path, || {
+        sharing.desktop_edit(&path, |_| {
             Store::open(&path)?.timeline_desktop_edit(revision, command)
         })
     })
@@ -515,8 +515,13 @@ pub async fn timeline_history(
 ) -> Result<serde_json::Value> {
     let sharing = sharing.inner().clone();
     task(move || {
-        sharing.desktop_edit(&path, || {
-            Store::open(&path)?.manuscript_history_once(revision, forward, true, &operation_id)
+        sharing.desktop_edit(&path, |shared| {
+            let store = Store::open(&path)?;
+            if shared {
+                store.shared_history_once(revision, forward, &operation_id)
+            } else {
+                store.manuscript_history_once(revision, forward, true, &operation_id)
+            }
         })
     })
     .await

@@ -121,37 +121,36 @@ pub(super) async fn edit(
     Json(input): Json<Value>,
 ) -> Http<Json<Value>> {
     let client = lease::client(&headers)?;
-    let identity = format!("web:{input}");
+    let mut identity = format!("web:{input}");
     let req: Request = serde_json::from_value(input).map_err(|_| StatusCode::BAD_REQUEST)?;
     work(move || {
         let mut guard = s.lease.lock().unwrap();
-        if !guard.claim(&client) {
-            return Err(StatusCode::LOCKED.into());
-        }
         let store = s.store()?;
         let revision = req.revision;
         let id = &req.operation_id;
+        if matches!(req.action, Action::Undo | Action::Redo) {
+            identity = Store::history_identity(revision, matches!(req.action, Action::Redo), true);
+        }
+        // Replaying a committed operation is a read, even after a takeover.
+        if let Some(receipt) = store.manuscript_operation(id, Some(&identity))? {
+            return Ok(Json(receipt));
+        }
+        if !guard.available(&client) {
+            return Err(StatusCode::LOCKED.into());
+        }
         let result = match req.action {
             Action::Delete { selection } => {
-                if let Some(receipt) = store.manuscript_operation(id, Some(&identity))? {
-                    return Ok(Json(receipt));
-                }
                 let plan = store.prepare_precise_text_delete(selection)?;
                 store.apply_remote_delete(plan, revision, id, &identity)?
             }
             Action::Command { command } => {
-                if let Some(receipt) = store.manuscript_operation(id, Some(&identity))? {
-                    return Ok(Json(receipt));
-                }
                 store.timeline_remote_edit(revision, *command, id, &identity)?
             }
-            Action::Undo | Action::Redo => store.manuscript_history_once(
-                revision,
-                matches!(req.action, Action::Redo),
-                true,
-                id,
-            )?,
+            Action::Undo | Action::Redo => {
+                store.shared_history_once(revision, matches!(req.action, Action::Redo), id)?
+            }
         };
+        guard.claim(&client);
         s.changed.store(true, Ordering::Release);
         Ok(Json(result))
     })
