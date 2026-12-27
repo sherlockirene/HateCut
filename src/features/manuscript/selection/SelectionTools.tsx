@@ -1,3 +1,4 @@
+import { listenForPress } from "../selection/listenForPress";
 import { hitsTextSelection } from "./selectionHit";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -77,14 +78,14 @@ export default function SelectionTools({ root, ids, anchorOffset, children, onDi
     observer.observe(surface);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
+    const stopListening = listenForPress(onPointerDown);
     document.addEventListener("keydown", onKeyDown, true);
     schedule();
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
+      stopListening();
       document.removeEventListener("keydown", onKeyDown, true);
       observer.disconnect();
     };

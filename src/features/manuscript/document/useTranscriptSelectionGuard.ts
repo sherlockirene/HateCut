@@ -34,7 +34,7 @@ export function useTranscriptSelectionGuard(editor: Editor | null) {
       const el = event.target;
       if (!editor || !(el instanceof Element) || event.button !== 0) return;
       const touch = event.pointerType === "touch" && root.closest("[data-touch-select]") &&
-        root.contains(el) && el.closest('[data-piece], [data-edit-trace="delete"] del');
+        el.closest(".editor-manuscript") && !el.closest("input, textarea, select");
       const drag = root.contains(el) && el.closest("[data-drag-piece]") &&
         !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
       if (touch || drag || el.closest(".range-handle, .range-steps, .tiptap-drag-handle")) {

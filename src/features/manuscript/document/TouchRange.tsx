@@ -36,6 +36,10 @@ export default function TouchRange(props: Props) {
   latest.current = props;
   const [handles, setHandles] = useState<Partial<Record<Side, Point>>>({});
   const drag = useRef<{ side: Side; point: Point; offset: Point; pointer: number; frame: number } | undefined>(undefined);
+  function endDrag() {
+    if (drag.current) cancelAnimationFrame(drag.current.frame);
+    drag.current = undefined;
+  }
   const first = positions.get(selected[0]);
   const last = positions.get(selected[selected.length - 1]);
   const span = trace && positions.getTrace(trace.id);
@@ -49,21 +53,49 @@ export default function TouchRange(props: Props) {
 
   useEffect(() => {
     const root = editor.view.dom;
+    const scrollPane = root.closest(".editor-manuscript");
     const mode = root.inputMode;
     root.inputMode = "none";
-    let press: { id: number; x: number; y: number; word: string; deleted: boolean; time: number; held: boolean } | undefined;
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const editable = editor.isEditable;
+    function syncEditing() {
+      if (!editor.isDestroyed) editor.setEditable(editable && !coarse.matches, false);
+    }
+    syncEditing();
+    coarse.addEventListener("change", syncEditing);
+    let press: { id: number; x: number; y: number; word: string; deleted: boolean; direct: boolean; time: number; held: boolean } | undefined;
     let timer: number;
     function cancel() { clearTimeout(timer); press = undefined; }
+    function release(event: PointerEvent) {
+      if (drag.current?.pointer === event.pointerId) endDrag();
+    }
+    function interrupt() { cancel(); endDrag(); }
     function down(event: PointerEvent) {
       cancel();
       if (!event.isPrimary || event.pointerType !== "touch") return;
       if (!(event.target instanceof Element) || event.target.closest("button")) return;
-      const marker = event.target.closest("del")?.closest<HTMLElement>('[data-edit-trace="delete"]');
+      const direct = event.target.closest<HTMLElement>('[data-piece], [data-edit-trace="delete"] del');
+      // A line box or a mark margin has no piece. Probe nearby glyphs only
+      // for a hold. A tap in blank space must never play a neighbouring word.
+      let target = direct;
+      if (!target && !event.target.closest("[data-edit-trace], input, a, select, textarea")) {
+        for (const d of [2, 4, 6, 8, 10, 12]) {
+          for (const [dx, dy] of [[-d, 0], [d, 0], [0, -d], [0, d]]) {
+            const el = document.elementFromPoint(event.clientX + dx, event.clientY + dy);
+            if (!el || !root.contains(el) || el.closest("button")) continue;
+            target = el.closest<HTMLElement>('[data-piece], [data-edit-trace="delete"] del');
+            if (target) break;
+          }
+          if (target) break;
+        }
+      }
+      if (!target) return;
+      const marker = target.closest<HTMLElement>('[data-edit-trace="delete"]');
       const deleted = Boolean(marker);
-      const word = marker?.dataset.traceId ?? event.target.closest<HTMLElement>("[data-piece]")?.dataset.piece;
+      const word = marker?.dataset.traceId ?? target.dataset.piece;
       if (!word || !(deleted ? positions.getTrace(word) : positions.has(word))) return;
       event.preventDefault();
-      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, deleted, time: event.timeStamp, held: false };
+      const item = press = { id: event.pointerId, x: event.clientX, y: event.clientY, word, deleted, direct: Boolean(direct), time: event.timeStamp, held: false };
       const doc = editor.state.doc;
       timer = window.setTimeout(() => {
         const span = deleted ? positions.getTrace(word) : positions.get(word);
@@ -82,29 +114,39 @@ export default function TouchRange(props: Props) {
       const item = press;
       cancel();
       // A late timer or a hesitant release must never turn a hold into playback.
-      if (!item.deleted && !item.held && event.timeStamp - item.time < 220 &&
+      if (item.direct && !item.deleted && !item.held && event.timeStamp - item.time < 220 &&
           Math.hypot(event.clientX - item.x, event.clientY - item.y) <= 10 &&
           positions.has(item.word)) latest.current.tap(item.word);
     }
     function menu(event: Event) {
-      if (event.target instanceof Element && event.target.closest('[data-piece], [data-edit-trace="delete"] del')) event.preventDefault();
+      if (event.target instanceof Element && !event.target.closest("button, input, textarea, select")) event.preventDefault();
     }
     root.addEventListener("pointerdown", down, true);
     root.addEventListener("contextmenu", menu);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("blur", interrupt);
+    document.addEventListener("visibilitychange", interrupt);
+    scrollPane?.addEventListener("scroll", cancel);
     return () => {
       cancel();
+      coarse.removeEventListener("change", syncEditing);
+      if (!editor.isDestroyed && editor.isEditable !== editable) editor.setEditable(editable, false);
       root.inputMode = mode;
       root.removeEventListener("pointerdown", down, true);
       root.removeEventListener("contextmenu", menu);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-      if (drag.current) cancelAnimationFrame(drag.current.frame);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("blur", interrupt);
+      document.removeEventListener("visibilitychange", interrupt);
+      scrollPane?.removeEventListener("scroll", cancel);
+      endDrag();
     };
   }, [editor, positions]);
 
@@ -130,10 +172,8 @@ export default function TouchRange(props: Props) {
   }, [editor, start, end, tools]);
 
   useEffect(() => {
-    if (start !== undefined && end !== undefined) return;
-    if (drag.current) cancelAnimationFrame(drag.current.frame);
-    drag.current = undefined;
-  }, [start, end]);
+    if (!tools || start === undefined || end === undefined) endDrag();
+  }, [start, end, tools]);
 
   if (!tools || start === undefined || end === undefined) return null;
   function adjust(side: Side, value: number) {
@@ -159,9 +199,11 @@ export default function TouchRange(props: Props) {
     const box = pane.getBoundingClientRect();
     const { x, y } = current.point;
     const header = pane.querySelector(".manuscript-chrome")?.getBoundingClientRect().bottom ?? box.top;
+    const bottom = Math.min(box.bottom, tools?.closest(".selection-dock, .speech-review-popover")?.getBoundingClientRect().top ?? box.bottom);
+    const scroll = pane.scrollTop;
     if (y < header + 28) pane.scrollTop -= 7;
-    else if (y > box.bottom - 28) pane.scrollTop += 7;
-    const top = Math.min(box.bottom - 4, Math.max(header + 4, y));
+    else if (y > bottom - 28) pane.scrollTop += 7;
+    const top = Math.min(bottom - 4, Math.max(header + 4, y));
     // The finger can travel in the line spacing or past the end of a short line.
     const hit = editor.view.posAtCoords({ left: x, top });
     const resolved = hit && editor.state.doc.resolve(hit.pos);
@@ -175,7 +217,9 @@ export default function TouchRange(props: Props) {
         Math.abs(span.from + n - hit.pos) < Math.abs(span.from + best - hit.pos) ? n : best);
       adjust(current.side, span.from + nearest);
     }
-    if (drag.current === current) current.frame = requestAnimationFrame(follow);
+    // Only edge scrolling needs another frame. Process each move immediately
+    // so a fast release cannot cancel the final position.
+    if (drag.current === current) current.frame = scroll !== pane.scrollTop ? requestAnimationFrame(follow) : 0;
   }
   const sides = ["start", "end"] as const;
   return <>
@@ -194,7 +238,8 @@ export default function TouchRange(props: Props) {
       return <button key={side} type="button" aria-label={side === "start" ? "拖动选区起点" : "拖动选区终点"}
         className={"range-handle " + side} style={{ left: point?.x, top: point?.y }}
         onPointerDown={event => {
-          if (!point || drag.current || !event.isPrimary) return;
+          if (!point || !event.isPrimary) return;
+          endDrag();
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
           const edge = editor.view.coordsAtPos(side === "start" ? start : end, side === "start" ? 1 : -1);
@@ -205,12 +250,12 @@ export default function TouchRange(props: Props) {
           const current = drag.current;
           if (!current || current.side !== side || event.pointerId !== current.pointer) return;
           current.point = { x: event.clientX + current.offset.x, y: event.clientY + current.offset.y };
-          if (!current.frame) follow();
+          cancelAnimationFrame(current.frame);
+          follow();
         }}
         onLostPointerCapture={event => {
           if (event.pointerId !== drag.current?.pointer) return;
-          cancelAnimationFrame(drag.current.frame);
-          drag.current = undefined;
+          endDrag();
         }} />;
     })}
   </>;

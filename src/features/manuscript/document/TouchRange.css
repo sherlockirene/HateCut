@@ -1,5 +1,5 @@
 @media (pointer: coarse) {
-  [data-touch-select] :is([data-piece], [data-edit-trace="delete"] del) {
+  [data-touch-select] :is(.ProseMirror, .ProseMirror p, [data-piece], [data-edit-trace="delete"] del) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -10,14 +10,17 @@
 .range-handle {
   position: fixed;
   z-index: 14;
-  width: 60px;
-  height: 48px;
+  width: 68px;
+  height: 56px;
   transform: translate(-50%, -12px);
   border: 0;
   background: transparent;
   color: var(--accent-text);
   padding: 0;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .range-handle.start { transform: translate(-50%, calc(-100% + 12px)) rotate(180deg); }
 .range-handle::before, .range-handle::after {

@@ -694,7 +694,7 @@ export default function TranscriptSurface(props: Props) {
         }
       }}
       onPointerDownCapture={(event) => {
-        if (props.onTouchPlay && event.pointerType === "touch" && event.target instanceof Element && event.target.closest('[data-piece], [data-edit-trace="delete"] del')) {
+        if (props.onTouchPlay && event.pointerType === "touch" && event.target instanceof Element && event.target.closest(".ProseMirror") && !event.target.closest("button, input, textarea, select")) {
           suppressMouseUp.current = true;
           return;
         }

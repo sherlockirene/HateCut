@@ -111,6 +111,7 @@ async function browserTest(url) {
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.waitForFunction(() => document.querySelector("#editor-library-content")?.clientWidth > 140);
     assert.equal(await page.locator(".wave-point-buttons").count(), 1);
+    assert.equal(await body.evaluate(el => el.isContentEditable), true);
     assert.equal(await page.locator("dialog.editor-drawer").count(), 0);
     await words("甲乙丙丁戊己庚");
     // Inject a late browser selection while our handles or drag own the gesture.
@@ -163,6 +164,43 @@ async function browserTest(url) {
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
     await page.touchscreen.tap(180, 265);
     await page.getByLabel("起点前移一字").waitFor({ state: "hidden" });
+    // Force a gap between marks and enough scroll extent even on a short fixture.
+    const pane = page.locator(".editor-manuscript");
+    async function scrollExtent(enabled) {
+      await body.evaluate((el, on) => { el.style.minHeight = on ? "110vh" : ""; }, enabled);
+    }
+    const firstPiece = body.locator("[data-piece]").first();
+    await firstPiece.evaluate(el => { el.style.marginRight = "12px"; });
+    await scrollExtent(true);
+    const a = await cue.boundingBox();
+    const gap = { x: a.x + a.width + 4, y: a.y + a.height / 2 };
+    assert(await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y).closest("[data-piece]"), gap));
+    await press(gap, "touchStart");
+    await page.waitForTimeout(500);
+    await press(null, "touchEnd");
+    await page.getByLabel("起点前移一字").waitFor({ timeout: 1400 });
+    assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["甲"]);
+    assert.equal(await body.evaluate(el => el.isContentEditable), false);
+    async function scrollAndReturn() {
+      const box = await pane.boundingBox();
+      const start = { x: box.x + box.width * .75, y: box.y + box.height * .62 };
+      await press(start, "touchStart");
+      for (let i = 1; i <= 6; i++) {
+        await press({ x: start.x, y: start.y - i * 20 }, "touchMove");
+      }
+      await page.waitForTimeout(160);
+      await press(null, "touchEnd");
+      await page.waitForFunction(() => document.querySelector(".editor-manuscript").scrollTop > 30, null, { timeout: 1200 });
+      await pane.evaluate(el => el.scrollTop = 0);
+      await page.waitForTimeout(140);
+    }
+    await scrollAndReturn();
+    assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["甲"]);
+    await staleSelection();
+    await page.touchscreen.tap(180, 265);
+    await firstPiece.evaluate(el => { el.style.marginRight = ""; });
+    await scrollExtent(false);
+    await page.getByLabel("起点前移一字").waitFor({ state: "hidden" });
     const rect = await cue.boundingBox();
     let previews = 0;
     page.on("request", request => { if (request.url().endsWith("/preview")) previews++; });
@@ -183,11 +221,26 @@ async function browserTest(url) {
     const second = await body.locator(".alignment-cue").nth(1).boundingBox();
     assert(handle.width >= 52 && handle.height >= 48);
     const grab = { x: handle.x + handle.width / 2 + 23, y: handle.y + handle.height / 2 + 8 };
+    // Cancellation must unlock the handle even if capture loss never reaches React.
+    await page.evaluate(() => window.addEventListener("lostpointercapture",
+      event => event.stopImmediatePropagation(), { capture: true, once: true }));
+    await press(grab, "touchStart");
+    await press(null, "touchCancel");
     await press(grab, "touchStart");
     await press({ x: grab.x + second.width / 3, y: grab.y + 3 }, "touchMove");
     await page.waitForTimeout(140);
     await press(null, "touchEnd");
     assert.deepEqual(await selected(), ["甲", "乙"]);
+    // Re-grab near both edges without pausing before release.
+    for (const dx of [-26, 26]) {
+      const knob = await page.getByLabel("拖动选区终点").boundingBox();
+      const edge = { x: knob.x + knob.width / 2 + dx, y: knob.y + knob.height / 2 };
+      await press(edge, "touchStart");
+      await press({ ...edge, x: edge.x + Math.sign(dx) * second.width / 3 }, "touchMove");
+      await press(null, "touchEnd");
+      await page.waitForTimeout(90);
+      assert.equal((await selected()).join(""), dx < 0 ? "甲" : "甲乙");
+    }
     await page.getByLabel("终点前移一字").tap();
     assert.deepEqual(await selected(), ["甲"]);
     await page.getByLabel("终点后移一字").tap();
@@ -197,6 +250,23 @@ async function browserTest(url) {
     await page.getByLabel("起点前移一字").tap();
     await page.getByLabel("终点前移一字").tap();
     assert.deepEqual(await selected(), ["甲"]);
+    // Reflow with an active selection. Drag down a line and back to the original endpoint.
+    await body.evaluate(el => { el.style.width = "4.4em"; });
+    await page.waitForTimeout(140);
+    const rowOne = await cue.boundingBox();
+    const rowTwo = await body.getByText("戊", { exact: true }).first().boundingBox();
+    assert(rowTwo.y > rowOne.y);
+    for (const direction of [1, -1]) {
+      const knob = await page.getByLabel("拖动选区终点").boundingBox();
+      const start = { x: knob.x + knob.width / 2, y: knob.y + knob.height / 2 };
+      await press(start, "touchStart");
+      await press({ x: start.x + direction * (rowTwo.x + rowTwo.width - rowOne.x - rowOne.width),
+        y: start.y + direction * (rowTwo.y - rowOne.y) }, "touchMove");
+      await press(null, "touchEnd");
+      await page.waitForTimeout(110);
+      assert.equal((await selected()).join(""), direction === 1 ? "甲乙丙丁戊" : "甲");
+    }
+    await body.evaluate(el => { el.style.width = ""; });
     assert.equal(previews, 0);
     await page.getByTitle("删除所选文字和音频").tap();
     await words("乙丙丁戊己庚");
@@ -227,6 +297,10 @@ async function browserTest(url) {
     assert.equal(await traceText(), "己");
     assert.deepEqual(await selected(), []);
     await staleSelection();
+    await scrollExtent(true);
+    await scrollAndReturn();
+    assert.equal(await traceText(), "己");
+    await scrollExtent(false);
     const leftHandle = await page.getByLabel("拖动选区起点").boundingBox();
     const finger = { x: leftHandle.x + leftHandle.width / 2, y: leftHandle.y + leftHandle.height / 2 };
     await press(finger, "touchStart");
@@ -276,7 +350,7 @@ async function browserTest(url) {
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);
     assert(notices > 0);
-    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
+    console.log("断线恢复、WebSocket、抽屉与宽屏切换、点播音频信号、波形定位及选段试听、长按暂停与拖选、字缝长按、滚动保留、取消后重抓、跨行往返、逐字微调、选区冲突、删除、撤销、删痕拖选和局部恢复、上传与切换通过");
   } finally {
     await browser.close();
   }

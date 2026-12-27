@@ -1,3 +1,4 @@
+import { listenForPress } from "../selection/listenForPress";
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import "./SpeechReviewForm.css";
@@ -63,12 +64,12 @@ export function SpeechReviewPopover({ host, anchor, close, children, fromSidebar
     observer.observe(host);
     update();
     document.addEventListener("scroll", update, true);
-    document.addEventListener("pointerdown", outside, true);
+    const stopListening = listenForPress(outside);
     window.addEventListener("keydown", escape, true);
     return () => {
       observer.disconnect();
       document.removeEventListener("scroll", update, true);
-      document.removeEventListener("pointerdown", outside, true);
+      stopListening();
       window.removeEventListener("keydown", escape, true);
     };
   }, [host, anchorLine]);
