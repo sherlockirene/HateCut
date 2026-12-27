@@ -781,7 +781,9 @@ export default function TranscriptSurface(props: Props) {
           anchor={() => (selectedTrace.selection ? article.current?.querySelector<HTMLElement>(
             '[data-trace-selection="' + CSS.escape(activeTrace.id) + '"]') : undefined) ??
             markerFor(activeTrace.id, selectedTrace.end) ?? null} close={closeTrace}>
-          {props.onTouchPlay && selectedTrace.selection && <div ref={setTraceTools} className="trace-touch-tools" />}
+          {props.onTouchPlay && selectedTrace.selection && <div ref={setTraceTools} className="trace-touch-tools">
+            <button type="button" className="close-selection" aria-label="取消删痕选区" onClick={closeTrace}>✕</button>
+          </div>}
           <EditTraceDetail key={selectedTrace.selection ? selectedTrace.selection.start + ":" + selectedTrace.selection.end : "full"}
             trace={activeTrace} context={context || undefined} audio={props.cutAudio?.deleted} textRange={selectedTrace.selection}
             previous={traces[traceIndex - 1] && (() => locateTrace(traces[traceIndex - 1].id))}

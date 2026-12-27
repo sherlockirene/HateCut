@@ -290,6 +290,8 @@ export default function App({
   const versionStatus = status?.match(/^(?:主序列|已保存) · 音频版本 \d+(?: · (\d+ 处静音))?$/);
   const handleStatus = versionStatus ? ["已保存", versionStatus[1]].filter(Boolean).join(" · ") : status;
 
+  const selectionSeconds = active && (!layout.touch || !partialSlices.length)
+    ? chosen.reduce((sum, id) => { const clip = clipOf(id); return sum + clip.end - clip.start; }, 0) : undefined;
   const saved = layout.touch && handleStatus === "已保存";
   const preparing = layout.touch && handleStatus === "正在准备试听…";
 
@@ -381,7 +383,7 @@ export default function App({
               describe={(id) => clipOf(id).text} busy={live.busy} error={live.error}
               onApprove={(id) => { void live.write({ op: "approve", id }); }} onReveal={reveal} />}
 
-            <ManuscriptSelectionTools touchTools={layout.compact && sourceTrack?.sequenceOnly ? setTouchTools : undefined} selection={selection} documentRef={documentRef} dragging={move.dragging || drawing || Boolean(activeTrace || reviewPopover)}
+            <ManuscriptSelectionTools touchTools={layout.compact && sourceTrack?.sequenceOnly ? setTouchTools : undefined} seconds={selectionSeconds} selection={selection} documentRef={documentRef} dragging={move.dragging || drawing || Boolean(activeTrace || reviewPopover)}
               sourceTrack={sourceTrack} waveActions={waveActions} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment}
               notice={notice} setNotice={setNotice} remove={commands.remove} annotations={annotations} time={time}
               editButtons={commands.buttons}
@@ -467,7 +469,7 @@ export default function App({
           trackLabel={speechTrackLabel} openReview={sourceLibrary?.speechIssues ? layout.openSpeech : undefined}
           inlineReview={Boolean(alignmentSummary?.review)} error={progress.speechSetupError} onControl={sourceLibrary?.speechControl} onRepair={sourceLibrary?.speechRepair} />}
         {!layout.touch && <span><i aria-hidden="true" />{playing ? "正在听" : "试听"}：{trackStatus}</span>}
-        {!layout.touch && active && <span>选区 {(chosen.reduce((sum, id) => { const clip = clipOf(id); return sum + clip.end - clip.start; }, 0)).toFixed(3)} 秒</span>}
+        {!layout.touch && selectionSeconds !== undefined && <span>选区 {selectionSeconds.toFixed(3)} 秒</span>}
         {sourceLibrary?.speechModels !== undefined && <SpeechModelStatus models={sourceLibrary.speechModels} />}
         {debugTools}
       </footer>

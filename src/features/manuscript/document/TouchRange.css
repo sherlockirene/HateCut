@@ -66,3 +66,43 @@
   overflow: auto;
 }
 .speech-review-popover:has(.trace-touch-tools) .trace-detail button { min-height: 40px; }
+
+[data-touch-dock] .editor-stack { max-height: calc(100% - var(--touch-dock, 0px) - 8px); }
+[data-touch-dock] :is(#editor-timeline, .editor-divider.horizontal) { display: none !important; }
+[data-touch-dock] #editor-reading { flex: 1 1 auto !important; }
+[data-touch-dock] .editor-manuscript { padding-bottom: 48px; }
+[data-touch-dock] .selection-dock[data-selection-active]:has(.range-steps),
+[data-touch-dock] .speech-review-popover:has(.trace-touch-tools) {
+  position: fixed;
+  inset: auto 4px calc(4px + env(safe-area-inset-bottom)) !important;
+  padding: 0 5px;
+  max-height: min(45dvh, 350px);
+  overflow: auto;
+}
+[data-touch-dock] .range-steps { padding: 3px 0; gap: 2px; }
+[data-touch-dock] .range-steps > div { gap: 3px; }
+[data-touch-dock] .trace-touch-tools { display: flex; align-items: center; }
+.trace-touch-tools .range-steps { flex: 1; order: -1; }
+[data-touch-dock] .trace-detail-heading { display: none; }
+[data-touch-dock] .trace-detail { flex: none; }
+[data-touch-dock] .trace-detail footer { padding: 2px 0; justify-content: space-evenly; gap: 2px; }
+[data-touch-dock] .trace-detail footer button { padding-inline: 5px; }
+[data-touch-dock] .close-selection {
+  min-width: 42px;
+  min-height: 42px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+[data-touch-dock] .selection-toolbar { justify-content: space-between; }
+[data-touch-dock] .selection-toolbar .audition { order: -2; color: var(--accent-text); }
+[data-touch-dock] .selection-toolbar .delete { order: -1; }
+[data-touch-dock] .selection-toolbar output { color: var(--text-muted); font-size: 12px; }
+[data-touch-dock] .selection-toolbar .toolbar-space,
+[data-touch-dock] .selection-toolbar:not(:has(> button:not(.audition,.delete,.selection-mark,.more-selection,.close-selection))) .more-selection,
+[data-touch-dock] .selection-toolbar:not([data-more]) > button:not(.audition,.delete,.selection-mark,.more-selection,.close-selection),
+[data-touch-dock] .selection-status:empty { display: none; }
+@media (max-width: 360px) {
+  [data-touch-dock] .range-steps button { width: 40px; }
+  [data-touch-dock] .selection-toolbar button { padding-inline: 4px; }
+}

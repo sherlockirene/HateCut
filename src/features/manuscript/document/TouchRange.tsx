@@ -150,6 +150,27 @@ export default function TouchRange(props: Props) {
     };
   }, [editor, positions]);
 
+  const active = start !== undefined && end !== undefined;
+  useLayoutEffect(() => {
+    const dock = tools?.closest<HTMLElement>(".selection-dock, .speech-review-popover");
+    const workspace = editor.view.dom.closest<HTMLElement>("[data-touch-editor]");
+    const pane = editor.view.dom.closest(".editor-manuscript");
+    if (!active || !dock || !workspace || !pane || dock.matches(".selection-dock:not([data-selection-active])")) return;
+    const reserve = () => workspace.style.setProperty("--touch-dock", Math.ceil(dock.getBoundingClientRect().height) + "px");
+    const observer = new ResizeObserver(reserve);
+    observer.observe(dock);
+    workspace.setAttribute("data-touch-dock", "");
+    reserve();
+    // Reveal a new selection once. Subsequent manual scrolls must remain free.
+    const anchor = pane.querySelector("[data-selected-id], [data-trace-selection]")?.getBoundingClientRect();
+    if (anchor) pane.scrollTop += Math.max(0, anchor.bottom + 40 - pane.getBoundingClientRect().bottom);
+    return () => {
+      observer.disconnect();
+      workspace.removeAttribute("data-touch-dock");
+      workspace.style.removeProperty("--touch-dock");
+    };
+  }, [editor, tools, active]);
+
   useLayoutEffect(() => {
     const pane = editor.view.dom.closest(".editor-manuscript");
     if (start === undefined || end === undefined || !pane || !tools) return;

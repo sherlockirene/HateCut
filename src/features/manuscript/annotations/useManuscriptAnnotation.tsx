@@ -114,7 +114,7 @@ export function useManuscriptAnnotation({ chosen, clipOf, order, groups, place, 
         setCorrectionError("");
         setMarkType("");
       }}>修正文稿</button>}
-    {canMark && <button onClick={() => { setMarkType(markType ? "" : "quote"); setMarkError(""); setCorrection(undefined); }} disabled={!chosen.length || savingMark}>加标记</button>}
+    {canMark && <button className="selection-mark" onClick={() => { setMarkType(markType ? "" : "quote"); setMarkError(""); setCorrection(undefined); }} disabled={!chosen.length || savingMark}>加标记</button>}
     {onSourceStructure && first && ([1, 2, 3] as const).map((level) => <button key={level} disabled={savingStructure}
       aria-label={`添加${level}级标题`} title={`添加${level}级标题`} onClick={() => openHeading(first, level)}>H{level}</button>)}
     {onSourceStructure && first && <button disabled={savingStructure} onClick={async () => {

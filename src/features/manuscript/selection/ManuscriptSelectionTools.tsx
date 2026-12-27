@@ -1,11 +1,12 @@
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import type { SourceTrack, WaveActions } from "../../../shared/multitrack";
 import type { CueAlignment, CueTarget } from "../speech/cueAlignment";
 import type { TextSelection } from "./useTextSelection";
 import SelectionTools from "./SelectionTools";
 
-export function ManuscriptSelectionTools({ touchTools, selection, documentRef, dragging, sourceTrack, waveActions,
+export function ManuscriptSelectionTools({ seconds, touchTools, selection, documentRef, dragging, sourceTrack, waveActions,
   cueAlignment, onRetryAlignment, notice, setNotice, remove, editButtons, annotations, audition, time }: {
+  seconds?: number;
   touchTools?(node: HTMLDivElement | null): void;
   selection: TextSelection;
   documentRef: RefObject<HTMLDivElement | null>;
@@ -23,11 +24,12 @@ export function ManuscriptSelectionTools({ touchTools, selection, documentRef, d
   time(seconds: number): string;
 }) {
   const { chosen, available, partialSlices, coarseSelection, risk, active, dismissSelection } = selection;
+  const [more, setMore] = useState(false);
   const join = active?.cut?.position;
   return (
     <SelectionTools root={documentRef} anchorOffset={partialSlices[0]?.from} ids={dragging ? [] : chosen} onDismiss={dismissSelection}>
       {touchTools && <div ref={touchTools} />}
-      <div className="selection-toolbar" role="group" aria-label="选区工具">
+      <div className="selection-toolbar" data-more={touchTools && more ? "" : undefined} role="group" aria-label="选区工具">
         {editButtons}
         {annotations.buttons}
         {sourceTrack && (waveActions?.deleteText || waveActions?.deleteWords) && <button className="delete" onClick={remove}
@@ -45,6 +47,11 @@ export function ManuscriptSelectionTools({ touchTools, selection, documentRef, d
         }}>对齐选区</button>}
         <span className="toolbar-space" />
         {audition}
+        {touchTools && <>
+          {seconds !== undefined && <output>{seconds.toFixed(1)} 秒</output>}
+          <button type="button" className="more-selection" aria-expanded={more} onClick={() => setMore(!more)}>更多</button>
+          <button type="button" className="close-selection" aria-label="取消文字选区" onClick={dismissSelection}>✕</button>
+        </>}
       </div>
       <div className="selection-status" role="status">
         {!sourceTrack?.sequenceOnly && active && <span>选区源位置 {time(active.start)}</span>}
