@@ -1,0 +1,15 @@
+[data-remote] .project-row .project-popover { display: none; }
+.remote-progress {
+  position: fixed;
+  inset: auto 12px 12px;
+  padding: 12px;
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  text-align: center;
+}
+@media (max-width: 700px) {
+  [data-remote] body, [data-remote] #root, [data-remote] .project-home-shell { min-width: 0; }
+  [data-remote] .editor-command { overflow-x: auto; }
+  [data-remote] .editor-manuscript .document-page { padding-inline: 12px; }
+  [data-remote] .editor-manuscript { touch-action: pan-y; }
+}

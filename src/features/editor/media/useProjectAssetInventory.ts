@@ -1,3 +1,4 @@
+import { remote, subscribe } from "../../../platform/remoteSession";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { readEditorAssets, type EditorAssetSnapshot } from "../../../platform/nativeEditorMedia";
 import type { MediaAsset } from "../../../shared/multitrack";
@@ -33,6 +34,10 @@ export function useProjectAssetInventory(path: string, setAssets: Dispatch<SetSt
       }
     }
     void refresh();
+    if (remote) {
+      const close = subscribe(path, refresh);
+      return () => { active = false; close(); };
+    }
     const timer = window.setInterval(() => void refresh(), 700);
     return () => { active = false; window.clearInterval(timer); };
   }, [path, setAssets, setRetainPlayback]);

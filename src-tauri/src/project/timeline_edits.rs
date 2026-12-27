@@ -51,7 +51,7 @@ impl Store {
         revision: u64,
         command: timeline::EditCommand,
     ) -> Result<timeline::TimelineView> {
-        self.timeline_edit_as(revision, command, "cli")
+        self.timeline_edit_as(revision, command, "cli", None)
     }
 
     pub(crate) fn timeline_desktop_edit(
@@ -59,14 +59,26 @@ impl Store {
         revision: u64,
         command: timeline::EditCommand,
     ) -> Result<timeline::TimelineView> {
-        self.timeline_edit_as(revision, command, "desktop")
+        self.timeline_edit_as(revision, command, "desktop", None)
     }
 
+    pub(crate) fn timeline_remote_edit(
+        &self,
+        revision: u64,
+        command: timeline::EditCommand,
+        id: &str,
+        identity: &str,
+    ) -> Result<serde_json::Value> {
+        self.timeline_edit_as(revision, command, "desktop", Some((id, identity)))?;
+        self.manuscript_operation(id, Some(identity))?
+            .ok_or_else(|| crate::live::Error::new("PROJECT_IO", "找不到提交记录"))
+    }
     fn timeline_edit_as(
         &self,
         revision: u64,
         command: timeline::EditCommand,
         actor: &str,
+        operation: Option<(&str, &str)>,
     ) -> Result<timeline::TimelineView> {
         let revision = match &command {
             timeline::EditCommand::RestoreDeleteSelection {
@@ -102,42 +114,47 @@ impl Store {
             } => self.prepare_restore_selection(revision, delete_id, *range, actor == "desktop")?,
             _ => revision,
         };
-        let snapshot = self.write_as(actor, |state, transaction| {
-            let can_rebase = matches!(
-                &command,
-                timeline::EditCommand::AddMark { .. }
-                    | timeline::EditCommand::SetStructure {
-                        structure: StructureKind::Paragraph,
-                        ..
-                    }
-            );
-            if !can_rebase || revision > state.current.revision {
-                check_revision(&state.current, revision)?;
-            }
-            let stale = revision < state.current.revision;
-            let current = state
-                .current
-                .draft
-                .project_sequence(&state.current.assets)?
-                .into_owned();
-            let mut sequence = current.clone();
-            let marked = Self::apply_timeline_command(
-                state,
-                transaction,
-                &mut sequence,
-                command,
-                revision,
-                actor,
-                stale,
-            )?;
-            if current == sequence {
-                return Ok(marked);
-            }
-            let mut next = state.current.draft.clone();
-            next.main_sequence = Some(sequence);
-            state.apply(next);
-            Ok(true)
-        })?;
+        let snapshot = self.write_edit(
+            actor,
+            operation.is_some(),
+            operation,
+            |state, transaction| {
+                let can_rebase = matches!(
+                    &command,
+                    timeline::EditCommand::AddMark { .. }
+                        | timeline::EditCommand::SetStructure {
+                            structure: StructureKind::Paragraph,
+                            ..
+                        }
+                );
+                if !can_rebase || revision > state.current.revision {
+                    check_revision(&state.current, revision)?;
+                }
+                let stale = revision < state.current.revision;
+                let current = state
+                    .current
+                    .draft
+                    .project_sequence(&state.current.assets)?
+                    .into_owned();
+                let mut sequence = current.clone();
+                let marked = Self::apply_timeline_command(
+                    state,
+                    transaction,
+                    &mut sequence,
+                    command,
+                    revision,
+                    actor,
+                    stale,
+                )?;
+                if current == sequence {
+                    return Ok(marked);
+                }
+                let mut next = state.current.draft.clone();
+                next.main_sequence = Some(sequence);
+                state.apply(next);
+                Ok(true)
+            },
+        )?;
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
         Ok(timeline::TimelineView::new(&snapshot, &sequence, None))
     }

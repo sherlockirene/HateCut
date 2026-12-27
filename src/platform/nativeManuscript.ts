@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { editorRequest as invoke } from "./editorTransport";
 import type { CutAudioPlan, CutAudioTarget, CutFrames, DeletedInput, DeletedView } from "../shared/cutAudio";
 import type { MainSequenceDocument, ManuscriptFeed, mainTextTarget } from "../shared/mainSequence";
 import type { StructureKind, TextDeleteSlice } from "../shared/multitrack";

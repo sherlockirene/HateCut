@@ -71,6 +71,7 @@ async function main() {
   // Let Tauri compute Cargo's target, profile and features for both binaries.
   // An explicit runner in a caller's config or flags can still override this default.
   const runner = fileURLToPath(new URL("./dev-cargo.sh", import.meta.url));
+  execSync("pnpm exec vite build", { stdio: "inherit" });
   await tauri.run(["dev", "--config", JSON.stringify({ build: { runner } }), ...process.argv.slice(2)], "pnpm dev");
 }
 

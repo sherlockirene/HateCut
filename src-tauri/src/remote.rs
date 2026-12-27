@@ -1,12 +1,13 @@
-//! One project per listener. Only a single browser can redeem a link.
+//! A desktop-authorized project library. Only a single browser can redeem a link.
 mod edit;
+mod library;
+mod read;
 mod transfer;
 use crate::live::{Error, Result, Store};
 use axum::{
     Json, Router,
     extract::{Extension, State},
     http::{HeaderMap, StatusCode},
-    response::Html,
     routing::{get, post},
 };
 use serde::Serialize;
@@ -31,7 +32,7 @@ struct Access {
     key: String,
     paired: AtomicBool,
     active: Arc<AtomicBool>,
-    child: tokio::sync::Mutex<Option<Shared>>,
+    child: Mutex<Vec<Shared>>,
     uploaded: bool,
     speech: Mutex<&'static str>,
     export: Arc<tokio::sync::Semaphore>,
@@ -83,17 +84,15 @@ async fn authorize(
         .headers()
         .get("x-hatecut")
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let selected = if key == s.key.as_str() {
-        s.clone()
-    } else {
-        s.child
-            .lock()
-            .await
-            .as_ref()
-            .filter(|child| key == child.key.as_str())
-            .cloned()
-            .ok_or(StatusCode::UNAUTHORIZED)?
-    };
+    if key != s.key.as_str() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let selected = s.select(
+        req.headers()
+            .get("x-project")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default(),
+    )?;
     req.extensions_mut().insert(selected);
     Ok(next.run(req).await)
 }
@@ -104,11 +103,10 @@ async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -
 }
 async fn document(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {
-        let mut doc = s
+        let doc = s
             .store()?
             .timeline_document()
             .map_err(|_| StatusCode::CONFLICT)?;
-        doc.as_object_mut().unwrap().remove("marks");
         Ok(Json(doc))
     })
     .await
@@ -116,7 +114,7 @@ async fn document(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
 async fn secure(mut response: axum::response::Response) -> axum::response::Response {
     let headers = response.headers_mut();
     headers.insert("cache-control", "no-store".parse().unwrap());
-    headers.insert("content-security-policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; media-src 'self' blob:".parse().unwrap());
+    headers.insert("content-security-policy","default-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; media-src 'self' blob:".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
     headers.insert("x-content-type-options", "nosniff".parse().unwrap());
     response
@@ -127,34 +125,16 @@ fn routes(s: Shared) -> Router {
         .route("/deleted", post(edit::deleted))
         .route("/preview", post(edit::preview))
         .route("/edit", post(edit::edit))
-        .route("/changed", post(edit::changed))
+        .route("/projects", get(library::projects))
+        .route("/read", post(read::read))
+        .route("/join", post(edit::join))
         .route("/export", post(transfer::export))
         .route("/upload", post(transfer::upload))
         .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))
-        .route(
-            "/editor.css",
-            get(|| async {
-                (
-                    [("content-type", "text/css")],
-                    include_str!("remote/editor.css"),
-                )
-            }),
-        )
-        .route(
-            "/",
-            get(|| async { Html(include_str!("remote/index.html")) }),
-        )
-        .route(
-            "/editor.js",
-            get(|| async {
-                (
-                    [("content-type", "text/javascript")],
-                    include_str!("remote/editor.js"),
-                )
-            }),
-        )
+        .route("/events", get(library::events))
+        .fallback(get(web_asset))
         .layer(axum::middleware::map_response(secure))
         .with_state(s)
 }
@@ -165,7 +145,7 @@ pub struct Link {
     qr: String,
     paired: bool,
     changed: bool,
-    imported: Option<PathBuf>,
+    imported: Vec<PathBuf>,
 }
 pub struct Server {
     handle: axum_server::Handle<SocketAddr>,
@@ -280,7 +260,7 @@ impl Server {
                 qr,
                 paired: false,
                 changed: false,
-                imported: None,
+                imported: vec![],
             },
         })
     }
@@ -289,9 +269,12 @@ impl Server {
             imported: self
                 .access
                 .child
-                .try_lock()
-                .ok()
-                .and_then(|c| c.as_ref().map(|v| v.path.clone())),
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|item| item.uploaded)
+                .map(|p| p.path.clone())
+                .collect(),
             changed: self.access.changed.swap(false, Ordering::AcqRel),
             paired: self.access.paired.load(Ordering::Acquire),
             ..self.link.clone()
@@ -306,6 +289,7 @@ pub async fn remote_start(
     lan: bool,
     tunnel: Option<String>,
     address: Option<Ipv4Addr>,
+    projects: Option<Vec<PathBuf>>,
     state: tauri::State<'_, Sharing>,
 ) -> Result<Link> {
     let origin = tunnel
@@ -317,6 +301,12 @@ pub async fn remote_start(
     if let Some(base) = origin {
         server.link.url = format!("{}#{}", base, server.access.pin);
         server.link.qr = qr_code(&server.link.url)?;
+    }
+    for path in projects.unwrap_or_default() {
+        let project = server.access.project(path, false)?;
+        if project.identity != server.access.identity {
+            server.access.child.lock().unwrap().push(project);
+        }
     }
     let link = server.info();
     *state.0.lock().unwrap() = Some(server);
@@ -377,4 +367,11 @@ mod tests {
             "https://site.test:1234/"
         );
     }
+}
+
+async fn web_asset(uri: axum::http::Uri) -> Http<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let (mime, bytes): (&str, &'static [u8]) =
+        include!(concat!(env!("OUT_DIR"), "/remote_assets.rs"));
+    Ok(([("content-type", mime)], bytes).into_response())
 }

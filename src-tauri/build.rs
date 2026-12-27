@@ -36,6 +36,7 @@ fn updater_public_key() -> String {
 }
 
 fn main() {
+    web_assets();
     println!("cargo:rustc-check-cfg=cfg(hatecut_internal)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_reference_preview)");
     println!("cargo:rustc-check-cfg=cfg(hatecut_public_release)");
@@ -212,4 +213,54 @@ fn main() {
     }
     println!("cargo:rustc-env=HATECUT_CLIENT_SPEECH_METADATA={speech}");
     tauri_build::build()
+}
+
+// Use the same Vite production output as the desktop. Never serve filesystem paths.
+fn web_assets() {
+    use std::{fmt::Write, fs, path::PathBuf};
+    let dist = PathBuf::from("../dist");
+    println!("cargo:rerun-if-changed=../dist");
+    let mut table = String::from("match uri.path() {\n");
+    if let Ok(index) = fs::read_to_string(dist.join("index.html")) {
+        let html = index.replace("<html ", "<html data-remote=\"true\" ");
+        writeln!(
+            table,
+            " \"/\" => (\"text/html; charset=utf-8\", {:?}.as_bytes()),",
+            html
+        )
+        .unwrap();
+        for item in fs::read_dir(dist.join("assets"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Ok(name) = item.file_name().into_string() else {
+                continue;
+            };
+            if !item.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let mime = match name.rsplit('.').next() {
+                Some("js") => "text/javascript",
+                Some("css") => "text/css",
+                Some("png") => "image/png",
+                Some("woff2") => "font/woff2",
+                _ => continue,
+            };
+            writeln!(
+                table,
+                " {:?} => ({:?},include_bytes!({:?})),",
+                format!("/assets/{name}"),
+                mime,
+                item.path().canonicalize().unwrap()
+            )
+            .unwrap();
+        }
+    }
+    table.push_str("_ => return Err(StatusCode::NOT_FOUND), }");
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("remote_assets.rs"),
+        table,
+    )
+    .unwrap();
 }

@@ -436,8 +436,12 @@ impl Store {
         &self,
         plan: TextDeletePlan,
         revision: u64,
-    ) -> Result<TimelineView> {
-        self.apply_text_delete_edit(plan, true, None, Some(revision))
+        id: &str,
+        identity: &str,
+    ) -> Result<serde_json::Value> {
+        self.apply_text_delete_edit(plan, true, Some((id, identity)), Some(revision))?;
+        self.manuscript_operation(id, Some(identity))?
+            .ok_or_else(stale)
     }
 
     fn apply_text_delete_edit(

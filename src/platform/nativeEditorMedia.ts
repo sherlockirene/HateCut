@@ -1,3 +1,4 @@
+import { json, remote } from "./remoteSession";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open, type DialogFilter } from "@tauri-apps/plugin-dialog";
 import type { ImportItem } from "./nativeProjects";
@@ -13,6 +14,7 @@ export type EditorAssetSnapshot = {
 };
 
 export function readEditorAssets(path: string, known: number) {
+  if (remote) return json<EditorAssetSnapshot | null>(path, "read", { op: "assets", known });
   return invoke<EditorAssetSnapshot | null>("multitrack_assets", { path, known });
 }
 
@@ -21,6 +23,12 @@ type WaveformPeaks = [assetId: string, stream: number, peaks: number[]];
 
 export function readEditorWaveforms(path: string, session: number, tracks: WaveformTarget[],
   onPeaks: (value: WaveformPeaks) => void) {
+  if (remote) return (async () => {
+    for (const [assetId, streams] of tracks) for (const stream of streams) {
+      const peaks = await json<number[]>(path, "read", { op: "waveform", assetId, stream });
+      onPeaks([assetId, stream, peaks]);
+    }
+  })();
   const events = new Channel<WaveformPeaks>();
   events.onmessage = onPeaks;
   return invoke<void>("multitrack_waveform", { path, session, tracks, events });

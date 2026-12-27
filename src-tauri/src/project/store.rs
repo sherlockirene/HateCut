@@ -228,7 +228,7 @@ impl Store {
         self.write_edit(actor, true, operation, change)
     }
 
-    fn write_edit(
+    pub(super) fn write_edit(
         &self,
         actor: &str,
         journal: bool,

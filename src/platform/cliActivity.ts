@@ -1,3 +1,4 @@
+import { remote } from "./remoteSession";
 import { invoke } from "@tauri-apps/api/core";
 
 export type CliFeedback =
@@ -19,5 +20,6 @@ export type CliActivity = {
 };
 
 export function readCliActivity(path: string) {
+  if (remote) return Promise.resolve([] as CliActivity[]);
   return invoke<CliActivity[]>("project_cli_activity", { path });
 }

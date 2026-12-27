@@ -1,3 +1,4 @@
+import { remote } from "../../platform/remoteSession";
 import { RemoteDialog } from "./workspace/RemoteDialog";
 import { useEditorMediaImport } from "./media/useEditorMediaImport";
 import { useEditorWaveforms } from "./media/useEditorWaveforms";
@@ -52,7 +53,7 @@ type PairedSource = { stream: number; media: ImportedMedia; edit: () => SavedEdi
 
 export default function SharedSourceEditor({ path, onHome, paired, projectTitle, liveDemo, autoSpeech = true }: { autoSpeech?: boolean; liveDemo?: LiveDemo; path: string; onHome: () => void; paired?: PairedSource; projectTitle?: string }) {
   const audio = useProjectAudio(path);
-  const speech = useSpeechJobs(path, audio.key, async ({ revision, change }) => {
+  const speech = useSpeechJobs(path, remote ? undefined : audio.key, async ({ revision, change }) => {
     if (paired) return;
     await refreshMainDocument(revision, change).catch((failure) => {
       if (isCurrentProject()) setSyncError(projectError(failure));
@@ -641,18 +642,18 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       onHome={() => exit.requestHome(stop)} /></>;
   }
 
-  return <>{exit.dialog}<ProjectCliActivity main={mainMode} path={path} read={liveDemo?.read}><App key={`${path}:${mainMode ? "main" : `${assetId ?? ""}:${stream ?? ""}`}`}
+  return <>{exit.dialog}<ProjectCliActivity main={mainMode} path={path} read={remote ? noActivity : liveDemo?.read}><App key={`${path}:${mainMode ? "main" : `${assetId ?? ""}:${stream ?? ""}`}`}
     layoutStorage={localEditorLayout}
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
+    versionControl={!remote && mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
         await refreshMainDocument(revision, change);
       }} /></>}
-    onCopyCodex={mainMode ? () => copyEditorHandoff(path) : undefined}
+    onCopyCodex={!remote && mainMode ? () => copyEditorHandoff(path) : undefined}
     guideClips={mainMode ? mainDocument?.timeline.clips : undefined}
     demo={mainMode ? mainWorkspace : editingPaired ? paired.media.workspace : projection.workspace}
     media={editingPaired ? paired.media : undefined}
@@ -733,7 +734,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       busy={busy} error="" describe={(id) => id} onReveal={() => {}}
       onApprove={(id) => void act(async () => { await writeLiveProject(path, { op: "approve", id }); })} />}
     sourceTrack={editingPaired ? undefined : sourceTrack} trackControl={editingPaired ? sourceTrack : undefined}
-    startAtSource={cursor / 1_000_000} sourceLibrary={{ assets, selected: assetId, busy, timingPath: path, playbackCache,
+    startAtSource={cursor / 1_000_000} sourceLibrary={remote ? undefined : { assets, selected: assetId, busy, timingPath: path, playbackCache,
     speechModels: speech.models, speechJobs: speech.jobs, speechIssues, speechRepair: speech.repairReview, speechLoading: speech.loading, speechSetupError: speech.setupError, speechControl: (assetId, stream, op) => {
       return speech.control({ assetId, stream }, op).then(job => {
         if (!job) return;
@@ -760,6 +761,8 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
   {addingMedia && <ImportPage append onBack={closeImport} onSubmit={submitMedia} onImportProject={importProject} />}
   </>;
 }
+
+function noActivity(): never[] { return []; }
 
 function waveBounds(range: WaveRange) {
   return { startUs: Math.round(range.start * 1_000_000), endUs: Math.round(range.end * 1_000_000) };

@@ -56,14 +56,26 @@ fn format(bytes: &[u8]) -> Http<&'static str> {
     }
 }
 
-pub(super) async fn upload(Extension(s): Extension<Shared>, mut body: Body) -> Http<Json<Value>> {
-    if s.uploaded {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let mut child = s.child.try_lock().map_err(|_| StatusCode::CONFLICT)?;
-    if child.is_some() {
-        return Err(StatusCode::CONFLICT);
-    }
+pub(super) async fn upload(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    mut body: Body,
+) -> Http<Json<Value>> {
+    let title = headers
+        .get("x-filename")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| serde_json::from_str::<String>(v).ok())
+        .unwrap_or_else(|| "录音".into());
+    let title = title
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect::<String>();
+    let title = if title.is_empty() {
+        "录音".into()
+    } else {
+        title
+    };
     let project = s.path.canonicalize().map_err(|_| IO)?;
     let parent = project.parent().ok_or(IO)?;
     let folder = tempfile::Builder::new()
@@ -96,27 +108,14 @@ pub(super) async fn upload(Extension(s): Extension<Shared>, mut body: Body) -> H
     let new = work(move || {
         original.store()?;
         let (path, _) =
-            Store::create_single_recording(folder.path(), "录音", file).map_err(|_| INVALID)?;
-        let access = Arc::new(Access {
-            identity: crate::agent::identity(&path).map_err(|_| IO)?,
-            path,
-            key: token().map_err(|_| IO)?,
-            pin: String::new(),
-            paired: true.into(),
-            active: original.active.clone(),
-            start: original.start,
-            changed: false.into(),
-            export: original.export.clone(),
-            child: Default::default(),
-            uploaded: true,
-            speech: Mutex::new("running"),
-        });
+            Store::create_single_recording(folder.path(), &title, file).map_err(|_| INVALID)?;
+        let access = original.project(path, true).map_err(|_| IO)?;
         let _ = folder.keep();
         Ok(access)
     })
     .await?;
-    *child = Some(new.clone());
-    let result = json!({"key":new.key});
+    s.child.lock().unwrap().push(new.clone());
+    let result = json!({"id":new.identity});
     tokio::task::spawn_blocking(move || {
         let run = || -> Result<()> {
             Store::speech_handoff_models()?;

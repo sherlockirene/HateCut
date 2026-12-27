@@ -1,3 +1,5 @@
+import { documents } from "../../../platform/editorTransport";
+import { remote } from "../../../platform/remoteSession";
 import { useRef, useState } from "react";
 import { readMainDocument, readManuscriptChanges } from "../../../platform/nativeManuscript";
 import type { MainSequenceDocument } from "../../../shared/mainSequence";
@@ -29,6 +31,7 @@ export function useMainDocument(path: string, options: Options) {
     if (current === document || (current?.revision ?? -1) > document.revision ||
         (current?.change ?? -1) > (document.change ?? -1)) return false;
     latestMainDocument.current = document;
+    if (remote) documents.set(path, document);
     if (current && current.audioRevision !== document.audioRevision) {
       options.onAudioChange(current.timeline, document.timeline);
     }
