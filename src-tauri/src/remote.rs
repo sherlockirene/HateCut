@@ -1,9 +1,10 @@
 //! One project per listener. Only a single browser can redeem a link.
 mod edit;
+mod transfer;
 use crate::live::{Error, Result, Store};
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Extension, State},
     http::{HeaderMap, StatusCode},
     response::Html,
     routing::{get, post},
@@ -29,7 +30,11 @@ struct Access {
     pin: String,
     key: String,
     paired: AtomicBool,
-    active: AtomicBool,
+    active: Arc<AtomicBool>,
+    child: tokio::sync::Mutex<Option<Shared>>,
+    uploaded: bool,
+    speech: Mutex<&'static str>,
+    export: Arc<tokio::sync::Semaphore>,
     changed: AtomicBool,
     start: Instant,
 }
@@ -68,18 +73,28 @@ async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
 }
 async fn authorize(
     State(s): State<Shared>,
-    req: axum::extract::Request,
+    mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Http<axum::response::Response> {
-    if !s.valid()
-        || !s.paired.load(Ordering::Acquire)
-        || req
-            .headers()
-            .get("x-hatecut")
-            .is_none_or(|v| v != s.key.as_str())
-    {
+    if !s.valid() || !s.paired.load(Ordering::Acquire) {
         return Err(StatusCode::UNAUTHORIZED);
     }
+    let key = req
+        .headers()
+        .get("x-hatecut")
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let selected = if key == s.key.as_str() {
+        s.clone()
+    } else {
+        s.child
+            .lock()
+            .await
+            .as_ref()
+            .filter(|child| key == child.key.as_str())
+            .cloned()
+            .ok_or(StatusCode::UNAUTHORIZED)?
+    };
+    req.extensions_mut().insert(selected);
     Ok(next.run(req).await)
 }
 async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -> Http<T> {
@@ -87,7 +102,7 @@ async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
-async fn document(State(s): State<Shared>) -> Http<Json<Value>> {
+async fn document(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {
         let mut doc = s
             .store()?
@@ -112,9 +127,20 @@ fn routes(s: Shared) -> Router {
         .route("/preview", post(edit::preview))
         .route("/edit", post(edit::edit))
         .route("/changed", post(edit::changed))
+        .route("/export", post(transfer::export))
+        .route("/upload", post(transfer::upload))
+        .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))
-        .route("/editor.css",get(|| async {([("content-type","text/css")],include_str!("remote/editor.css"))}))
+        .route(
+            "/editor.css",
+            get(|| async {
+                (
+                    [("content-type", "text/css")],
+                    include_str!("remote/editor.css"),
+                )
+            }),
+        )
         .route(
             "/",
             get(|| async { Html(include_str!("remote/index.html")) }),
@@ -138,6 +164,7 @@ pub struct Link {
     qr: String,
     paired: bool,
     changed: bool,
+    imported: Option<PathBuf>,
 }
 pub struct Server {
     handle: axum_server::Handle<SocketAddr>,
@@ -159,7 +186,11 @@ impl Server {
             pin: token()?,
             key: token()?,
             paired: false.into(),
-            active: true.into(),
+            active: Arc::new(true.into()),
+            child: Default::default(),
+            uploaded: false,
+            speech: Mutex::new("idle"),
+            export: Arc::new(tokio::sync::Semaphore::new(1)),
             changed: false.into(),
             start: Instant::now(),
         });
@@ -221,11 +252,18 @@ impl Server {
                 qr,
                 paired: false,
                 changed: false,
+                imported: None,
             },
         })
     }
     pub fn info(&self) -> Link {
         Link {
+            imported: self
+                .access
+                .child
+                .try_lock()
+                .ok()
+                .and_then(|c| c.as_ref().map(|v| v.path.clone())),
             changed: self.access.changed.swap(false, Ordering::AcqRel),
             paired: self.access.paired.load(Ordering::Acquire),
             ..self.link.clone()

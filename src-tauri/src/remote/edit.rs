@@ -8,7 +8,7 @@ pub(super) struct Window {
     end: u64,
 }
 pub(super) async fn preview(
-    State(s): State<Shared>,
+    Extension(s): Extension<Shared>,
     Json(w): Json<Window>,
 ) -> Http<axum::response::Response> {
     if w.start >= w.end || w.end - w.start > 20_000_000 {
@@ -49,7 +49,10 @@ enum Action {
     Undo,
     Redo,
 }
-pub(super) async fn edit(State(s): State<Shared>, Json(req): Json<Request>) -> Http<Json<bool>> {
+pub(super) async fn edit(
+    Extension(s): Extension<Shared>,
+    Json(req): Json<Request>,
+) -> Http<Json<bool>> {
     work(move || {
         let store = s.store()?;
         let revision = req.revision;
@@ -93,6 +96,9 @@ pub(super) async fn edit(State(s): State<Shared>, Json(req): Json<Request>) -> H
     })
     .await
 }
-pub(super) async fn changed(State(s): State<Shared>, Json(after): Json<u64>) -> Http<Json<bool>> {
+pub(super) async fn changed(
+    Extension(s): Extension<Shared>,
+    Json(after): Json<u64>,
+) -> Http<Json<bool>> {
     work(move || Ok(Json(s.store()?.since(after).map_err(conflict)?.is_some()))).await
 }

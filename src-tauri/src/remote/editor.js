@@ -16,7 +16,7 @@ let generation = 0;
 async function request(path, data, signal = AbortSignal.timeout(25000)) {
   const response = await fetch("/" + path, {
     signal, headers: { "x-hatecut": key, "content-type": "application/json" },
-    method: data === undefined ? "GET" : "POST", body: JSON.stringify(data),
+    method: data === undefined ? "GET" : "POST", body: data instanceof File ? data : JSON.stringify(data),
   });
   if (response.status === 401 || response.status === 410) {
     stop();
@@ -25,6 +25,8 @@ async function request(path, data, signal = AbortSignal.timeout(25000)) {
     doc = undefined;
     throw Error("请在桌面重新配对");
   }
+  if (response.status === 415) throw Error("请使用 WAV、MP3、M4A 或 FLAC 录音");
+  if (response.status === 413) throw Error("上传超过大小限制");
   if (response.status === 422) throw Error("缺少准确音频边界，未删除");
   if (response.status === 409) throw Error("版本变化或操作不可用，请刷新");
   if (!response.ok) throw Error("请求失败，请刷新");
@@ -113,6 +115,8 @@ function render(next) {
   selected = [];
   $("remove").disabled = true;
   $("project").hidden = false;
+  $("new").textContent = key === sessionStorage.getItem("child") ? "返回原项目" :
+    sessionStorage.getItem("child") ? "打开上传的录音" : "上传新录音";
   $("undo").disabled = !(doc.desktopCanUndo ?? doc.canUndo);
   $("redo").disabled = !(doc.desktopCanRedo ?? doc.canRedo);
   seek.max = String(doc.timeline.sampleCount / doc.timeline.sampleRate);
@@ -203,6 +207,7 @@ async function poll() {
     if (current !== generation || busy) return;
     if (changed && selected.length) status.textContent = "工程有更新，请刷新";
     else if (changed || offline) await refresh();
+    if (current === generation) await progress();
     offline = false;
   } catch (error) {
     offline = true;
@@ -214,11 +219,101 @@ async function poll() {
 }
 async function connect() {
   if (location.hash) {
+    sessionStorage.removeItem("child");
+    sessionStorage.removeItem("root");
     key = location.hash.slice(1);
     history.replaceState(null, "", "/");
     key = await (await request("pair", {})).text();
+    sessionStorage.setItem("root", key);
     sessionStorage.setItem("session", key);
   }
   await refresh();
 }
 connect().catch(report).finally(poll);
+
+async function progress() {
+  const current = generation;
+  const { state, jobs } = await (await request("progress")).json();
+  if (current !== generation) return;
+  const sum = field => jobs.reduce((n, job) => n + (job[field] ?? 0), 0);
+  const done = sum("done");
+  const pending = sum("queued") + sum("running");
+  const failed = sum("failed");
+  const label = jobs.some(job => job.paused) ? "已暂停" : "语音处理";
+  $("progress").textContent = failed ? "部分任务失败，请在桌面检查" :
+    state === "running" || pending ? label + " · " + done + " / " + (done + pending) :
+    state === "done" ? "语音处理完成" :
+    state === "idle" ? "" : "录音已保存，请在桌面检查模型和转写任务 · " + state;
+}
+async function switchProject(next) {
+  stop();
+  cutAt = null;
+  seek.value = "0";
+  const old = key;
+  key = next;
+  $("project").hidden = true;
+  try {
+    await refresh();
+    sessionStorage.setItem("session", next);
+    $("progress").textContent = "";
+  } catch (error) {
+    key = old;
+    await refresh();
+    throw error;
+  }
+}
+$("new").onclick = async () => {
+  if (busy) return;
+  const child = sessionStorage.getItem("child");
+  if (!child) return $("audio").click();
+  busy = true;
+  try {
+    await switchProject(child === key ? sessionStorage.getItem("root") : child);
+  } catch (error) {
+    report(error);
+  } finally {
+    busy = false;
+  }
+};
+$("audio").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file || busy) return;
+  event.target.value = "";
+  if (file.size > 512 * 1024 * 1024) return report(Error("录音超过 512 MiB"));
+  if (!confirm("在桌面新建独立工程并开始转写？每次共享可上传一份录音。")) return;
+  busy = true;
+  stop();
+  status.textContent = "正在上传…";
+  try {
+    const child = await (await request("upload", file, AbortSignal.timeout(1800000))).json();
+    sessionStorage.setItem("child", child.key);
+    await switchProject(child.key);
+  } catch (error) {
+    report(error);
+  } finally {
+    busy = false;
+  }
+};
+$("export").onclick = async () => {
+  if (busy || !doc) return;
+  busy = true;
+  status.textContent = "正在导出…";
+  try {
+    const handle = window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: "HateCut.wav" });
+    const response = await request("export", doc.revision, AbortSignal.timeout(1800000));
+    if (handle) {
+      await response.body.pipeTo(await handle.createWritable());
+    } else {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "HateCut.wav";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
+    status.textContent = "已导出 · WAV";
+  } catch (error) {
+    report(error);
+  } finally {
+    busy = false;
+  }
+};

@@ -11,6 +11,12 @@
     <button id="sync">刷新</button>
   </header>
   <section id="project" hidden>
+    <nav>
+      <button id="new">上传新录音</button>
+      <input id="audio" type="file" accept=".mp3,.wav,.m4a,.flac" hidden>
+      <button id="export">下载 WAV</button>
+    </nav>
+    <p id="progress" role="status"></p>
     <p id="hint">点文字试听，长按或拖选文字后删除</p>
     <main id="words"></main>
     <details><summary>已删除内容</summary><div id="cuts"></div></details>

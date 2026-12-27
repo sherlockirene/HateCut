@@ -94,6 +94,21 @@ try {
   assert.equal((await edit(redone.revision, { op: "restore", id: redone.editTraces.find(t => t.kind === "delete").deleteId })).status, 200);
   assert.equal((await read()).words.length, 2);
   console.log("试听、精确删除、拒绝旧版本、撤销、重做、恢复通过");
+  const exported = await send("export", key, (await read()).revision);
+  assert.equal(exported.status, 200);
+  assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
+  const upload = body => fetch(origin + "/upload", { method: "POST", headers: { "x-hatecut": key }, body });
+  assert.equal((await upload("not audio")).status, 415);
+  const file = await import("node:fs");
+  const uploaded = await upload(file.readFileSync(input));
+  assert.equal(uploaded.status, 200);
+  const child = await uploaded.json();
+  assert.notEqual(child.key, key);
+  assert.equal((await send("document", child.key)).status, 200);
+  assert.equal((await send("progress", child.key)).status, 200);
+  assert.equal((await read()).words.length, 2);
+  assert.equal((await upload(file.readFileSync(input))).status, 409);
+  console.log("WAV 导出、上传格式校验、新工程隔离、进度接口通过");
 } finally {
   if (server && server.exitCode === null) {
     server.kill();

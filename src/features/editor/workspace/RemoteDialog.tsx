@@ -19,7 +19,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
     const timer = setInterval(() => {
       void remoteStatus().then(next => {
         if (next?.changed) void refresh.current().catch(() => setMessage("请重新打开项目同步文字"));
-        if (next?.paired !== link.paired) setLink(old => old?.url === link.url ? next : old);
+        if (next?.paired !== link.paired || next?.imported !== link.imported) setLink(old => old?.url === link.url ? next : old);
       }).catch(() => setMessage("读取共享状态失败"));
     }, 2000);
     return () => clearInterval(timer);
@@ -51,7 +51,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
       <h2>{title}</h2>
       {!link ? <>
-        <p>授权一个浏览器试听、修改和导出当前工程。只在可信设备上打开链接。</p>
+        <p>授权一个浏览器试听、修改、导出当前工程，并可在工程旁上传一份新录音（最多 512 MiB）。只在可信设备上打开链接。</p>
         <button disabled={busy} onClick={() => toggle(true)}>局域网扫码</button>
         <button disabled={busy} onClick={() => toggle(false)}>本机 / 安全隧道</button>
       </> : <>
@@ -63,6 +63,7 @@ export function RemoteDialog({ path, onChange }: { path: string; onChange(): Pro
           </> : <p>外网请用已启用身份验证的 HTTPS 隧道指向本机 8765 端口，保留链接中 # 及后面的授权码。</p>}
           <input readOnly aria-label="一次性访问链接" value={link.url} onFocus={event => event.target.select()} />
         </>}
+        {link.imported && <p>新录音已保存到 <code>{link.imported}</code></p>}
         <button disabled={busy} onClick={() => toggle(false)}>停止共享</button>
       </>}
       {message && <p role="alert">{message}</p>}
