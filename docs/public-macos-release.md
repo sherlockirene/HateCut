@@ -12,10 +12,10 @@
 
 ## 正式发版遇到 GitHub 临时故障
 
-从 `v0.1.29` 起，独立的 [发布监控](../.github/workflows/macos-release-watchdog.yml)在正式流水线结束后检查，另每 15 分钟补查一次。它不发布新版本、不领取签名密钥，也不会改标签。仅当正式数字标签、受保护的 `main`、原始发布 run 与同一次提交一致，且没有另一场正式发布在运行，才考虑重试。
+[统一发布重试](../.github/workflows/release-retry.yml)在正式流水线结束后检查，并每 15 分钟定时检查一次。仅处理仍指向当前 main 的正式标签，要求发布门禁已通过、没有竞争发布、没有对应 Release。首次运行创建后 24 小时内不限制尝试次数，每次失败至少冷却 15 分钟。定时调度可能延迟。
 
-- GitHub 明确报告未分配托管 runner，且任务没有启动过，才重排那个任务和下游；已经通过的架构沿用同一 run 中未过期、带摘要的产物。部署审核、签名或验证失败、人工取消和已有 Release 都不会自动重跑。
-- 对已知 Intel 前端用例的 5 秒超时，只有 GitHub 注释及原始日志均确认单纯超时、没有断言或其他测试失败，才会在第一次失败后重试一次。至少冷却 90 秒，原 run 最多增加两次尝试，人工重跑也计入。原因记在监控的 Actions 摘要；不自动重发标签。
+- Windows 与 macOS 共用规则。只有 GitHub 明确报告未获得托管 runner，且任务没有 runner 和执行步骤时才重试。重跑复制的失败记录须能追溯到同一次运行、相同提交、任务名和结束时间的原始注释。
+- 单个失败重排该任务及其下游。多个失败全部符合条件才请求一次重跑失败任务。复用已校验的同次运行产物。人工取消、测试超时、编译失败、签名或发布执行失败均停止重试。
 - 监控只检出受保护的默认分支，不读取失败 run 的代码或环境；使用仓库自带的 `GITHUB_TOKEN`，不使用 PAT，且仅有 [Actions 写入](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run)、[Checks 读取](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)和 Contents 读取权限。仍由原发布流水线重新校验产物、签名和发布。[GitHub 的重跑权限及引用规则](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)保留最初发起者和提交。
 
 维护时用 `python3 -B -m unittest discover -s scripts -p test_ci_release_watchdog.py` 离线复核。用过往失败记录重现判定不等于已在新正式版本上演练整个自动重跑；监控不会为了测试而触发额外发布。

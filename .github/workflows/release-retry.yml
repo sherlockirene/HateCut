@@ -1,4 +1,4 @@
-name: Recover transient public macOS release jobs
+name: Retry unassigned desktop release runners
 
 on:
   workflow_run:
@@ -10,7 +10,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: public-macos-release-watchdog
+  group: desktop-release-retry
   cancel-in-progress: false
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Test recovery policy without GitHub writes
         run: python3 -B -m unittest discover -s scripts -p test_ci_release_watchdog.py
-      - name: Requeue one proven transient job, or give the reason for stopping
+      - name: Retry only confirmed hosted runner allocation failures
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ci_release_watchdog.py

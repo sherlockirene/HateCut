@@ -1,4 +1,4 @@
-"""Retry only the exact, already authorized public macOS release job."""
+"""Retry only the exact, already authorized desktop release jobs without a hosted runner."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -6,8 +6,7 @@ import os
 from pathlib import Path
 import re
 import sys
-import time
-from urllib import error, parse, request
+from urllib import error, request
 
 REPO = "sherlockirene/HateCut"
 REPO_ID = 1498136827
@@ -15,10 +14,8 @@ WORKFLOW_ID = 456043624
 WORKFLOW_PATH = ".github/workflows/macos-public.yml"
 # This automation must not take over tags that preceded its approval.
 FIRST_VERSION = (0, 1, 29)
-# Count manual reruns too. Never exceed two additional attempts altogether.
-MAX_ATTEMPT_TO_RETRY = 2
-COOLDOWN = timedelta(seconds=90)
-MAX_AGE = timedelta(hours=12)
+COOLDOWN = timedelta(minutes=15)
+MAX_AGE = timedelta(hours=24)
 EXPIRY_MARGIN = timedelta(minutes=30)
 VERSION = re.compile(r"v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -35,15 +32,8 @@ STEPS = {
     "verify": ("Validate source and readonly DMG; recreate deterministic archives without a key",),
     "sign": ("Sign only verified arm64 bytes", "Sign only verified x64 bytes"),
 }
-PACKAGE_STEP = "Test, build normal Finder app and verify real anonymous model use"
 HOSTED_NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
-KNOWN_TIMEOUT_TESTS = (
-    "src/platform/projectPerformance.test.ts > 桌面首页首次渲染即显示上次开关，未开工程不采集",
-    "src/features/manuscript/document/manuscriptChanges.test.ts > applies a local text cut and its undo on a 40,000-word document with stable source anchors",
-)
-TIMEOUT = "TestTimeoutError: Test timed out in 5000ms."
-PROCESS_EXIT = "Process completed with exit code 1."
-JOB_LOG_LIMIT = 4 * 1024 * 1024
+API_LIMIT = 4 * 1024 * 1024
 API_ROOT = f"https://api.github.com/repos/{REPO}"
 RUNS = f"/actions/workflows/{WORKFLOW_ID}/runs?event=push&per_page=12"
 ACTIVE = {"requested", "queued", "pending", "in_progress", "waiting"}
@@ -54,6 +44,7 @@ class Decision:
     reason: str
     job_id: int | None = None
     job_name: str | None = None
+    multiple: bool = False
 
 
 def date(value):
@@ -78,8 +69,8 @@ def eligible(run, now):
     match = VERSION.fullmatch(run.get("head_branch") or "")
     return (owned_push(run) and match is not None and tuple(map(int, match.groups())) >= FIRST_VERSION
             and run.get("status") == "completed" and run.get("conclusion") == "failure"
-            and type(run.get("run_attempt")) is int and 1 <= run["run_attempt"] <= MAX_ATTEMPT_TO_RETRY
-            and timedelta() <= now - date(run["created_at"]) <= MAX_AGE)
+            and type(run.get("run_attempt")) is int and 1 <= run["run_attempt"]
+            and timedelta() <= now - date(run["created_at"]) < MAX_AGE)
 
 
 def successful(job):
@@ -128,37 +119,36 @@ def runner_unavailable(job, failures):
             and failures == [{"annotation_level": "failure", "message": HOSTED_NOT_ACQUIRED}])
 
 
-def clean_test_timeout(job, failures, log):
-    failed = [step["name"] for step in job["steps"] if step["conclusion"] == "failure"]
-    if failed != [PACKAGE_STEP]:
+def allocation_failure(run, job, annotations, prior_job):
+    # GitHub clones failed siblings on job reruns without copying annotations.
+    # A clone retains the original completion timestamp, earlier than its start.
+    def evidence(row):
+        return [{"annotation_level": "failure", "message": a["message"].strip()}
+                for a in annotations(row) if a["annotation_level"] == "failure"]
+
+    if job.get("runner_id") or job.get("runner_name") or job["steps"]:
         return False
-    problems = [entry for entry in failures if entry["message"] != PROCESS_EXIT]
-    names = {entry.get("title") for entry in problems}
-    if not names or None in names or not names <= set(KNOWN_TIMEOUT_TESTS) or len(names) != len(problems):
+    failures = evidence(job)
+    if failures:
+        return runner_unavailable(job, failures)
+    end = job.get("completed_at")
+    if not end or not job.get("started_at") or date(end) >= date(job["started_at"]):
         return False
-    if any(entry["message"].splitlines()[0].strip() != TIMEOUT for entry in problems):
-        return False
-    # Count the actual Vitest failure section, not the repeated CI annotations.
-    log = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log)
-    lines = [re.sub(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s*", "", line).strip() for line in log.splitlines()]
-    failed_tests = [re.sub(r"^FAIL\s+", "", line) for line in lines if re.match(r"^FAIL\s+", line)]
-    if len(failed_tests) != len(names) or set(failed_tests) != names:
-        return False
-    if lines.count(TIMEOUT) != len(names) or "Error: Command failed: pnpm test" not in lines:
-        return False
-    summaries = [line for line in lines if re.match(r"^Tests\s+", line)]
-    if len(summaries) != 1 or not re.fullmatch(rf"Tests\s+{len(names)} failed\s*\|\s*[0-9]+ passed\s*\([0-9]+\)", summaries[0]):
-        return False
-    forbidden = re.compile(r"AssertionError|SnapshotMismatch|Unhandled (?:Exception|Error|Rejection)|panicked at|failed to load", re.I)
-    return not any(forbidden.search(line) or
-                   (line.startswith("##[error]") and line.removeprefix("##[error]") not in {TIMEOUT, PROCESS_EXIT})
-                   for line in lines)
+    for attempt in range(1, job["run_attempt"]):
+        old = prior_job(attempt, job["name"])
+        if (old and old.get("completed_at") == end and old.get("started_at")
+                and date(old["started_at"]) <= date(end) and old["name"] == job["name"]
+                and old["run_id"] == run["id"] and old["head_sha"] == run["head_sha"]
+                and old["run_attempt"] == attempt and old["status"] == "completed"
+                and old["conclusion"] == job["conclusion"]):
+            return runner_unavailable(old, evidence(old))
+    return False
 
 
-def decide(run, jobs, artifacts, annotations, logs, *, now, already_released=False,
+def decide(run, jobs, artifacts, annotations, *, now, already_released=False,
            other_active=False, prior_job=lambda _attempt, _name: None):
     if not eligible(run, now):
-        return Decision("Outside supported release scope or retry budget.")
+        return Decision("Outside supported release scope or 24-hour window.")
     if already_released or other_active:
         return Decision("Release already exists or another formal deployment is active.")
     if now - date(run["updated_at"]) < COOLDOWN:
@@ -171,9 +161,12 @@ def decide(run, jobs, artifacts, annotations, logs, *, now, already_released=Fal
                 or job["status"] != "completed"):
             return Decision("Unexpected or non-terminal job metadata.")
     unified = any(name in jobs for name in WINDOWS)
-    if unified and not all(successful(jobs.get(name)) for name in WINDOWS):
-        return Decision("Windows jobs incomplete. No automatic Mac retry.")
-    failed = [jobs[name] for name in (ARM, X64, *FOLLOWING) if name in jobs
+    if unified and not set(WINDOWS) <= jobs.keys():
+        return Decision("Missing Windows job metadata.")
+    if unified and (any(jobs[name]["conclusion"] == "skipped" for name in WINDOWS[:2])
+                    or (jobs[WINDOWS[2]]["conclusion"] == "skipped" and successful(jobs[WINDOWS[1]]))):
+        return Decision("Unexpected skipped Windows job.")
+    failed = [jobs[name] for name in (ARM, X64, *WINDOWS, *FOLLOWING) if name in jobs
               and jobs[name]["conclusion"] not in {"success", "skipped"}]
     if not failed:
         return Decision("No eligible terminal job found.")
@@ -181,36 +174,18 @@ def decide(run, jobs, artifacts, annotations, logs, *, now, already_released=Fal
         return Decision("An architecture package did not execute.")
     for job in failed:
         if job["name"] in FOLLOWING:
-            before = (ARM, X64, *FOLLOWING[:FOLLOWING.index(job["name"])])
+            before = (ARM, X64, *(WINDOWS if unified else ()), *FOLLOWING[:FOLLOWING.index(job["name"])])
             if not all(successful(jobs.get(name)) for name in before):
                 return Decision("A downstream job is missing a successful prerequisite.")
-    if len(failed) > MAX_ATTEMPT_TO_RETRY + 1 - run["run_attempt"]:
-        return Decision("Remaining retry budget cannot recover all failed jobs.")
     for name, job in jobs.items():
         if name in STEPS and successful(job) and not reused_artifacts(run, job, artifacts, now, prior_job, unified):
             return Decision(f"{name} prerequisite artifact missing, stale or not verified.")
-    proven = []
-    timeout_job = None
     for job in failed:
-        if job["conclusion"] not in {"failure", "cancelled"}:
-            return Decision("Unexpected job conclusion; manual investigation required.")
-        failures = [a for a in annotations(job) if a["annotation_level"] == "failure"]
-        compact = [{"annotation_level": "failure", "message": a["message"].strip()} for a in failures]
-        if runner_unavailable(job, compact):
-            proven.append(f"{job['name']}: hosted runner not acquired.")
-        elif (job["name"] == X64 and run["run_attempt"] == 1 and job["conclusion"] == "failure"
-                and any(a.get("message", "").startswith(TIMEOUT) for a in failures)
-                and clean_test_timeout(job, failures, logs(job))):
-            proven.append(f"{job['name']}: isolated, previously observed Vitest timeout.")
-            timeout_job = job
-        else:
-            return Decision(f"{job['name']}: no allowlisted transient failure; no automatic retry.")
-    if len(failed) > 1 and any(j["name"] in FOLLOWING for j in failed):
-        return Decision("Multiple pipeline stages failed; review required.")
-    # The one timeout allowance only exists on the original attempt. A
-    # simultaneously unassigned runner can still use the next attempt.
-    selected = timeout_job or failed[0]
-    return Decision(" ".join(proven), selected["id"], selected["name"])
+        if (job["conclusion"] not in {"failure", "cancelled"}
+                or not allocation_failure(run, job, annotations, prior_job)):
+            return Decision(f"{job['name']}: no confirmed runner allocation failure.")
+    names = ", ".join(j["name"] for j in failed)
+    return Decision("Hosted runner not acquired.", failed[0]["id"], names, len(failed) > 1)
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -224,7 +199,7 @@ class Api:
         self.token = token
         self.opener = request.build_opener(NoRedirect())
 
-    def _fetch(self, url, headers, *, method="GET", limit=JOB_LOG_LIMIT):
+    def _fetch(self, url, headers, *, method="GET", limit=API_LIMIT):
         with self.opener.open(request.Request(url, headers=headers, method=method), timeout=24) as reply:
             body = reply.read(limit + 1)
             if len(body) > limit:
@@ -245,21 +220,8 @@ class Api:
                 return None
             raise
 
-    def logs(self, job):
-        try:
-            payload = self._api(f"/actions/jobs/{job['id']}/logs")
-        except error.HTTPError as failure:
-            if failure.code not in {302, 303, 307}:
-                raise
-            url = failure.headers.get("Location", "")
-            parts = parse.urlsplit(url)
-            host = parts.hostname or ""
-            if not (parts.scheme == "https" and not parts.username and not parts.password
-                    and parts.port in (None, 443) and (host.endswith(".blob.core.windows.net")
-                                                       or host.endswith(".actions.githubusercontent.com"))):
-                raise ValueError("Unrecognized GitHub log download host.")
-            payload = self._fetch(url, {})
-        return payload.decode("utf-8", errors="replace")
+    def retry_failed(self, run_id):
+        self._api(f"/actions/runs/{run_id}/rerun-failed-jobs", method="POST")
 
     def retry(self, ident):
         # Intentionally no transport retry. A lost reply may already be accepted.
@@ -309,7 +271,7 @@ def candidate(api, event_name, incoming, current_main, now):
     return run
 
 
-def review(api, event_name, incoming, watcher_sha, now, allow_wait=False):
+def review(api, event_name, incoming, watcher_sha, now):
     repository = api.get("")
     if not same_repository(repository) or repository.get("default_branch") != "main":
         return Decision("Not the approved repository."), None
@@ -322,10 +284,6 @@ def review(api, event_name, incoming, watcher_sha, now, allow_wait=False):
     tag = run["head_branch"]
     if commit_ref(api, "tags/" + tag) != main or released(api, tag):
         return Decision("Release tag, protected main or existing release did not match."), None
-    delay = COOLDOWN - (now - date(run["updated_at"]))
-    if allow_wait and timedelta() < delay <= COOLDOWN:
-        time.sleep(delay.total_seconds() + 1)
-        return review(api, event_name, incoming, watcher_sha, datetime.now(timezone.utc))
     path = f"/actions/runs/{run['id']}"
     rows = api.get(path + "/jobs?filter=latest&per_page=100")["jobs"]
     jobs = {item["name"]: item for item in rows}
@@ -343,26 +301,29 @@ def review(api, event_name, incoming, watcher_sha, now, allow_wait=False):
 
     decision = decide(
         run, jobs, artifacts, lambda j: api.get(f"/check-runs/{j['id']}/annotations?per_page=100"),
-        api.logs, now=now, prior_job=original_job,
+        now=now, prior_job=original_job,
     )
     return decision, run
 
 
 def operate(api, event_name, incoming, watcher_sha, now, clock=lambda: datetime.now(timezone.utc)):
-    first, run = review(api, event_name, incoming, watcher_sha, now, allow_wait=True)
+    first, run = review(api, event_name, incoming, watcher_sha, now)
     if first.job_id is None:
         return first.reason
     # Recompute the full proof immediately before the sole mutating call.
     second, fresh = review(api, event_name, incoming, watcher_sha, clock())
     if second != first or fresh is None or (run["id"], run["run_attempt"]) != (fresh["id"], fresh["run_attempt"]):
         return "Run, attempt, job, release or prerequisites changed; no retry."
-    api.retry(second.job_id)
+    if second.multiple:
+        api.retry_failed(run["id"])
+    else:
+        api.retry(second.job_id)
     return f"Requeued only {second.job_name} and its dependent jobs in run {run['id']} (was attempt {run['run_attempt']}). {second.reason}"
 
 
 def main():
     env = os.environ
-    workflow = f"{REPO}/.github/workflows/macos-release-watchdog.yml@refs/heads/main"
+    workflow = f"{REPO}/.github/workflows/release-retry.yml@refs/heads/main"
     if (env.get("GITHUB_REPOSITORY") != REPO or env.get("GITHUB_REPOSITORY_ID") != str(REPO_ID)
             or env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_WORKFLOW_REF") != workflow
             or env.get("GITHUB_EVENT_NAME") not in {"workflow_run", "schedule"}

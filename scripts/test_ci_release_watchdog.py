@@ -16,7 +16,7 @@ def completed_run(version="0.1.29", attempt=1, **change):
         "event": "push", "head_branch": f"v{version}", "head_sha": SHA,
         "run_attempt": attempt, "status": "completed", "conclusion": "failure",
         "created_at": (NOW - timedelta(hours=1)).isoformat(),
-        "updated_at": (NOW - timedelta(minutes=3)).isoformat(),
+        "updated_at": (NOW - timedelta(minutes=16)).isoformat(),
         "actor": {"login": "sherlockirene"}, "repository": repo, "head_repository": repo,
         "pull_requests": [], **change,
     }
@@ -46,19 +46,6 @@ def infra():
             {"annotation_level": "notice", "message": "macOS arm64 capacity is constrained"}]
 
 
-def timeouts(*numbers):
-    entries = [{"annotation_level": "failure", "message": "Process completed with exit code 1."}]
-    rows = ["Run pnpm test", f"Failed Tests {len(numbers)}"]
-    for i in numbers:
-        title = watch.KNOWN_TIMEOUT_TESTS[i]
-        entries.append({"annotation_level": "failure", "title": title,
-                        "message": "TestTimeoutError: Test timed out in 5000ms.\nFollow-up details omitted."})
-        rows.extend(["FAIL  " + title, "TestTimeoutError: Test timed out in 5000ms."])
-    rows.extend([f"Tests  {len(numbers)} failed | 496 passed (498)", "Error: Command failed: pnpm test",
-                 "##[error]Process completed with exit code 1."])
-    return entries, "\n".join(rows)
-
-
 class Recovery(unittest.TestCase):
     def test_mac_retry_with_completed_windows_build(self):
         jobs = [passed_stage("gate", 1), passed_stage(watch.X64, 2),
@@ -70,11 +57,10 @@ class Recovery(unittest.TestCase):
         jobs[-1]["conclusion"] = "failure"
         self.assertIsNone(self.decide(completed_run(), jobs, artifacts, {3: infra()}).job_id)
 
-    def decide(self, run, jobs, artifacts=(), annotations=None, logs=None, **override):
+    def decide(self, run, jobs, artifacts=(), annotations=None, **override):
         return watch.decide(
             run, {j["name"]: j for j in jobs}, list(artifacts),
             lambda job: (annotations or {}).get(job["id"], []),
-            lambda job: (logs or {}).get(job["id"], ""),
             now=NOW, **override,
         )
 
@@ -87,7 +73,10 @@ class Recovery(unittest.TestCase):
         self.assertFalse(watch.eligible(completed_run(head_repository={"id": 2}), NOW))
         self.assertFalse(watch.eligible(completed_run(actor={"login": "other"}), NOW))
         self.assertFalse(watch.eligible(completed_run(conclusion="cancelled"), NOW))
-        self.assertFalse(watch.eligible(completed_run(attempt=3), NOW))
+        self.assertTrue(watch.eligible(completed_run(attempt=95), NOW))
+        self.assertFalse(watch.eligible(completed_run(created_at=(NOW-timedelta(hours=24)).isoformat()), NOW))
+        for state in ("queued","in_progress","waiting"):
+            self.assertFalse(watch.eligible(completed_run(status=state), NOW))
 
     def test_028_attempt2_only_arm_and_reuse_intel(self):
         # Observation from 50152330496/attempts/2: runner never acquired for
@@ -141,32 +130,51 @@ class Recovery(unittest.TestCase):
         self.assertIsNone(self.decide(completed_run(), jobs, artifacts, annotations).job_id)
         self.assertEqual(self.decide(completed_run(), jobs, artifacts, {5: infra()}).job_id, 5)
 
-    def test_028_clean_frontend_timeouts_one_retry_but_not_other_failures(self):
-        ann, log = timeouts(0, 1)
-        jobs = [passed_stage("gate", 1), passed_stage(watch.ARM, 2),
-                done(watch.X64, 3, result="failure", steps=[{
-                    "name": watch.PACKAGE_STEP, "conclusion": "failure",
-                }])]
-        artifacts = [action_artifact("release-dmg-arm64-1")]
-        self.assertEqual(self.decide(completed_run(), jobs, artifacts, {3: ann}, {3: log}).job_id, 3)
-        for bad in ("\nAssertionError: expected a", "\nFAIL src/unknown.test.ts > unexpected", ""):
-            faulty = log + bad if bad else ""
-            self.assertIsNone(self.decide(completed_run(), jobs, artifacts, {3: ann}, {3: faulty}).job_id)
-        self.assertIsNone(self.decide(completed_run(attempt=2), jobs, artifacts, {3: ann}, {3: log}).job_id)
+    def test_never_retry_code_timeouts_mixed_failures_or_user_cancellation(self):
+        jobs = [passed_stage("gate",1), done(watch.ARM,2,result="cancelled",runner=None),
+                done(watch.X64,3,result="failure",runner=None)]
+        for reason in ["TestTimeoutError: Test timed out in 5000ms.", "cancelled by user",
+                       "HTTP 503", "build failed", "signature failed", ""]:
+            ann = [{"annotation_level":"failure","message":reason}]
+            self.assertIsNone(self.decide(completed_run(),jobs,annotations={2:infra(),3:ann}).job_id)
+        for change in ({"steps":[{"name":"build"}]}, {"runner_id":1}, {"runner_name":"hosted"}):
+            bad = jobs[:-1]+[dict(jobs[-1],**change)]
+            self.assertIsNone(self.decide(completed_run(),bad,annotations={2:infra(),3:infra()}).job_id)
 
-    def test_028_initial_mixed_failure_uses_one_shot_timeout_first(self):
-        ann, log = timeouts(0, 1)
-        jobs = [passed_stage("gate", 1), done(watch.ARM, 2, result="cancelled", runner=None),
-                done(watch.X64, 3, result="failure", steps=[{
-                    "name": watch.PACKAGE_STEP, "conclusion": "failure",
-                }])]
-        self.assertEqual(self.decide(completed_run(), jobs, annotations={2: infra(), 3: ann},
-                                     logs={3: log}).job_id, 3)
+    def test_windows_media_allocation_skips_installer(self):
+        jobs = [passed_stage("gate",1),passed_stage(watch.ARM,2),passed_stage(watch.X64,3),
+                passed_stage(watch.WINDOWS[0],4), done(watch.WINDOWS[1],5,result="failure",runner=None),
+                done(watch.WINDOWS[2],6,result="skipped",runner=None)]
+        artifacts = [action_artifact("release-dmg-"+arch+"-1") for arch in ("arm64","x64")]
+        self.assertEqual(self.decide(completed_run(),jobs,artifacts,{5:infra()}).job_id,5)
+        self.assertIsNone(self.decide(completed_run(),jobs,artifacts,{5:[]}).job_id)
+
+    def test_windows_installer_and_check_allocation_failures(self):
+        for stage in (watch.WINDOWS[0], watch.WINDOWS[2]):
+            jobs = [passed_stage("gate", 1), passed_stage(watch.ARM, 2), passed_stage(watch.X64, 3)]
+            jobs.extend(done(name, 7, result="failure", runner=None) if name == stage
+                        else passed_stage(name, i) for i, name in enumerate(watch.WINDOWS, 4))
+            files = [action_artifact("release-dmg-"+arch+"-1") for arch in ("arm64","x64")]
+            if stage == watch.WINDOWS[0]:
+                files.append(action_artifact("release-nsis-windows-1"))
+            self.assertEqual(self.decide(completed_run(), jobs, files, {7: infra()}).job_id, 7)
+
+    def test_034_cloned_failure_needs_exact_original_evidence(self):
+        old=done(watch.X64,8,1,"cancelled",None)
+        old.update(started_at="2026-12-17T20:00:00Z",completed_at="2026-12-17T20:15:00Z")
+        clone=dict(old,id=9,run_attempt=3,started_at="2026-12-17T21:00:00Z")
+        jobs=[passed_stage("gate",1),done(watch.ARM,2,3,"cancelled",None),clone]
+        def decide():
+            return self.decide(completed_run(attempt=3),jobs,annotations={2:infra(),8:infra()},
+                               prior_job=lambda a,n: old if a==1 and n==watch.X64 else None)
+        self.assertTrue(decide().multiple)
+        old["completed_at"]="2026-12-17T20:16:00Z"
+        self.assertIsNone(decide().job_id)
 
     def test_state_boundaries_and_budget(self):
         jobs = [passed_stage("gate", 1), done(watch.ARM, 2, result="cancelled", runner=None),
                 done(watch.X64, 3, result="failure", runner=None)]
-        self.assertIsNone(self.decide(completed_run(attempt=2), jobs, annotations={2: infra(), 3: infra()}).job_id)
+        self.assertTrue(self.decide(completed_run(attempt=42), jobs, annotations={2: infra(), 3: infra()}).multiple)
         cutoff = (NOW - timedelta(seconds=3)).isoformat()
         self.assertIsNone(self.decide(completed_run(updated_at=cutoff), jobs, annotations={2: infra(), 3: infra()}).job_id)
         invalid = deepcopy(jobs)
@@ -207,8 +215,8 @@ class FakeApi:
             return infra()
         raise AssertionError(path)
 
-    def logs(self, job):
-        raise AssertionError(f"unexpected log retrieval for job {job['id']}")
+    def retry_failed(self, run_id):
+        self.requeues.append(("failed",run_id))
 
     def retry(self, job_id):
         self.requeues.append(job_id)
@@ -220,6 +228,14 @@ class TransportBoundary(unittest.TestCase):
         result = watch.operate(api, "schedule", {}, SHA, NOW, lambda: NOW)
         self.assertIn("Requeued only " + watch.ARM, result)
         self.assertEqual(api.requeues, [3])
+
+    def test_both_unassigned_use_one_failed_jobs_request(self):
+        api = FakeApi()
+        api.jobs[1]=done(watch.X64,2,2,"failure",None)
+        get=api.get
+        api.get=lambda path,**kw: infra() if path=="/check-runs/2/annotations?per_page=100" else get(path,**kw)
+        watch.operate(api,"schedule",{},SHA,NOW,lambda:NOW)
+        self.assertEqual(api.requeues,[("failed",9000)])
 
     def test_stale_webhook_and_changed_main_cannot_mutate(self):
         api = FakeApi()
