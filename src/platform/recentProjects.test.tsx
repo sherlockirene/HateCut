@@ -147,6 +147,7 @@ beforeEach(() => {
     if (name === "project_relink") return replies.relink();
     if (name === "project_probe") return replies.probe();
     if (name === "connect_codex") return replies.connect();
+    if (name === "codex_integration_status") return { channel: "development", skill: demoSkill, cli: { state: "outdated" } };
     if (name === "codex_skill_status") return demoSkill;
     if (name === "codex_updates" || name === "codex_follow") return (args as {enabled?: boolean})?.enabled ?? (name === "codex_updates");
     if (name === "codex_foreground") {
@@ -621,6 +622,8 @@ it("首页只检查 Skill 版本，显式操作才打开、安装或携带确认
   await openHome();
   const skill = currentHome().skillVersion!;
   expect(await skill.check()).toEqual(demoSkill);
+  expect(calls("codex_integration_status")).toHaveLength(0);
+  expect(await skill.inspect!()).toMatchObject({ channel: "development", cli: { state: "outdated" } });
   expect(calls("codex_skill_status")).toEqual([undefined]);
   for (const action of ["connect_codex", "open_codex_skill", "restore_codex_skill"]) {
     expect(calls(action)).toHaveLength(0);

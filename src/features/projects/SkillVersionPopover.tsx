@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Plug } from "lucide-react";
-import type { SkillVersionStatus, SkillVersionRestore } from "../../platform/nativeEditorHandoff";
+import type { IntegrationStatus, SkillVersionStatus, SkillVersionRestore } from "../../platform/nativeEditorHandoff";
 import "./SkillVersionPopover.css";
 
 export type SkillVersionActions = {
+  inspect?(): Promise<IntegrationStatus>;
   check(): Promise<SkillVersionStatus>;
   open(): Promise<void | string>;
   restore(ticket: string): Promise<SkillVersionRestore>;
 };
+
+const labels = {
+  current: "已匹配", missing: "缺少文件", modified: "本机已修改", outdated: "需同步",
+  unverified: "无法确认", external: "外部管理", mismatch: "不匹配",
+} as const;
 
 const notes = {
   unrecorded: "无法核对旧版本，保留现有 Skill。",
@@ -25,6 +31,7 @@ export function SkillVersionPopover({ actions, install, disabled }: {
   install(ticket: string): Promise<boolean>;
   disabled?: boolean;
 }) {
+  const [integration, setIntegration] = useState<IntegrationStatus>();
   const [version, setVersion] = useState<SkillVersionStatus>();
   const [error, setError] = useState("");
   const [backup, setBackup] = useState("");
@@ -42,25 +49,30 @@ export function SkillVersionPopover({ actions, install, disabled }: {
   const missing = state === "missing";
   const busy = Boolean(disabled || checking || writing);
 
-  const refresh = useCallback(async (preserveError = false) => {
+  const refresh = useCallback(async (preserveError = false, full = true) => {
     const token = ++sequence.current;
     setChecking(true);
     if (!preserveError) setError("");
     try {
-      const status = await actions.check();
-      if (token === sequence.current) setVersion(status);
+      const result = full && actions.inspect ? await actions.inspect() : undefined;
+      const status = result?.skill ?? await actions.check();
+      if (token === sequence.current) {
+        setIntegration(result);
+        setVersion(status);
+      }
     } catch (failure) {
       if (token === sequence.current) {
+        setIntegration(undefined);
         setVersion(undefined);
         if (!preserveError) setError(message(failure));
       }
     } finally {
       if (token === sequence.current) setChecking(false);
     }
-  }, [actions.check]);
+  }, [actions.check, actions.inspect]);
 
   useEffect(() => {
-    void refresh();
+    void refresh(false, false);
     return () => { sequence.current++; };
   }, [refresh]);
 
@@ -114,7 +126,7 @@ export function SkillVersionPopover({ actions, install, disabled }: {
       aria-haspopup={missing ? undefined : "dialog"} aria-expanded={missing ? undefined : open}
       aria-controls={missing ? undefined : id} popoverTarget={missing ? undefined : id}
       disabled={missing ? busy : disabled} onClick={missing ? installCurrent : undefined}>
-      <Plug size={14} aria-hidden />{missing ? "安装 Skill" : "连接 Codex"}
+      <Plug size={14} aria-hidden />{version?.channel === "development" ? (missing ? "安装开发 Skill" : "开发版 Codex") : missing ? "安装 Skill" : "连接 Codex"}
     </button>
     {!missing && <div id={id} ref={sheet} popover="auto" role={open ? "dialog" : undefined} aria-label="Codex 剪辑 Skill 版本"
       className="skill-version-sheet codex-guide-card content-popover" tabIndex={-1}
@@ -144,6 +156,12 @@ export function SkillVersionPopover({ actions, install, disabled }: {
         }
       }}>
       <dl className="skill-version-rows">
+        {integration && <>
+          <dt>Codex 集成</dt><dd>{integration.connected ? "已就绪" : "需要检查"}</dd>
+          <dt>CLI {integration.cli.installedVersion ?? ""}</dt><dd>{labels[integration.cli.state]}</dd>
+          <dt>语音程序</dt><dd>{labels[integration.speechWorker]}</dd>
+          <dt>媒体工具</dt><dd>{labels[integration.media]}</dd>
+        </>}
         <dt>已安装</dt><dd id={id + "-installed"}>{installed}</dd>
         <dt>本版 HateCut 内置</dt><dd>{version?.bundledVersion ?? "—"}</dd>
       </dl>
@@ -171,6 +189,7 @@ export function SkillVersionPopover({ actions, install, disabled }: {
                 const receipt = await actions.restore(confirming);
                 setConfirming(undefined);
                 setVersion(receipt.status);
+                await refresh();
                 setBackup(receipt.backupPath);
                 sheet.current?.focus({ preventScroll: true });
               })}>确认恢复</button>}

@@ -1,6 +1,23 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+type Channel = "development" | "release";
+export type IntegrationStatus = {
+  channel: Channel;
+  connected: boolean;
+  compatible: boolean;
+  needsSync: boolean;
+  cli: { state: "current" | "missing" | "modified" | "outdated" | "unverified"; installedVersion: string | null; bundledVersion: string | null };
+  media: "current" | "missing" | "modified" | "outdated" | "unverified" | "external";
+  speechWorker: "current" | "external" | "mismatch" | "unverified";
+  skill: SkillVersionStatus;
+};
+
+export function readCodexIntegration() {
+  return invoke<IntegrationStatus>("codex_integration_status");
+}
+
 export type SkillVersionStatus = {
+  channel?: Channel;
   state: "missing" | "current" | "update" | "unrecorded" | "modified" | "newer";
   installedVersion?: string | null;
   bundledVersion: string;
@@ -24,8 +41,8 @@ export function restoreEditorSkill(ticket: string) {
 }
 
 export function connectEditorSkill(ticket?: string) {
-  return ticket === undefined ? invoke<{ connected: boolean }>("connect_codex")
-    : invoke<{ connected: boolean }>("connect_codex", { ticket });
+  return ticket === undefined ? invoke<IntegrationStatus>("connect_codex")
+    : invoke<IntegrationStatus>("connect_codex", { ticket });
 }
 
 export function copyEditorHandoff(path: string) {

@@ -2,7 +2,7 @@ import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
 import { codexReadyMessage } from "../features/agent-guide/guideStages";
 import { projectType } from "../shared/product";
 import { isTauri } from "@tauri-apps/api/core";
-import { codexFollow, codexUpdates, connectEditorSkill, readEditorSkillVersion, openEditorSkill, restoreEditorSkill, readCodexForeground, writeCodexForeground } from "../platform/nativeEditorHandoff";
+import { codexFollow, codexUpdates, connectEditorSkill, readCodexIntegration, readEditorSkillVersion, openEditorSkill, restoreEditorSkill, readCodexForeground, writeCodexForeground } from "../platform/nativeEditorHandoff";
 import { LiveDemo } from "../platform/liveDemo";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import App from "../features/editor/App";
@@ -34,7 +34,7 @@ import {
   type SavedEdit, type SourceProject,
 } from "../platform/projects";
 
-const skillVersion = { check: readEditorSkillVersion, open: openEditorSkill, restore: restoreEditorSkill };
+const skillVersion = { check: readEditorSkillVersion, inspect: readCodexIntegration, open: openEditorSkill, restore: restoreEditorSkill };
 
 type Session = { workspace: Workspace; media?: ImportedMedia; id?: string; edit?: SavedEdit; sourceProject?: SourceProject };
 
@@ -412,7 +412,7 @@ export default function AppShell() {
       onConnectCodex={desktop ? async ticket => {
         const result = await connectEditorSkill(ticket);
         if (!result.connected) throw new Error("Codex 集成文件未就绪。");
-        return codexReadyMessage;
+        return result.channel === "development" ? "开发版已就绪，请在开发工作区使用 $podcast-edit-dev。" : codexReadyMessage;
       } : undefined} />
     {creating && <ImportPage initialPaths={initialPaths} onSubmit={createNative}
       onBack={() => { setInitialPaths(undefined); setPage("home"); }} />}

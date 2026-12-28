@@ -16,6 +16,13 @@ pub async fn connect_codex(ticket: Option<String>) -> Result<agent::Status> {
 }
 
 #[tauri::command]
+pub async fn codex_integration_status() -> Result<agent::Status> {
+    tauri::async_runtime::spawn_blocking(agent::status)
+        .await
+        .map_err(|error| Error::new("AGENT_INSTALL_IO", error.to_string()))?
+}
+
+#[tauri::command]
 pub async fn codex_skill_status() -> Result<agent::SkillVersion> {
     tauri::async_runtime::spawn_blocking(agent::skill_status)
         .await

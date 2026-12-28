@@ -19,7 +19,8 @@ pub enum SkillState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillVersion {
-    state: SkillState,
+    channel: &'static str,
+    pub(super) state: SkillState,
     installed_version: Option<String>,
     bundled_version: String,
     can_open: bool,
@@ -172,12 +173,14 @@ fn inspect(paths: &Paths) -> Result<Snapshot> {
             .as_ref()
             .is_some_and(|r| r.skill_version.is_none() && r.skill == actual);
     let ticket = hex(&digest(&serde_json::to_vec(&(
+        channel(),
         bundled.to_string(),
         manifest.as_deref().map(digest),
         actual,
     ))?));
     Ok(Snapshot {
         status: SkillVersion {
+            channel: channel(),
             state,
             installed_version: observed_newer.or(known.as_ref()).map(ToString::to_string),
             bundled_version: bundled.to_string(),
@@ -199,14 +202,19 @@ fn changed() -> Error {
 
 pub fn skill_status() -> Result<SkillVersion> {
     let paths = Paths::user()?;
-    match inspect(&paths) {
+    status_for(&paths)
+}
+
+pub(super) fn status_for(paths: &Paths) -> Result<SkillVersion> {
+    match inspect(paths) {
         Ok(snapshot) => Ok(snapshot.status),
         Err(error)
             if error.code == "AGENT_INSTALL_CONFLICT"
-                && can_open_directory(&paths).unwrap_or(false) =>
+                && can_open_directory(paths).unwrap_or(false) =>
         {
             // An unsafe podcast-edit leaf does not prevent opening its safe parent.
             Ok(SkillVersion {
+                channel: channel(),
                 state: SkillState::Unrecorded,
                 installed_version: None,
                 bundled_version: bundled_version().to_string(),

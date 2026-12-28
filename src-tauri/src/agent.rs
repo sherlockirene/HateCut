@@ -18,7 +18,9 @@ pub mod reading;
 pub mod work;
 pub use desktop_delivery::report_deleted;
 pub(crate) mod foreground;
+mod integration;
 mod skill_version;
+use integration::CliStatus;
 pub(crate) mod speech_handoff;
 #[cfg(any(windows, test))]
 pub(crate) mod windows_bundle;
@@ -66,6 +68,12 @@ const CLI: &str = if cfg!(windows) {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub connected: bool,
+    channel: &'static str,
+    cli: CliStatus,
+    skill: SkillVersion,
+    media: &'static str,
+    speech_worker: &'static str,
+    needs_sync: bool,
     compatible: bool,
     build_id: Option<String>,
     installed_build_id: Option<String>,
@@ -80,6 +88,12 @@ struct Installation {
     #[cfg(windows)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     windows_bundle: Option<windows_bundle::Bundle>,
+    #[serde(default)]
+    source: Option<PathBuf>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    channel: Option<String>,
     cli: [u8; 32],
     #[serde(default)]
     media: BTreeMap<String, [u8; 32]>,
@@ -94,6 +108,14 @@ struct Installation {
     speech_worker: Option<[u8; 32]>,
     #[serde(default)]
     coreml_worker: Option<[u8; 32]>,
+}
+
+fn channel() -> &'static str {
+    if cfg!(debug_assertions) {
+        "development"
+    } else {
+        "release"
+    }
 }
 
 struct Paths {
@@ -130,80 +152,6 @@ impl Paths {
         fs::create_dir_all(&self.root).map_err(io)?;
         let path = self.root.join("install.lock");
         managed_lock(&path)
-    }
-
-    fn status(&self) -> Status {
-        let hash = |path: &Path| file_digest(path).ok().flatten().map(|d| hex(&d));
-        let build_id = bundled_cli().ok().and_then(|p| hash(&p));
-        let installed_build_id = if bundled_cli().ok().as_ref() == Some(&self.cli()) {
-            build_id.clone()
-        } else {
-            hash(&self.cli())
-        };
-        let mut digest = Sha256::new();
-        let mut skill_matches = true;
-        for (name, source) in SKILL {
-            digest.update(name.as_bytes());
-            digest.update(source.as_bytes());
-            skill_matches &=
-                fs::read(self.skill.join(name)).is_ok_and(|bytes| bytes == source.as_bytes());
-        }
-        let recorded = fs::read(self.manifest())
-            .ok()
-            .and_then(|raw| serde_json::from_slice::<Installation>(&raw).ok());
-        let worker_matches = if crate::components::worker_bundle::ENABLED {
-            use crate::components::worker_bundle;
-            worker_bundle::packaged_for(&self.cli())
-                .ok()
-                .flatten()
-                .and_then(|path| file_digest(&path).ok().flatten())
-                .is_some_and(|got| {
-                    recorded.as_ref().and_then(|record| record.speech_worker) == Some(got)
-                })
-        } else {
-            true
-        };
-        let coreml_matches =
-            match crate::components::worker_bundle::coreml_packaged_for(&self.cli()) {
-                Ok(Some(path)) => file_digest(&path).ok().flatten().is_some_and(|key| {
-                    recorded.as_ref().and_then(|record| record.coreml_worker) == Some(key)
-                }),
-                Ok(None) => true,
-                Err(_) => false,
-            };
-        #[cfg(windows)]
-        let worker_matches = worker_matches
-            && recorded.as_ref().is_some_and(|record| {
-                record
-                    .windows_bundle
-                    .as_ref()
-                    .is_none_or(|bundle| bundle.matches(&record.cli))
-                    && crate::media::ffmpeg::TOOL_NAMES.iter().all(|name| {
-                        record.media.get(*name).is_some_and(|expected| {
-                            file_digest(&self.root.join("PodcastMedia").join(name))
-                                .ok()
-                                .flatten()
-                                .as_ref()
-                                == Some(expected)
-                        }) || (record.media.is_empty() && record.windows_bundle.is_none())
-                    })
-            });
-        let compatible = build_id.is_some()
-            && build_id == installed_build_id
-            && skill_matches
-            && worker_matches
-            && coreml_matches
-            && recorded.is_some_and(|record| Some(hex(&record.cli)) == installed_build_id);
-        Status {
-            connected: self.manifest().is_file() && compatible,
-            compatible,
-            build_id,
-            installed_build_id,
-            skill_matches,
-            skill_digest: hex(&digest.finalize()),
-            cli_path: self.cli(),
-            skill_path: self.skill.clone(),
-        }
     }
 }
 
@@ -272,7 +220,7 @@ pub fn bundled_cli() -> Result<PathBuf> {
 }
 
 pub fn status() -> Result<Status> {
-    Ok(Paths::user()?.status())
+    Paths::user()?.status()
 }
 
 fn sync_worker(
@@ -344,6 +292,12 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
     {
         return Err(conflict(&cli));
     }
+    if source == cli && !paths.status()?.compatible {
+        return Err(Error::new(
+            "AGENT_CLI_MISSING",
+            "请从当前桌面应用重新同步 Codex 集成。",
+        ));
+    }
     let mut record = Installation {
         #[cfg(windows)]
         windows_bundle: if source == cli {
@@ -351,6 +305,13 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         } else {
             windows_bundle::Bundle::capture(&source)?
         },
+        source: if source == cli {
+            saved.source.clone()
+        } else {
+            Some(source.clone())
+        },
+        version: Some(env!("CARGO_PKG_VERSION").into()),
+        channel: Some(channel().into()),
         cli: digest,
         media: saved.media.clone(),
         skill: BTreeMap::new(),
@@ -465,7 +426,7 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
     }
     let bytes = serde_json::to_vec(&record)?;
     write_file(&manifest, |file| file.write_all(&bytes))?;
-    Ok(paths.status())
+    paths.status()
 }
 
 #[derive(Serialize)]

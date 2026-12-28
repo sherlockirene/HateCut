@@ -165,7 +165,7 @@ const ADVANCED: &str = "进阶命令 · podcastctl GROUP --help 查看参数
   podcastctl help all                  完整兼容命令目录
 ";
 
-const AGENT: &str = "  agent status                        检查本机 CLI 和 Skill
+const AGENT: &str = "  agent status                        检查本机 CLI 和 Skill、安装来源、渠道、语音程序与媒体工具
   agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill，Windows 安装版升级后请重新连接 Codex
   agent skill-status                  只读核对已安装和内置 Skill 版本
   agent skill-open                    用系统打开 Skill 安装根目录

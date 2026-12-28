@@ -127,10 +127,10 @@ bash scripts/native-speech/compare-asr.sh --profile-ort --input "/path/录音.mk
 
 | 命令 | 用途 |
 | --- | --- |
-| `agent status` | 返回 `connected`、`cliPath` 与 `skillPath`。无需工程参数。 |
+| `agent status` | 返回 `connected`、`compatible`、`cliPath` 与 `skillPath`，另有 `channel`、`needsSync`、`skill`、`cli`、`speechWorker`、`media`。CLI 状态包括 current、missing、outdated、modified、unverified。独立 CLI 根据安装记录的来源核对，旧记录没有来源时不能证明兼容，请在桌面同步。版本未知返回 null，external 表示该组件未由集成管理，不保证模型已安装。无需工程参数。 |
 | `agent work --stage STAGE [--id ROUND]` | 上报工作阶段或用 status 查询，详见下文。 |
 | `agent read --project PATH [--after ID / --cursor TOKEN] [--max-chars N]` | 固定主序列当前正文，用本地阅读批次稳定翻页。另有 `--stage status` 和 `--stage save --id ID --input notes.json`。 |
-| `agent install [--id TICKET]` | 安装或更新本版配套 CLI、技能及 PodcastMedia 工具。给出 Skill 状态的 ticket 时重新核验。已是当前 Skill 时也可同步本版 CLI，以便切换开发版与正式版。自行修改返回 `AGENT_INSTALL_CONFLICT`。 |
+| `agent install [--id TICKET]` | 安装或更新本版配套 CLI、技能及 PodcastMedia 工具。给出 Skill 状态的 ticket 时重新核验。已是当前 Skill 时也可同步本版 CLI，只同步当前渠道的程序。自行修改返回 `AGENT_INSTALL_CONFLICT`。 |
 | `agent skill-status` | 只读检查 Skill 独立版本、状态、可打开性与操作 ticket，不需项目参数。旧版未记录版本号且受管文件与安装记录一致时，`canMigrate` 为 true，可用该 ticket 执行 `agent install --id TICKET`。 |
 | `agent skill-open` | 用系统打开固定的 Skill 安装根目录（`~/.agents/skills`），不枚举其他 Skill 或创建目录。 |
 | `agent skill-restore --id TICKET --apply` | 确认替换已有本机修改；先备份到安装技能目录之外，返回备份路径。ticket 来自当前 `agent skill-status`；状态过期或本机版本较新时拒绝（`AGENT_SKILL_CHANGED`）。 |
