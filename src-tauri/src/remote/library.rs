@@ -11,6 +11,8 @@ impl Access {
             identity,
             key: token()?,
             pin: String::new(),
+            probe: String::new(),
+            attempts: Mutex::new((Instant::now(), 0)),
             paired: true.into(),
             connections: Arc::new(()),
             active: self.active.clone(),

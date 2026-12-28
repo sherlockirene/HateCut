@@ -64,7 +64,7 @@ pub(super) async fn web(
 
 impl Sharing {
     fn project(&self, path: &std::path::Path) -> Option<Shared> {
-        let root = self.0.lock().unwrap().as_ref()?.access.clone();
+        let root = self.0.lock().unwrap().server.as_ref()?.access.clone();
         root.select(&crate::agent::identity(path).ok()?).ok()
     }
     pub(crate) fn desktop_edit<T>(

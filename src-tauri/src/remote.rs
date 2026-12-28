@@ -6,6 +6,7 @@ mod library;
 mod read;
 mod speech;
 mod transfer;
+mod tunnel;
 mod upload_receipt;
 use crate::live::{Error, Result, Store};
 use axum::{
@@ -33,6 +34,8 @@ struct Access {
     path: PathBuf,
     identity: String,
     pin: String,
+    probe: String,
+    attempts: Mutex<(Instant, u32)>,
     key: String,
     paired: AtomicBool,
     connections: Arc<()>,
@@ -67,6 +70,8 @@ impl Access {
             identity: crate::agent::identity(&path)?,
             path,
             pin: token()?,
+            probe: token()?,
+            attempts: Mutex::new((Instant::now(), 0)),
             key: token()?,
             paired: false.into(),
             connections: Arc::new(()),
@@ -108,10 +113,21 @@ impl Access {
     }
 }
 async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
-    if !s.valid()
-        || headers.get("x-hatecut").is_none_or(|v| v != s.pin.as_str())
-        || s.paired.swap(true, Ordering::AcqRel)
-    {
+    if !s.valid() || s.paired.load(Ordering::Acquire) {
+        return Err(StatusCode::UNAUTHORIZED.into());
+    }
+    let mut rate = s.attempts.lock().unwrap();
+    if rate.0.elapsed().as_secs() >= 10 {
+        *rate = (Instant::now(), 0);
+    }
+    if headers.get("x-hatecut").is_none_or(|v| v != s.pin.as_str()) {
+        if rate.1 >= 10 {
+            return Err(StatusCode::TOO_MANY_REQUESTS.into());
+        }
+        rate.1 += 1;
+        return Err(StatusCode::UNAUTHORIZED.into());
+    }
+    if s.paired.swap(true, Ordering::AcqRel) {
         return Err(StatusCode::UNAUTHORIZED.into());
     }
     Ok(s.key.clone())
@@ -160,7 +176,13 @@ async fn secure(mut response: axum::response::Response) -> axum::response::Respo
     headers.insert("x-content-type-options", "nosniff".parse().unwrap());
     response
 }
-fn routes(s: Shared) -> Router {
+fn routes(s: Shared, quick: bool) -> Router {
+    let probe = s.probe.clone();
+    let public = if quick {
+        Router::new().route("/.well-known/hatecut", get(move || async move { probe }))
+    } else {
+        Router::new()
+    };
     Router::new()
         .route("/document", get(document))
         .route("/deleted", post(edit::deleted))
@@ -179,6 +201,7 @@ fn routes(s: Shared) -> Router {
         .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/download/{id}", get(transfer::download))
+        .merge(public)
         .route("/pair", post(pair))
         .route("/events", get(library::events))
         .fallback(get(web_asset))
@@ -199,6 +222,8 @@ pub struct Link {
 pub struct DesktopLink {
     #[serde(flatten)]
     link: Link,
+    quick: bool,
+    reconnecting: bool,
     remaining: u64,
     online: bool,
     path: PathBuf,
@@ -211,6 +236,8 @@ fn remaining_seconds(paired: bool, elapsed: u64) -> u64 {
 }
 
 pub struct Server {
+    port: u16,
+    tunnel: Option<tunnel::Tunnel>,
     expiry_task: Option<tokio::task::JoinHandle<()>>,
     home: bool,
     handle: axum_server::Handle<SocketAddr>,
@@ -247,9 +274,14 @@ impl Server {
         if !path.is_file() {
             return Err(Error::new("REMOTE_PROJECT", "请选择工程文件"));
         }
-        Self::bind(path, lan, None).await
+        Self::bind(path, lan, None, false).await
     }
-    async fn bind(path: PathBuf, lan: bool, address: Option<Ipv4Addr>) -> Result<Self> {
+    async fn bind(
+        path: PathBuf,
+        lan: bool,
+        address: Option<Ipv4Addr>,
+        quick: bool,
+    ) -> Result<Self> {
         if !path.is_dir() {
             Store::open(&path).map_err(|_| Error::new("REMOTE_PROJECT", "请先打开有效项目。"))?;
         }
@@ -263,11 +295,12 @@ impl Server {
         } else {
             std::net::Ipv4Addr::LOCALHOST
         };
-        let listener = TcpListener::bind((ip, if lan { 0 } else { 8765 })).map_err(failure)?;
+        let listener =
+            TcpListener::bind((ip, if lan || quick { 0 } else { 8765 })).map_err(failure)?;
         listener.set_nonblocking(true).map_err(failure)?;
         let addr = listener.local_addr().map_err(failure)?;
         let handle = axum_server::Handle::new();
-        let service = routes(access.clone()).into_make_service();
+        let service = routes(access.clone(), quick).into_make_service();
         let mut fingerprint = String::new();
         if lan {
             let generated =
@@ -314,6 +347,8 @@ impl Server {
             }
         });
         Ok(Self {
+            port: addr.port(),
+            tunnel: None,
             expiry_task: Some(expiry_task),
             home: access.path.is_dir(),
             handle,
@@ -354,6 +389,11 @@ impl Server {
             .map(|p| p.path.clone())
             .collect();
         DesktopLink {
+            quick: self.tunnel.is_some(),
+            reconnecting: self
+                .tunnel
+                .as_ref()
+                .is_some_and(|t| t.reconnecting.load(Ordering::Acquire)),
             remaining: remaining_seconds(link.paired, self.access.start.elapsed().as_secs()),
             online: Arc::strong_count(&self.access.connections) > 1,
             path: if self.home {
@@ -383,16 +423,37 @@ impl Server {
     }
 }
 #[derive(Default, Clone)]
-pub struct Sharing(Arc<Mutex<Option<Server>>>);
+pub struct Sharing(Arc<Mutex<SharedState>>);
+#[derive(Default)]
+struct SharedState {
+    server: Option<Server>,
+    cancel: Arc<AtomicBool>,
+}
+impl SharedState {
+    fn stop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.server.take();
+    }
+}
+impl Drop for SharedState {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
 #[tauri::command]
 pub async fn remote_start(
     path: PathBuf,
     lan: bool,
     tunnel: Option<String>,
+    quick: Option<bool>,
     address: Option<Ipv4Addr>,
     projects: Option<Vec<PathBuf>>,
     state: tauri::State<'_, Sharing>,
 ) -> Result<DesktopLink> {
+    let quick = quick.unwrap_or(false);
+    if quick && (lan || tunnel.as_ref().is_some_and(|s| !s.is_empty())) {
+        return Err(failure("请选择一种共享方式。"));
+    }
     let origin = tunnel
         .as_deref()
         .filter(|s| !lan && !s.is_empty())
@@ -410,27 +471,47 @@ pub async fn remote_start(
         }
         path
     };
-    let mut server = Server::bind(path, lan, address).await?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut shared = state.0.lock().unwrap();
+        shared.cancel.store(true, Ordering::Release);
+        shared.cancel = cancel.clone();
+    }
+    let projects = projects.unwrap_or_default();
+    let mut server = if quick {
+        Server::quick(path, projects, cancel.clone()).await?
+    } else {
+        let server = Server::bind(path, lan, address, false).await?;
+        server.authorize_projects(projects)?;
+        server
+    };
     if let Some(base) = origin {
         server.link.url = format!("{}#{}", base, server.access.pin);
         server.link.qr = qr_code(&server.link.url)?;
     }
-    server.authorize_projects(projects.unwrap_or_default())?;
+    let mut shared = state.0.lock().unwrap();
+    if cancel.load(Ordering::Acquire) {
+        return Err(failure("已取消共享。"));
+    }
     let link = server.desktop_info();
-    *state.0.lock().unwrap() = Some(server);
+    shared.server = Some(server);
     Ok(link)
 }
 #[tauri::command]
 pub fn remote_stop(state: tauri::State<'_, Sharing>) {
-    state.0.lock().unwrap().take();
+    state.0.lock().unwrap().stop();
 }
 #[tauri::command]
 pub fn remote_status(state: tauri::State<'_, Sharing>) -> Option<DesktopLink> {
     let mut lock = state.0.lock().unwrap();
-    if lock.as_ref().is_some_and(|server| !server.access.valid()) {
-        lock.take();
+    if lock
+        .server
+        .as_ref()
+        .is_some_and(|server| !server.access.valid())
+    {
+        lock.server.take();
     }
-    lock.as_ref().map(Server::desktop_info)
+    lock.server.as_ref().map(Server::desktop_info)
 }
 fn qr_code(url: &str) -> Result<String> {
     Ok(qrcode::QrCode::new(url.as_bytes())
