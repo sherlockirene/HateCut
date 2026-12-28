@@ -70,6 +70,7 @@ fn desktop_speech_respects_phone_lease_but_can_still_read() {
     assert!(access.lease.lock().unwrap().claim("web:phone"));
     let sharing = Sharing::default();
     *sharing.0.lock().unwrap() = Some(Server {
+        expiry_task: None,
         home: false,
         access: access.clone(),
         handle: axum_server::Handle::new(),

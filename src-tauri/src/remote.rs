@@ -86,8 +86,16 @@ impl Access {
         }))
     }
 
+    fn revoke(&self) {
+        self.active.store(false, Ordering::Release);
+        self.download.lock().unwrap().take();
+    }
     fn valid(&self) -> bool {
-        self.active.load(Ordering::Acquire) && self.start.elapsed().as_secs() < 43200
+        self.active.load(Ordering::Acquire)
+            && remaining_seconds(
+                self.paired.load(Ordering::Acquire),
+                self.start.elapsed().as_secs(),
+            ) > 0
     }
     fn store(&self) -> Http<Store> {
         if !self.valid() {
@@ -101,7 +109,6 @@ impl Access {
 }
 async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
     if !s.valid()
-        || s.start.elapsed().as_secs() > 300
         || headers.get("x-hatecut").is_none_or(|v| v != s.pin.as_str())
         || s.paired.swap(true, Ordering::AcqRel)
     {
@@ -204,6 +211,7 @@ fn remaining_seconds(paired: bool, elapsed: u64) -> u64 {
 }
 
 pub struct Server {
+    expiry_task: Option<tokio::task::JoinHandle<()>>,
     home: bool,
     handle: axum_server::Handle<SocketAddr>,
     access: Shared,
@@ -211,7 +219,10 @@ pub struct Server {
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        self.access.active.store(false, Ordering::Release);
+        self.access.revoke();
+        if let Some(task) = self.expiry_task.take() {
+            task.abort();
+        }
         self.handle.shutdown();
     }
 }
@@ -287,20 +298,23 @@ impl Server {
         let qr = qr_code(&url)?;
         let weak = Arc::downgrade(&access);
         let expiry = handle.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-            let paired = weak
-                .upgrade()
-                .is_some_and(|s| s.paired.load(Ordering::Acquire));
-            if paired {
-                tokio::time::sleep(std::time::Duration::from_secs(42900)).await;
-            }
-            if let Some(s) = weak.upgrade() {
-                s.active.store(false, Ordering::Release);
-                expiry.shutdown();
+        let expiry_task = tokio::spawn(async move {
+            while let Some(s) = weak.upgrade() {
+                if !s.valid() {
+                    s.revoke();
+                    expiry.shutdown();
+                    break;
+                }
+                let remaining = remaining_seconds(
+                    s.paired.load(Ordering::Acquire),
+                    s.start.elapsed().as_secs(),
+                );
+                drop(s);
+                tokio::time::sleep(std::time::Duration::from_secs(remaining)).await;
             }
         });
         Ok(Self {
+            expiry_task: Some(expiry_task),
             home: access.path.is_dir(),
             handle,
             access,
@@ -442,6 +456,15 @@ fn tunnel_origin(value: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
+async fn web_asset(
+    uri: axum::http::Uri,
+) -> std::result::Result<axum::response::Response, StatusCode> {
+    use axum::response::IntoResponse;
+    let (mime, bytes): (&str, &'static [u8]) =
+        include!(concat!(env!("OUT_DIR"), "/remote_assets.rs"));
+    Ok(([("content-type", mime)], bytes).into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,13 +492,4 @@ mod tests {
             "https://site.test:1234/"
         );
     }
-}
-
-async fn web_asset(
-    uri: axum::http::Uri,
-) -> std::result::Result<axum::response::Response, StatusCode> {
-    use axum::response::IntoResponse;
-    let (mime, bytes): (&str, &'static [u8]) =
-        include!(concat!(env!("OUT_DIR"), "/remote_assets.rs"));
-    Ok(([("content-type", mime)], bytes).into_response())
 }

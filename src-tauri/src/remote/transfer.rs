@@ -14,7 +14,7 @@ pub(super) async fn export(
     Extension(s): Extension<Shared>,
     Json(revision): Json<u64>,
 ) -> Http<Response> {
-    stream(render(s, revision).await?)
+    stream(render(s.clone(), revision).await?, s)
 }
 
 pub(super) struct Download {
@@ -50,6 +50,9 @@ pub(super) async fn ticket(
     let file = render(s, revision).await?;
     let id = token()?;
     let mut pending = root.download.lock().unwrap();
+    if !root.valid() {
+        return Err(StatusCode::UNAUTHORIZED.into());
+    }
     if pending.is_some() {
         return Err(StatusCode::TOO_MANY_REQUESTS.into());
     }
@@ -81,7 +84,7 @@ pub(super) async fn download(
         .unwrap()
         .take_if(|d| root.valid() && d.valid(&id))
         .ok_or(StatusCode::NOT_FOUND)?;
-    stream(download.file)
+    stream(download.file, root)
 }
 
 async fn render(s: Shared, revision: u64) -> Http<std::fs::File> {
@@ -100,9 +103,30 @@ async fn render(s: Shared, revision: u64) -> Http<std::fs::File> {
     .await
 }
 
-fn stream(file: std::fs::File) -> Http<Response> {
+struct SessionFile {
+    access: Shared,
+    file: tokio::fs::File,
+}
+
+impl tokio::io::AsyncRead for SessionFile {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if !self.access.valid() {
+            return std::task::Poll::Ready(Err(std::io::ErrorKind::PermissionDenied.into()));
+        }
+        std::pin::Pin::new(&mut self.file).poll_read(cx, buf)
+    }
+}
+
+fn stream(file: std::fs::File, access: Shared) -> Http<Response> {
     let size = file.metadata().map_err(|_| IO)?.len().to_string();
-    let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file));
+    let stream = tokio_util::io::ReaderStream::new(SessionFile {
+        access,
+        file: tokio::fs::File::from_std(file),
+    });
     Ok((
         [
             ("content-type", "audio/wav"),
@@ -183,6 +207,9 @@ pub(super) async fn upload(
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
     {
+        if !s.valid() {
+            return Err(StatusCode::UNAUTHORIZED.into());
+        }
         let Ok(bytes) = frame.map_err(|_| INVALID)?.into_data() else {
             continue;
         };
@@ -315,4 +342,26 @@ pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value
         ))
     })
     .await
+}
+
+#[test]
+fn revocation_drops_tickets_and_interrupts_active_downloads() {
+    use std::io::{Seek, Write};
+    tauri::async_runtime::block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Access::new(dir.path().to_owned()).unwrap();
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&[1; 32768]).unwrap();
+        file.rewind().unwrap();
+        *root.download.lock().unwrap() = Some(Download {
+            file: tempfile::tempfile().unwrap(),
+            id: "unused".into(),
+            created: Instant::now(),
+        });
+        let mut body = stream(file, root.clone()).ok().unwrap().into_body();
+        assert!(body.frame().await.unwrap().is_ok());
+        root.revoke();
+        assert!(root.download.lock().unwrap().is_none());
+        assert!(body.frame().await.unwrap().is_err());
+    });
 }
