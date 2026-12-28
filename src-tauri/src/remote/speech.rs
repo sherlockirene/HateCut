@@ -22,15 +22,7 @@ pub(super) async fn action(
     let client = lease::client(&headers)?;
     let write = match &action {
         Action::Cues | Action::ReviewDetail { .. } | Action::Issues { limit: 1..=100, .. } => false,
-        Action::ResolveReview { .. }
-        | Action::Pause { .. }
-        | Action::Resume { .. }
-        | Action::RepairReview { .. }
-        | Action::RetryFailed { .. }
-        | Action::RetryCues { .. }
-        | Action::Enqueue { .. }
-        | Action::Annotate { .. }
-        | Action::Punctuate { .. } => true,
+        op if op.needs_edit_lease() => true,
         _ => return Err(StatusCode::BAD_REQUEST.into()),
     };
     work(move || {
@@ -65,4 +57,44 @@ fn redact_nested_worker_messages_preserving_cue_identity() {
     let mut value = json!([{"error":"local path","targets":[{"cueId":"abc","reason":"private"}]}]);
     redact(&mut value);
     assert_eq!(value, json!([{"targets":[{"cueId":"abc"}]}]));
+}
+
+#[test]
+fn desktop_speech_respects_phone_lease_but_can_still_read() {
+    use crate::desktop::speech_commands::desktop_action;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.podedit");
+    Store::create_empty(&path).unwrap();
+    let access = Access::new(path.clone()).unwrap();
+    access.paired.store(true, Ordering::Release);
+    assert!(access.lease.lock().unwrap().claim("web:phone"));
+    let sharing = Sharing::default();
+    *sharing.0.lock().unwrap() = Some(Server {
+        home: false,
+        access: access.clone(),
+        handle: axum_server::Handle::new(),
+        link: Link {
+            url: String::new(),
+            qr: String::new(),
+            fingerprint: String::new(),
+            paired: true,
+            changed: false,
+            imported: vec![],
+        },
+    });
+    assert!(desktop_action(&sharing, &path, Action::Cues).is_ok());
+    let pause = || Action::Pause {
+        asset_id: "missing".into(),
+        stream: 0,
+    };
+    assert_eq!(
+        desktop_action(&sharing, &path, pause()).unwrap_err().code,
+        "EDIT_BUSY"
+    );
+    sharing.0.lock().unwrap().take();
+    assert!(!access.valid());
+    assert_ne!(
+        desktop_action(&sharing, &path, pause()).unwrap_err().code,
+        "EDIT_BUSY"
+    );
 }

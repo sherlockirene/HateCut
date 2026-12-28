@@ -29,3 +29,10 @@ it("波形并行有限，一轨失败后仍加载其余轨", async () => {
   expect(seen.sort()).toEqual([1,2,3,4]);
   expect(peak).toBe(2);
 });
+
+it("网页播放刷新源轨信息只读当前共享工程", async () => {
+  const { readPlaybackWave } = await import("./nativePlayback");
+  json.mockResolvedValueOnce({ revision: 7 });
+  await expect(readPlaybackWave("id", "a")).resolves.toEqual({ revision: 7 });
+  expect(json).toHaveBeenLastCalledWith("id", "read", { op: "wave_info", assetId: "a" });
+});

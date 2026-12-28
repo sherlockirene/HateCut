@@ -1,4 +1,5 @@
 import * as browser from "./browserPlayback";
+import { editorRequest } from "./editorTransport";
 import { remote } from "./remoteSession";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { CacheFrameRange, WaveEdit } from "../shared/multitrack";
@@ -41,7 +42,7 @@ export function stopNativePlayback(id: number) {
 }
 
 export function readPlaybackWave(path: string, assetId: string) {
-  return invoke<WaveEdit>("wave_info", { path, assetId });
+  return editorRequest<WaveEdit>("wave_info", { path, assetId });
 }
 
 type CacheRead = {

@@ -62,6 +62,30 @@ fn failure(e: impl std::fmt::Display) -> Error {
     Error::new("REMOTE_SERVICE", e.to_string())
 }
 impl Access {
+    fn new(path: PathBuf) -> Result<Shared> {
+        Ok(Arc::new(Self {
+            identity: crate::agent::identity(&path)?,
+            path,
+            pin: token()?,
+            key: token()?,
+            paired: false.into(),
+            connections: Arc::new(()),
+            active: Arc::new(true.into()),
+            child: Default::default(),
+            lease: Default::default(),
+            receipts: Default::default(),
+            speech_slots: Arc::new(tokio::sync::Semaphore::new(2)),
+            uploaded: false,
+            speech: Mutex::new("idle"),
+            render: Arc::new(tokio::sync::Semaphore::new(2)),
+            upload: Arc::new(tokio::sync::Semaphore::new(2)),
+            download: Default::default(),
+            export: Arc::new(tokio::sync::Semaphore::new(1)),
+            changed: Arc::new(false.into()),
+            start: Instant::now(),
+        }))
+    }
+
     fn valid(&self) -> bool {
         self.active.load(Ordering::Acquire) && self.start.elapsed().as_secs() < 43200
     }
@@ -218,27 +242,7 @@ impl Server {
         if !path.is_dir() {
             Store::open(&path).map_err(|_| Error::new("REMOTE_PROJECT", "请先打开有效项目。"))?;
         }
-        let access = Arc::new(Access {
-            identity: crate::agent::identity(&path)?,
-            path,
-            pin: token()?,
-            key: token()?,
-            paired: false.into(),
-            connections: Arc::new(()),
-            active: Arc::new(true.into()),
-            child: Default::default(),
-            lease: Default::default(),
-            receipts: Default::default(),
-            speech_slots: Arc::new(tokio::sync::Semaphore::new(2)),
-            uploaded: false,
-            speech: Mutex::new("idle"),
-            render: Arc::new(tokio::sync::Semaphore::new(2)),
-            upload: Arc::new(tokio::sync::Semaphore::new(2)),
-            download: Default::default(),
-            export: Arc::new(tokio::sync::Semaphore::new(1)),
-            changed: Arc::new(false.into()),
-            start: Instant::now(),
-        });
+        let access = Access::new(path)?;
         let ip = if lan {
             let options = remote_addresses()?;
             address

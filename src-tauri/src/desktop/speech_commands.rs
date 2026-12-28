@@ -75,14 +75,47 @@ pub enum Action {
     },
 }
 
+impl Action {
+    pub(crate) fn needs_edit_lease(&self) -> bool {
+        matches!(
+            self,
+            Self::ResolveReview { .. }
+                | Self::Pause { .. }
+                | Self::Resume { .. }
+                | Self::RepairReview { .. }
+                | Self::RetryFailed { .. }
+                | Self::RetryCues { .. }
+                | Self::Enqueue { .. }
+                | Self::Annotate { .. }
+                | Self::Punctuate { .. }
+        )
+    }
+}
+
+pub(crate) fn desktop_action(
+    sharing: &crate::remote::Sharing,
+    path: &std::path::Path,
+    action: Action,
+) -> Result<Value> {
+    let write = action.needs_edit_lease();
+    let run = || apply_action(&Store::open(path)?, path, action);
+    if write {
+        sharing.desktop_edit(path, |_| run())
+    } else {
+        run()
+    }
+}
+
 #[tauri::command]
-pub async fn speech_action(path: PathBuf, action: Action) -> Result<Value> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let store = Store::open(&path)?;
-        apply_action(&store, &path, action)
-    })
-    .await
-    .map_err(|error| Error::new("SPEECH_WORKER", error.to_string()))?
+pub async fn speech_action(
+    sharing: tauri::State<'_, crate::remote::Sharing>,
+    path: PathBuf,
+    action: Action,
+) -> Result<Value> {
+    let sharing = sharing.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || desktop_action(&sharing, &path, action))
+        .await
+        .map_err(|error| Error::new("SPEECH_WORKER", error.to_string()))?
 }
 
 pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action) -> Result<Value> {
@@ -192,7 +225,7 @@ mod timing_tests {
         let path = t.path().join("empty.podedit");
         Store::create_empty(&path).unwrap();
         let action = serde_json::from_value(serde_json::json!({"op":"timings"})).unwrap();
-        let timing = tauri::async_runtime::block_on(speech_action(path, action)).unwrap();
+        let timing = desktop_action(&crate::remote::Sharing::default(), &path, action).unwrap();
         assert_eq!(timing["state"], "idle");
         assert_eq!(timing["elapsedMs"], 0);
     }
