@@ -85,7 +85,6 @@ type AppProps = {
   sequenceTimeline?: SequenceTimeline;
   cueAlignment?: ReadonlyMap<string, CueAlignment>;
   onRetryAlignment?(cues: readonly CueTarget[]): Promise<void>;
-  speechStatus?: Pick<AssetLibrarySource, "assets" | "speechJobs"> & { speechLoading: boolean; speechSetupError: string };
   sourceLibrary?: AssetLibrarySource & {
     speechModels?: SpeechModels | null;
     speechRepair?(target: { assetId: string; stream: number }, stage?: SpeechStage): Promise<SpeechRepairResult>;
@@ -101,7 +100,7 @@ export default function App({
   layoutStorage, waveformLoading, projectTitle, versionControl, demo = emptyWorkspace, media, active: isActive = true,
   liveSession, onHome, onCopyCodex, guideClips, debugTools, savedEdit, onSave, projectError, saveStatus, sourceTrack, waveActions,
   review, trackControl, startAtSource, initialSelection, onVisibleText, sourceMarks, onSourceMark, onCorrectText,
-  onSourceStructure, sourceLibrary, speechStatus, sequenceTimeline, cueAlignment, onRetryAlignment,
+  onSourceStructure, sourceLibrary, sequenceTimeline, cueAlignment, onRetryAlignment,
 }: AppProps) {
   const { source, groups, firstEdit, editTraces } = demo;
   const [history, setHistory] = useState<Draft[]>(savedEdit?.history ?? [{ ...firstEdit, moved: [], placements: {} }]);
@@ -182,7 +181,7 @@ export default function App({
     changeSelection(historySelection.map(s => s.id), historySelection[0].id, true, historySelection);
   }, [historySelection]);
   const pendingDeletes = waveActions?.pendingDeletes;
-  const progress = sourceLibrary ?? speechStatus;
+  const progress = sourceLibrary;
   const scopedSpeech = sourceLibrary?.selected
     ? sourceLibrary.speechJobs?.filter((job) => job.assetId === sourceLibrary.selected && job.stream === sourceTrack?.track)
     : progress?.speechJobs;

@@ -662,8 +662,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     savedEdit={editingPaired ? paired.edit() : undefined} onSave={editingPaired ? paired.save : undefined}
     projectError={audio.failure || assetReadError || (editingPaired ? paired.error || error : undefined)} saveStatus={editingPaired ? paired.saveStatus : undefined} onHome={exit.requestHome}
     cueAlignment={cueAlignment}
-    onRetryAlignment={remote ? undefined : speech.retryCues}
-    speechStatus={remote ? { assets, speechJobs: speech.jobs, speechLoading: speech.loading, speechSetupError: speech.setupError } : undefined}
+    onRetryAlignment={speech.retryCues}
     sequenceTimeline={mainMode && timeline ? {
       sampleRate: timeline.sampleRate,
       sampleCount: timeline.sampleCount,
@@ -737,7 +736,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       busy={busy} error="" describe={(id) => id} onReveal={() => {}}
       onApprove={(id) => void act(async () => { await writeLiveProject(path, { op: "approve", id }); })} />}
     sourceTrack={editingPaired ? undefined : sourceTrack} trackControl={editingPaired ? sourceTrack : undefined}
-    startAtSource={cursor / 1_000_000} sourceLibrary={remote ? undefined : { assets, selected: assetId, busy, timingPath: path, playbackCache,
+    startAtSource={cursor / 1_000_000} sourceLibrary={{ readOnly: remote, assets, selected: remote ? undefined : assetId, busy, timingPath: remote ? undefined : path, playbackCache: remote ? undefined : playbackCache,
     speechModels: speech.models, speechJobs: speech.jobs, speechIssues, speechRepair: speech.repairReview, speechLoading: speech.loading, speechSetupError: speech.setupError, speechControl: (assetId, stream, op) => {
       return speech.control({ assetId, stream }, op).then(job => {
         if (!job) return;
@@ -746,7 +745,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
           : waiting && (op === "annotate" || op === "punctuate") ? "已加入后台队列，继续处理后开始。" : "");
       }).catch((failure) => setError(projectError(failure)));
     },
-    importSubtitle,
+    importSubtitle: remote ? undefined : importSubtitle,
     audition: audition?.issue ? undefined : audition, preview: mainMode ? (asset, stream) => void previewSource(asset, stream) : undefined,
     choose: (id) => {
       const next = assets.find((item) => item.id === id);
@@ -756,7 +755,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
       setSelection({ id, stream: next.media.primaryStreamIndex });
     },
     add: addMedia,
-    setPrimary: !paired && !wave?.mutes.some((item) => item.keepStreams.length) && asset && stream !== undefined && asset.media.primaryStreamIndex !== stream ? () => void act(async () => {
+    setPrimary: !remote && !paired && !wave?.mutes.some((item) => item.keepStreams.length) && asset && stream !== undefined && asset.media.primaryStreamIndex !== stream ? () => void act(async () => {
       const updated = await setEditorPrimaryTrack(path, asset.id, stream, wave?.revision ?? review?.revision);
       setAssets((previous) => previous.map((item) => item.id === updated.id ? updated : item));
     }) : undefined,

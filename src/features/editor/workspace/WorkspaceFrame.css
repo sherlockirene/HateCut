@@ -362,6 +362,15 @@
 
 .library-track-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; min-height: 30px; }
 .library-track-row > .library-track-drag { min-width: 0; cursor: grab; gap: 4px; padding-inline: 2px; }
+[data-remote] .library-track-row > .library-track-drag { cursor: pointer; }
+@media (pointer: coarse), (max-width: 700px) {
+  [data-remote] .library-track-controls > .library-track-action,
+  [data-remote] .library-track-menu > summary { width: 44px; height: 44px; }
+  [data-remote] .library-track-row > .library-track-drag,
+  [data-remote] .library-asset > summary,
+  [data-remote] .library-track-actions button { min-height: 44px; }
+  [data-remote] .library-asset audio { display: block; width: 100%; }
+}
 .library-track-drag > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .library-track-row .library-track-status { margin: 0; font-size: 10px; white-space: nowrap; }
 .library-track-status[data-active] { color: var(--accent-text); }

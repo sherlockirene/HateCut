@@ -136,6 +136,7 @@ fn routes(s: Shared) -> Router {
         .route("/lease", post(lease::web))
         .route("/edit", post(edit::edit))
         .route("/projects", get(library::projects))
+        .route("/source", post(read::source))
         .route("/read", post(read::read))
         .route("/join", post(edit::join))
         .route("/export", post(transfer::export))

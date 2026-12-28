@@ -7,6 +7,7 @@ import { fileName, trackName, type MediaAsset } from "../../shared/multitrack";
 import { assetDragToken, assetDragType, type AssetDrag } from "../../shared/mainSequence";
 
 export type AssetLibrarySource = {
+  readOnly?: boolean;
   assets: MediaAsset[]; selected?: string; busy: boolean;
   choose(id: string): void; add(): void; setPrimary?: () => void;
   audition?: {
@@ -37,13 +38,13 @@ export function AssetLibrary({ sourceLibrary, sequenceOnly, sequenceTimeline, cu
   }
   return <>
     <div className="asset-heading"><span>项目媒体</span>
-      <button disabled={sourceLibrary.busy} onClick={sourceLibrary.add} aria-label="添加素材或项目" title="添加素材或项目"><Plus size={17} /></button>
+      {!sourceLibrary.readOnly && <button disabled={sourceLibrary.busy} onClick={sourceLibrary.add} aria-label="添加素材或项目" title="添加素材或项目"><Plus size={17} /></button>}
     </div>
     <ul className="asset-list" aria-label="素材列表">
       {sourceLibrary.assets.map((asset) => <li key={asset.id}>
-        {sequenceOnly ? <details className="library-asset">
-          <summary draggable={Boolean(asset.media.durationUs) && !sourceLibrary.busy}
-            title="拖动文件名可插入整组音轨"
+        {sequenceOnly || sourceLibrary.readOnly ? <details className="library-asset">
+          <summary draggable={!sourceLibrary.readOnly && Boolean(asset.media.durationUs) && !sourceLibrary.busy}
+            title={sourceLibrary.readOnly ? undefined : "拖动文件名可插入整组音轨"}
             onDragStart={(event) => startAssetDrag(event, { asset })}>
             <ChevronRight size={13} aria-hidden="true" className="library-disclosure" />
             <FileAudio size={16} aria-hidden="true" />
@@ -63,11 +64,11 @@ export function AssetLibrary({ sourceLibrary, sequenceOnly, sequenceTimeline, cu
                 : speech?.failed ? "部分失败" : speech?.review ? "待核对" : imported ? "有字幕" : "无字幕";
               return <div key={item.streamIndex} className="library-track-row">
                 <button type="button" className="library-track-drag"
-                  draggable={Boolean(asset.media.durationUs) && !sourceLibrary.busy}
+                  draggable={!sourceLibrary.readOnly && Boolean(asset.media.durationUs) && !sourceLibrary.busy}
                   onDragStart={(event) => startAssetDrag(event, { asset, stream: item.streamIndex })}
                   onClick={() => sourceLibrary.preview?.(asset, item.streamIndex)}
-                  aria-label={`预听 ${name}`} title="拖动轨名只插入这一轨，点击预听">
-                  <GripVertical size={12} aria-hidden="true" />
+                  aria-label={`预听 ${name}`} title={sourceLibrary.readOnly ? "点击预听" : "拖动轨名只插入这一轨，点击预听"}>
+                  {!sourceLibrary.readOnly && <GripVertical size={12} aria-hidden="true" />}
                   <span>{name}</span><Headphones size={13} aria-hidden="true" />
                 </button>
                 <small className="library-track-status" data-active={pendingSpeech && !speech?.failed || undefined}
@@ -83,7 +84,7 @@ export function AssetLibrary({ sourceLibrary, sequenceOnly, sequenceTimeline, cu
                   {(!imported || sourceLibrary.speechControl) && <details className="library-track-menu">
                       <summary aria-label={`${name} 的轨道操作`} title="轨道操作"><MoreHorizontal size={16} aria-hidden="true" /></summary>
                       <div className="library-track-actions">
-                        {!imported && <button type="button" className="library-add-subtitle"
+                        {!sourceLibrary.readOnly && !imported && <button type="button" className="library-add-subtitle"
                           disabled={!sourceLibrary.importSubtitle || sourceLibrary.busy}
                           onClick={() => sourceLibrary.importSubtitle?.(asset, item.streamIndex)}
                           aria-label={`给 ${name} 添加字幕`}>
@@ -106,10 +107,10 @@ export function AssetLibrary({ sourceLibrary, sequenceOnly, sequenceTimeline, cu
             {sourceLibrary.audition?.assetId === asset.id && (sourceLibrary.audition.url
               ? <audio controls autoPlay src={sourceLibrary.audition.url} aria-label="源轨试听" />
               : <small role={sourceLibrary.audition.error ? "alert" : "status"}>{sourceLibrary.audition.error || "正在准备试听…"}</small>)}
-            <button disabled={!sequenceTimeline || sequenceTimeline.disabled || !asset.media.durationUs}
+            {!sourceLibrary.readOnly && <button disabled={!sequenceTimeline || sequenceTimeline.disabled || !asset.media.durationUs}
               onClick={() => sequenceTimeline?.insert(asset.id, Math.round(currentPosition * sequenceTimeline.sampleRate))}>
               <Plus size={13} aria-hidden="true" /> 插入到播放头
-            </button>
+            </button>}
           </div>
         </details> : <button aria-current={sourceLibrary.selected === asset.id ? "true" : undefined} onClick={() => sourceLibrary.choose(asset.id)}>
           <FileAudio size={16} aria-hidden="true" />

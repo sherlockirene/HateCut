@@ -1,4 +1,4 @@
-import { json, remote } from "./remoteSession";
+import { json, remote, request as fetchRemote } from "./remoteSession";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open, type DialogFilter } from "@tauri-apps/plugin-dialog";
 import type { ImportItem } from "./nativeProjects";
@@ -37,6 +37,10 @@ export function readEditorWaveforms(path: string, session: number, tracks: Wavef
 type SourcePreview = { path: string; assetId: string; stream: number; startUs: number; endUs: number; review: boolean };
 
 export function requestSourcePreview(request: SourcePreview) {
+  if (remote) {
+    const { path, ...range } = request;
+    return fetchRemote(path, "source", range).then(response => response.arrayBuffer());
+  }
   return invoke<ArrayBuffer | number[]>("multitrack_preview", request);
 }
 

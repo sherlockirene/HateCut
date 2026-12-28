@@ -77,3 +77,46 @@ fn query(store: &Store, input: Read) -> Result<Value> {
         }
     })
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Source {
+    asset_id: String,
+    stream: usize,
+    start_us: u64,
+    end_us: u64,
+    review: bool,
+}
+
+pub(super) async fn source(
+    Extension(s): Extension<Shared>,
+    Json(input): Json<Source>,
+) -> Http<impl axum::response::IntoResponse> {
+    let Source {
+        asset_id,
+        stream,
+        start_us,
+        end_us,
+        review,
+    } = input;
+    if start_us >= end_us || end_us - start_us > 20_000_000 {
+        return Err(StatusCode::BAD_REQUEST.into());
+    }
+    let permit = s
+        .render
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| StatusCode::GONE)?;
+    work(move || {
+        let _permit = permit;
+        let store = s.store()?;
+        let bytes = if review {
+            store.speech_review_audio(&asset_id, stream, start_us, end_us)?
+        } else {
+            crate::media::preview(&store.asset(&asset_id)?, stream, start_us, end_us)?.0
+        };
+        Ok(([("content-type", "audio/wav")], bytes))
+    })
+    .await
+}
