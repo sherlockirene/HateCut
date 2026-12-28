@@ -4,6 +4,7 @@ mod error;
 pub mod lease;
 mod library;
 mod read;
+mod speech;
 mod transfer;
 mod upload_receipt;
 use crate::live::{Error, Result, Store};
@@ -140,6 +141,7 @@ fn routes(s: Shared) -> Router {
         .route("/export", post(transfer::export))
         .route("/upload", post(transfer::upload))
         .route("/upload-status", post(upload_receipt::status))
+        .route("/speech", post(speech::action))
         .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
         .route("/pair", post(pair))

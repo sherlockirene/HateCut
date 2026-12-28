@@ -53,26 +53,45 @@ export function useSpeechJobs(path: string, serial: number | undefined, publishT
 
   useEffect(() => {
     if (remote) {
+      let state = "idle";
+      const current = { path, running: false, blocked: false };
+      session.current = current;
+      const tasks = createSpeechSession({
+        ...speechQueueRequests(path),
+        async status() {
+          const response = await json<{ state: string; jobs: SpeechJob[] }>(path, "progress");
+          state = response.state;
+          return response.jobs;
+        },
+      }, {
+        jobs(next) {
+          setJobs(previous => previous.length === next.length && previous.every((job, i) => equalJob(job, next[i])) ? previous : next);
+          setLoading(state === "running" && !next.length);
+          setStatusError("");
+          setSetupError(["running", "done", "idle"].includes(state) ? "" : "语音处理未完成，请在桌面检查模型后重试。");
+        },
+        issues: setIssues,
+        error() { setLoading(false); setStatusError("语音进度暂不可用，正在重新连接。"); },
+        unblock() { state = "running"; setSetupError(""); },
+        wake() {}, // The authenticated command starts the host worker.
+      });
+      operations.current = tasks;
       let open = true;
       let timer: number;
-      let pending = false;
-      async function refresh() {
-        if (pending) return;
-        pending = true;
+      const poll = async () => {
+        await tasks.refresh();
+        if (open) timer = window.setTimeout(poll, state === "running" ? 1300 : 5000);
+      };
+      void poll();
+      const unsubscribe = onRemoteResume(tasks.refresh);
+      return () => {
+        open = false;
+        tasks.close();
+        session.current = undefined;
+        operations.current = undefined;
+        unsubscribe();
         clearTimeout(timer);
-        const status = await json<{ state: string; jobs: SpeechJob[] }>(path, "progress").catch(() => undefined);
-        pending = false;
-        if (!open) return;
-        if (status) {
-          setJobs(status.jobs);
-          setLoading(status.state === "running" && !status.jobs.length);
-          setSetupError(["running", "done", "idle"].includes(status.state) ? "" : "语音处理未完成，请在桌面检查模型与任务。");
-        }
-        timer = window.setTimeout(refresh, status?.state === "running" ? 1300 : 6000);
-      }
-      void refresh();
-      const unsubscribe = onRemoteResume(refresh);
-      return () => { open = false; unsubscribe(); clearTimeout(timer); };
+      };
     }
     if (!serial) return;
     const audioSession = serial;

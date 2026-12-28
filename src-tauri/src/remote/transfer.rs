@@ -142,31 +142,48 @@ pub(super) async fn upload(
         let id = access.identity.clone();
         children.push(access.clone());
         reservation.commit(&id);
-        tokio::spawn(run_speech(access));
+        tokio::spawn(run_speech(access, true));
         Ok(id)
     })
     .await?;
     Ok((StatusCode::OK, Json(json!({"id":id}))))
 }
 
-async fn run_speech(new: Shared) {
-    let Ok(permit) = new.speech_slots.clone().acquire_owned().await else {
-        return;
-    };
-    let _ = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let run = || -> Result<()> {
-            Store::speech_handoff_models()?;
-            let store = Store::open(&new.path)?;
-            store.speech_prepare()?;
-            store.speech_run()
+pub(super) async fn run_speech(new: Shared, mut prepare: bool) {
+    loop {
+        let worker = new.clone();
+        let Ok(permit) = new.speech_slots.clone().acquire_owned().await else {
+            return;
         };
-        *new.speech.lock().unwrap() = match run() {
-            Ok(()) => "done",
-            Err(e) => e.code,
-        };
-    })
-    .await;
+        let result = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let run = || -> Result<()> {
+                if crate::agent::identity(&worker.path).ok().as_ref() != Some(&worker.identity) {
+                    return Err(Error::new("PROJECT_CHANGED", "工程已替换。"));
+                }
+                let store = Store::open(&worker.path)?;
+                // Only a new upload needs an initial project-wide enqueue.
+                if prepare {
+                    Store::speech_handoff_models()?;
+                    store.speech_prepare()?;
+                }
+                store.speech_run()
+            };
+            match run() {
+                Ok(()) => "done",
+                Err(e) => e.code,
+            }
+        })
+        .await
+        .unwrap_or("SPEECH_WORKER");
+        let mut state = new.speech.lock().unwrap();
+        if *state != "pending" {
+            *state = result;
+            break;
+        }
+        prepare = false;
+        *state = "running";
+    }
 }
 pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
     work(move || {
@@ -198,6 +215,11 @@ pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value
                     "cancelled",
                     "review",
                     "runningKind",
+                    "manualQueued",
+                    "manualRunning",
+                    "reviewed",
+                    "issue",
+                    "transcribePending",
                     "transcribedUs",
                     "transcriptionTotalUs",
                     "transcription",
@@ -213,7 +235,7 @@ pub(super) async fn progress(Extension(s): Extension<Shared>) -> Http<Json<Value
             })
             .collect::<Http<Vec<_>>>()?;
         Ok(Json(
-            json!({"state": *s.speech.lock().unwrap(), "jobs": summary}),
+            json!({"state": match *s.speech.lock().unwrap() { "pending" => "running", state => state }, "jobs": summary}),
         ))
     })
     .await

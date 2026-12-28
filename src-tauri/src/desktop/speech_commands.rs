@@ -79,78 +79,80 @@ pub enum Action {
 pub async fn speech_action(path: PathBuf, action: Action) -> Result<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = Store::open(&path)?;
-        match action {
-            Action::Models => return Store::speech_models(),
-            Action::Status => {}
-            Action::Timings => return Ok(crate::speech::timing::snapshot(&path)),
-            Action::Cues => return Ok(serde_json::to_value(store.speech_cues()?)?),
-            Action::Issues {
-                asset_id,
-                stream,
-                stage,
-                state,
-                offset,
-                limit,
-            } => {
-                return Ok(serde_json::to_value(store.speech_issues(
-                    &asset_id, stream, &stage, &state, offset, limit,
-                )?)?);
-            }
-            Action::ReviewDetail { chunk_id, cue_id } => {
-                return Ok(serde_json::to_value(
-                    store.speech_review_detail(chunk_id, cue_id.as_deref())?,
-                )?);
-            }
-            Action::ResolveReview { request } => {
-                store.speech_resolve_review(request)?;
-                return Ok(Value::Null);
-            }
-            Action::Prepare => store.speech_prepare()?,
-            Action::Editor { active } => {
-                store.speech_editor_active(active)?;
-                return Ok(Value::Null);
-            }
-            Action::Budget { busy } => {
-                store.speech_playback_busy(busy)?;
-                return Ok(Value::Null);
-            }
-            Action::Enqueue { asset_id, stream } => store.speech_enqueue(&asset_id, stream)?,
-            Action::Annotate { asset_id, stream } => store.speech_annotate(&asset_id, stream)?,
-            Action::Punctuate { asset_id, stream } => store.speech_punctuate(&asset_id, stream)?,
-            Action::Focus {
-                asset_id,
-                stream,
-                at_us,
-            } => {
-                store.speech_focus(&asset_id, stream, at_us)?;
-                return Ok(Value::Null);
-            }
-            Action::Pause { asset_id, stream } => store.speech_pause(&asset_id, stream)?,
-            Action::Resume { asset_id, stream } => store.speech_resume(&asset_id, stream)?,
-            Action::RepairReview {
-                asset_id,
-                stream,
-                stage,
-            } => {
-                return Ok(serde_json::to_value(store.speech_repair_review(
-                    &asset_id,
-                    stream,
-                    stage.as_deref(),
-                )?)?);
-            }
-            Action::RetryFailed { asset_id, stream } => {
-                store.speech_retry_failed(&asset_id, stream)?
-            }
-            Action::RetryCues {
-                asset_id,
-                stream,
-                cue_ids,
-            } => store.speech_retry_cues(&asset_id, stream, &cue_ids)?,
-        }
-        Ok(serde_json::to_value(store.speech_status()?)?)
+        apply_action(&store, &path, action)
     })
     .await
     .map_err(|error| Error::new("SPEECH_WORKER", error.to_string()))?
+}
+
+pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action) -> Result<Value> {
+    match action {
+        Action::Models => return Store::speech_models(),
+        Action::Status => {}
+        Action::Timings => return Ok(crate::speech::timing::snapshot(path)),
+        Action::Cues => return Ok(serde_json::to_value(store.speech_cues()?)?),
+        Action::Issues {
+            asset_id,
+            stream,
+            stage,
+            state,
+            offset,
+            limit,
+        } => {
+            return Ok(serde_json::to_value(store.speech_issues(
+                &asset_id, stream, &stage, &state, offset, limit,
+            )?)?);
+        }
+        Action::ReviewDetail { chunk_id, cue_id } => {
+            return Ok(serde_json::to_value(
+                store.speech_review_detail(chunk_id, cue_id.as_deref())?,
+            )?);
+        }
+        Action::ResolveReview { request } => {
+            store.speech_resolve_review(request)?;
+            return Ok(Value::Null);
+        }
+        Action::Prepare => store.speech_prepare()?,
+        Action::Editor { active } => {
+            store.speech_editor_active(active)?;
+            return Ok(Value::Null);
+        }
+        Action::Budget { busy } => {
+            store.speech_playback_busy(busy)?;
+            return Ok(Value::Null);
+        }
+        Action::Enqueue { asset_id, stream } => store.speech_enqueue(&asset_id, stream)?,
+        Action::Annotate { asset_id, stream } => store.speech_annotate(&asset_id, stream)?,
+        Action::Punctuate { asset_id, stream } => store.speech_punctuate(&asset_id, stream)?,
+        Action::Focus {
+            asset_id,
+            stream,
+            at_us,
+        } => {
+            store.speech_focus(&asset_id, stream, at_us)?;
+            return Ok(Value::Null);
+        }
+        Action::Pause { asset_id, stream } => store.speech_pause(&asset_id, stream)?,
+        Action::Resume { asset_id, stream } => store.speech_resume(&asset_id, stream)?,
+        Action::RepairReview {
+            asset_id,
+            stream,
+            stage,
+        } => {
+            return Ok(serde_json::to_value(store.speech_repair_review(
+                &asset_id,
+                stream,
+                stage.as_deref(),
+            )?)?);
+        }
+        Action::RetryFailed { asset_id, stream } => store.speech_retry_failed(&asset_id, stream)?,
+        Action::RetryCues {
+            asset_id,
+            stream,
+            cue_ids,
+        } => store.speech_retry_cues(&asset_id, stream, &cue_ids)?,
+    }
+    Ok(serde_json::to_value(store.speech_status()?)?)
 }
 
 #[tauri::command]
