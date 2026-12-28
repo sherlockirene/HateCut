@@ -80,3 +80,28 @@ fn development_refuses_an_alias_to_release() {
     assert!(!output.status.success());
     assert_eq!(std::fs::read_dir(release).unwrap().count(), 0);
 }
+
+#[test]
+fn sync_never_installs_and_missing_reference_can_be_repaired() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |op: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_podcastctl"))
+            .env("HOME", dir.path())
+            .env("USERPROFILE", dir.path())
+            .args(["agent", op])
+            .output()
+            .unwrap();
+        let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(out.status.success(), "{reply}");
+        reply["result"].clone()
+    };
+    assert_eq!(run("sync")["state"], "missing");
+    assert_eq!(run("status")["cli"]["state"], "missing");
+    let installed = run("install");
+    let file = Path::new(installed["skillPath"].as_str().unwrap()).join("references/dialogue.md");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(run("sync")["state"], "update");
+    assert!(!file.exists());
+    assert_eq!(run("install")["connected"], true);
+    assert!(file.exists());
+}

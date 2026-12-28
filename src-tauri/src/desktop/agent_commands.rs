@@ -23,6 +23,22 @@ pub async fn codex_integration_status() -> Result<agent::Status> {
 }
 
 #[tauri::command]
+pub async fn prepare_codex_integration() -> Result<agent::SkillVersion> {
+    tauri::async_runtime::spawn_blocking(|| {
+        static PREPARED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+        let mut done = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+        if *done {
+            return agent::skill_status();
+        }
+        let result = agent::sync_upgrade()?;
+        *done = true;
+        Ok(result)
+    })
+    .await
+    .map_err(|error| Error::new("AGENT_INSTALL_IO", error.to_string()))?
+}
+
+#[tauri::command]
 pub async fn codex_skill_status() -> Result<agent::SkillVersion> {
     tauri::async_runtime::spawn_blocking(agent::skill_status)
         .await

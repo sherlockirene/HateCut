@@ -172,6 +172,7 @@ pub fn run() {
             desktop::agent_commands::codex_updates,
             desktop::agent_commands::codex_follow,
             desktop::agent_commands::connect_codex,
+            desktop::agent_commands::prepare_codex_integration,
             desktop::agent_commands::codex_skill_status,
             desktop::agent_commands::codex_integration_status,
             desktop::agent_commands::open_codex_skill,

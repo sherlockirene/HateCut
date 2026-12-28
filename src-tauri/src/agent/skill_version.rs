@@ -25,7 +25,9 @@ pub struct SkillVersion {
     bundled_version: String,
     can_open: bool,
     can_migrate: bool,
-    ticket: String,
+    pub(super) ticket: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) upgrade_note: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -160,6 +162,13 @@ fn inspect(paths: &Paths) -> Result<Snapshot> {
         SkillState::Missing
     } else if known.is_none() {
         SkillState::Unrecorded
+    } else if recorded.is_some_and(|files| {
+        actual.len() < files.len()
+            && actual
+                .iter()
+                .all(|(key, value)| files.get(key) == Some(value))
+    }) {
+        SkillState::Update
     } else if recorded != Some(&actual) {
         SkillState::Modified
     } else if actual == checksums() && known.as_ref() == Some(&bundled) {
@@ -181,6 +190,7 @@ fn inspect(paths: &Paths) -> Result<Snapshot> {
     Ok(Snapshot {
         status: SkillVersion {
             channel: channel(),
+            upgrade_note: None,
             state,
             installed_version: observed_newer.or(known.as_ref()).map(ToString::to_string),
             bundled_version: bundled.to_string(),
@@ -216,6 +226,7 @@ pub(super) fn status_for(paths: &Paths) -> Result<(SkillVersion, Option<Installa
             Ok((
                 SkillVersion {
                     channel: channel(),
+                    upgrade_note: None,
                     state: SkillState::Unrecorded,
                     installed_version: None,
                     bundled_version: bundled_version().to_string(),
@@ -306,6 +317,8 @@ pub fn restore_skill(expected: &str) -> Result<RestoredSkill> {
 
 fn restore(paths: &Paths, expected: &str) -> Result<RestoredSkill> {
     let _lock = paths.install_lock()?;
+    transaction::recover(paths)?;
+    let manifest_before = file_digest(&paths.manifest())?;
     let before = inspect(paths)?;
     if before.status.state != SkillState::Modified || before.status.ticket != expected {
         return Err(changed());
@@ -315,7 +328,7 @@ fn restore(paths: &Paths, expected: &str) -> Result<RestoredSkill> {
     if inspect(paths)?.status.ticket != expected {
         return Err(changed());
     }
-    let mut apply = || -> Result<()> {
+    let apply = |tx: &mut transaction::Transaction| -> Result<()> {
         for &(name, content) in SKILL {
             let path = paths.skill.join(name);
             let old = read_file(&path)?;
@@ -323,17 +336,17 @@ fn restore(paths: &Paths, expected: &str) -> Result<RestoredSkill> {
                 return Err(changed());
             }
             if old.as_deref() != Some(content.as_bytes()) {
-                write_file(&path, |file| file.write_all(content.as_bytes()))?;
+                tx.bytes(&path, old.as_deref().map(digest), content.as_bytes())?;
             }
         }
         // Leave unknown and historical files alone; record only the built-in bundle.
         record.skill = checksums();
         record.skill_version = Some(bundled_version().to_string());
         let next_record = serde_json::to_vec(&record)?;
-        write_file(&paths.manifest(), |file| file.write_all(&next_record))?;
+        tx.bytes(&paths.manifest(), manifest_before, &next_record)?;
         Ok(())
     };
-    apply().map_err(|error| {
+    transaction::run(paths, apply).map_err(|error| {
         Error::new(
             error.code,
             format!("{} 备份：{}", error.message, backup_path.display()),

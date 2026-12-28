@@ -127,6 +127,7 @@ bash scripts/native-speech/compare-asr.sh --profile-ort --input "/path/录音.mk
 
 | 命令 | 用途 |
 | --- | --- |
+| `agent sync` | 优先恢复中断前的用户级集成，再按升级条件检查。仅在原路径的新版正式包内对同渠道、有确切版本且未修改的旧安装自动同步。返回 Skill 状态，发生同步或需要处理时附带 upgradeNote。开发版不自动升级。 |
 | `agent status` | 返回 `connected`、`compatible`、`cliPath` 与 `skillPath`，另有 `channel`、`needsSync`、`skill`、`cli`、`speechWorker`、`media`。CLI 状态包括 current、missing、outdated、modified、unverified。独立 CLI 根据安装记录的来源核对，旧记录没有来源时不能证明兼容，请在桌面同步。版本未知返回 null，external 表示该组件未由集成管理，不保证模型已安装。无需工程参数。 |
 | `agent work --stage STAGE [--id ROUND]` | 上报工作阶段或用 status 查询，详见下文。 |
 | `agent read --project PATH [--after ID / --cursor TOKEN] [--max-chars N]` | 固定主序列当前正文，用本地阅读批次稳定翻页。另有 `--stage status` 和 `--stage save --id ID --input notes.json`。 |
@@ -138,7 +139,7 @@ bash scripts/native-speech/compare-asr.sh --profile-ort --input "/path/录音.mk
 
 开发版使用用户目录下的 `.local/share/podcast-desktop/agent-dev/podcastctl`（Windows 加 `.exe`）。在 `pnpm dev` 中手动安装后，从仓库工作区使用 `$podcast-edit-dev`，Skill 位于仓库的 `.agents/skills/podcast-edit-dev`。普通 Cargo 调试构建将工作区放在用户目录的 `.local/share/podcast-desktop/dev-workspace`。开发 CLI 与正式 CLI 分别运行 `agent status`，核对 channel 为 development 或 release。之前用开发版装到正式目录的文件保留原样，需要时从正式版手动同步。
 
-Windows x64 安装后，在应用内连接 Codex 或运行安装目录中的 `podcastctl.exe agent install`。用户 CLI 位于 `%USERPROFILE%\.local\share\podcast-desktop\agent\podcastctl.exe`。它带有自己的 FFmpeg 和 ffprobe，语音程序、DLL 和模型沿用安装版。保留安装目录，升级或移动后从新安装版重新连接，用 `agent status` 检查 connected。
+Windows x64 安装后，在应用内连接 Codex 或运行安装目录中的 `podcastctl.exe agent install`。用户 CLI 位于 `%USERPROFILE%\.local\share\podcast-desktop\agent\podcastctl.exe`。它带有自己的 FFmpeg 和 ffprobe，语音程序、DLL 和模型沿用安装版。保留安装目录，升级后首页会尝试同步，移动目录或旧记录不完整时从新安装版重新连接，用 `agent status` 检查 connected。
 
 Windows 上，已连接的用户 CLI 执行 `project from-audio` 或 `speech handoff` 可在必要时启动已校验的安装版。随包 CLI 不主动冷启动。创建工程时，desktop.delivery 的 sent 表示已请求启动，received 表示运行中的桌面已接收，两者都不保证转写完成。关闭首页的自动聚焦偏好仍可接收交接。
 

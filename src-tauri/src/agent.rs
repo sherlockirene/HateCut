@@ -19,6 +19,9 @@ pub mod work;
 pub use desktop_delivery::report_deleted;
 pub(crate) mod foreground;
 mod integration;
+mod transaction;
+mod upgrade;
+pub use upgrade::sync_upgrade;
 mod skill_version;
 use integration::CliStatus;
 pub(crate) mod speech_handoff;
@@ -266,6 +269,7 @@ pub fn status() -> Result<Status> {
 }
 
 fn sync_worker(
+    tx: &mut transaction::Transaction,
     source: &Path,
     target: &Path,
     previously_owned: Option<[u8; 32]>,
@@ -283,10 +287,7 @@ fn sync_worker(
         return Err(conflict(target));
     }
     if existing != Some(digest) {
-        write_file(target, |out| {
-            std::io::copy(&mut File::open(source)?, out)?;
-            out.set_permissions(fs::metadata(source)?.permissions())
-        })?;
+        tx.binary(target, existing, source, digest)?;
     }
     if file_digest(target)? != Some(digest) {
         return Err(conflict(target));
@@ -307,11 +308,26 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         )
     })?;
     let _lock = paths.install_lock()?;
-    skill_version::confirm_install(&paths, ticket)?;
+    transaction::recover(&paths)?;
+    install_locked(&paths, source, ticket)
+}
+
+fn install_locked(paths: &Paths, source: PathBuf, ticket: Option<&str>) -> Result<Status> {
+    transaction::run(paths, |tx| apply_install(paths, source, ticket, tx))
+}
+
+fn apply_install(
+    paths: &Paths,
+    source: PathBuf,
+    ticket: Option<&str>,
+    tx: &mut transaction::Transaction,
+) -> Result<Status> {
+    skill_version::confirm_install(paths, ticket)?;
     skill_version::checked_directory(&paths.skill)?;
     skill_version::checked_directory(&paths.skill.join("references"))?;
 
     let manifest = paths.manifest();
+    let manifest_before = file_digest(&manifest)?;
     let saved: Installation = match fs::read(&manifest) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| conflict(&manifest))?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Installation::default(),
@@ -413,15 +429,12 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
                 return Err(conflict(&to));
             }
             if current != Some(digest) {
-                pending.push((from, to));
+                pending.push((from, to, current, digest));
             }
             record.media.insert(name.into(), digest);
         }
-        for (from, to) in pending {
-            write_file(&to, |out| {
-                std::io::copy(&mut File::open(&from)?, out)?;
-                out.set_permissions(fs::metadata(&from)?.permissions())
-            })?;
+        for (from, to, current, digest) in pending {
+            tx.binary(&to, current, &from, digest)?;
         }
     }
     {
@@ -432,28 +445,25 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         ) {
             // Content-addressed worker first, atomic executable switch second.
             // A concurrent old invocation still sees its old matching worker.
-            record.speech_worker = Some(sync_worker(&from, &to, saved.speech_worker)?);
+            record.speech_worker = Some(sync_worker(tx, &from, &to, saved.speech_worker)?);
         }
         if let (Some(from), Some(to)) = (
             worker_bundle::coreml_packaged_for(&source)?,
             worker_bundle::coreml_standalone_destination(&cli)?,
         ) {
-            record.coreml_worker = Some(sync_worker(&from, &to, saved.coreml_worker)?);
+            record.coreml_worker = Some(sync_worker(tx, &from, &to, saved.coreml_worker)?);
         }
     }
     if existing.as_ref() != Some(&record.cli) {
-        write_file(&cli, |dest| {
-            std::io::copy(&mut File::open(&source)?, dest)?;
-            dest.set_permissions(fs::metadata(&source)?.permissions())
-        })?;
+        tx.binary(&cli, existing, &source, digest)?;
     }
-    skill_version::confirm_install(&paths, ticket)?;
+    skill_version::confirm_install(paths, ticket)?;
     for (path, content, prior) in changes {
         skill_version::checked_directory(path.parent().expect("skill file parent"))?;
         if file_digest(&path)? != prior {
             return Err(conflict(&path));
         }
-        write_file(&path, |file| file.write_all(content.as_bytes()))?;
+        tx.bytes(&path, prior, content.as_bytes())?;
     }
     let version = crate::background_command(&cli)
         .arg("--version")
@@ -472,13 +482,20 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         if let Some(installed) = saved.skill.get(*name) {
             let path = paths.skill.join(name);
             if file_digest(&path)?.as_ref() == Some(installed) {
-                fs::remove_file(path).map_err(io)?;
+                tx.remove(&path, *installed)?;
             }
         }
     }
     let bytes = serde_json::to_vec(&record)?;
-    write_file(&manifest, |file| file.write_all(&bytes))?;
-    paths.status()
+    tx.bytes(&manifest, manifest_before, &bytes)?;
+    let result = paths.status()?;
+    if !result.connected {
+        return Err(Error::new(
+            "AGENT_VERIFY_FAILED",
+            "集成校验失败，请检查应用组件。",
+        ));
+    }
+    Ok(result)
 }
 
 #[derive(Serialize)]
@@ -586,9 +603,17 @@ mod speech_worker_install_tests {
         let src_b = root.path().join("app-b");
         fs::write(&src_a, b"built A").unwrap();
         fs::write(&src_b, b"built B").unwrap();
-        let worker = root.path().join("integration/PodcastSpeech");
-        let a = worker.join("worker-a/podcast-speech");
-        let b = worker.join("worker-b/podcast-speech");
+        let root = root.path().canonicalize().unwrap();
+        let paths = Paths {
+            root: root.clone(),
+            skill: root.join("skill"),
+        };
+        let worker = root.join("PodcastSpeech");
+        let a = worker.join("a".repeat(64)).join("podcast-speech");
+        let b = worker.join("b".repeat(64)).join("podcast-speech");
+        let sync_worker = |source: &Path, target: &Path, old| {
+            transaction::run(&paths, |tx| super::sync_worker(tx, source, target, old))
+        };
         let owned_a = sync_worker(&src_a, &a, None).unwrap();
         let owned_b = sync_worker(&src_b, &b, Some(owned_a)).unwrap();
         assert_ne!(owned_a, owned_b);

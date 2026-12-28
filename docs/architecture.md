@@ -176,6 +176,8 @@ PCM 读写细节按用途维护：`audio/pcm_cache.rs` 协调读取和解码，`
 
 Codex 集成由 `agent.rs` 按构建渠道解析 CLI 与 Skill 路径，`agent/integration.rs` 汇总版本和运行依赖检查。桌面和 CLI 共用该服务。开发工作区由 `scripts/dev.mjs` 在编译时启用，`build.rs` 从随包 Skill 生成开发入口。运行时环境变量不能切换正式版渠道。见[安装规格](spec/2026-12-10-agent-onboarding-spec.md)。
 
+`agent/upgrade.rs` 在正式版首次进入首页时和 `agent sync` 共用升级判断。`agent/transaction.rs` 在安装锁内为受管文件维护回滚日志，安装、升级和显式恢复共用。打开状态卡与指南保持只读。
+
 Codex 工作反馈由 agent/work.rs 独立观察当前渠道的最新工作事件，agent/commentary.rs 按用户选择增量解析关联本地轮次。仅在内存合并公开消息，经 codex-work 送达 useCodexWork。会话读取不占用前台激活和工程交接的轮询线程。详见 [工作反馈](spec/2026-12-20-codex-activity-spec.md)。
 
 删除痕迹的恢复由 `timeline/move_trace.rs` 和 `timeline/move_trace/restore.rs` 共同处理。原边界不再相接时使用随剪辑映射的痕迹位置。恢复时先按被删片段的左右素材边界排出同一剪口的顺序，再只插入选中的片段。其他删除被分隔时，在其原音记录中保存可选的逐段位置 `positions`，后续插入、删除和调序与痕迹同步映射。详见[独立恢复删除痕迹](spec/2026-12-20-independent-delete-restore-spec.md)。

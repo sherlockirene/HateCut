@@ -295,6 +295,7 @@ fn run(args: Args) -> Result<Value> {
                 &agent::bundled_cli()?,
                 args.flags.get("--id").map(String::as_str),
             )?)?,
+            "sync" => serde_json::to_value(agent::sync_upgrade()?)?,
             "skill-status" => serde_json::to_value(agent::skill_status()?)?,
             "skill-open" => {
                 agent::open_skill()?;
