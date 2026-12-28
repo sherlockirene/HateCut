@@ -31,7 +31,11 @@ pub mod debug;
 pub mod demo;
 pub(crate) use current::Windows;
 pub use current::{current, identity};
-const SKILL_SOURCE: &str = include_str!("../../skills/podcast-edit/SKILL.md");
+const SKILL_SOURCE: &str = if DEVELOPMENT {
+    include_str!(concat!(env!("OUT_DIR"), "/SKILL.md"))
+} else {
+    include_str!("../../skills/podcast-edit/SKILL.md")
+};
 const SKILL: &[(&str, &str)] = &[
     (
         "references/workflow.md",
@@ -40,7 +44,11 @@ const SKILL: &[(&str, &str)] = &[
     ("SKILL.md", SKILL_SOURCE),
     (
         "references/commands.md",
-        include_str!("../../skills/podcast-edit/references/commands.md"),
+        if DEVELOPMENT {
+            include_str!(concat!(env!("OUT_DIR"), "/commands.md"))
+        } else {
+            include_str!("../../skills/podcast-edit/references/commands.md")
+        },
     ),
     (
         "references/dialogue.md",
@@ -110,8 +118,41 @@ struct Installation {
     coreml_worker: Option<[u8; 32]>,
 }
 
+const DEVELOPMENT: bool = cfg!(debug_assertions) || option_env!("HATECUT_DEV_WORKSPACE").is_some();
+
+pub(crate) fn integration_paths(home: &Path) -> (PathBuf, PathBuf) {
+    let workspace = option_env!("HATECUT_DEV_WORKSPACE")
+        .filter(|_| option_env!("HATECUT_DEV_HOME").map(Path::new) == Some(home))
+        .map(PathBuf::from);
+    channel_paths(home, DEVELOPMENT, workspace)
+}
+
+fn channel_paths(home: &Path, development: bool, workspace: Option<PathBuf>) -> (PathBuf, PathBuf) {
+    let data = home.join(".local/share/podcast-desktop");
+    if !development {
+        return (data.join("agent"), home.join(".agents/skills/podcast-edit"));
+    }
+    let workspace = workspace.unwrap_or_else(|| data.join("dev-workspace"));
+    (
+        data.join("agent-dev"),
+        workspace.join(".agents/skills/podcast-edit-dev"),
+    )
+}
+
+#[test]
+fn release_ignores_development_workspace_and_keeps_original_paths() {
+    let home = Path::new("profile");
+    let repo = PathBuf::from("checkout");
+    let (agent, skill) = channel_paths(home, false, Some(repo.clone()));
+    assert_eq!(agent, home.join(".local/share/podcast-desktop/agent"));
+    assert_eq!(skill, home.join(".agents/skills/podcast-edit"));
+    let (dev, local) = channel_paths(home, true, Some(repo.clone()));
+    assert_eq!(dev, home.join(".local/share/podcast-desktop/agent-dev"));
+    assert_eq!(local, repo.join(".agents/skills/podcast-edit-dev"));
+}
+
 fn channel() -> &'static str {
-    if cfg!(debug_assertions) {
+    if DEVELOPMENT {
         "development"
     } else {
         "release"
@@ -134,10 +175,11 @@ impl Paths {
         let home = std::env::home_dir()
             .ok_or_else(|| Error::new("AGENT_HOME_UNAVAILABLE", "无法定位当前用户目录。"))?;
         let home = home.canonicalize().map_err(io)?;
-        Ok(Self {
-            root: home.join(".local/share/podcast-desktop/agent"),
-            skill: home.join(".agents/skills/podcast-edit"),
-        })
+        let (root, skill) = integration_paths(&home);
+        if DEVELOPMENT {
+            skill_version::checked_directory(&root)?;
+        }
+        Ok(Self { root, skill })
     }
 
     fn cli(&self) -> PathBuf {
@@ -275,6 +317,9 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Installation::default(),
         Err(error) => return Err(io(error)),
     };
+    if saved.channel.as_deref().is_some_and(|c| c != channel()) {
+        return Err(conflict(&manifest));
+    }
     for directory in [&paths.skill, &paths.skill.join("references")] {
         if let Ok(meta) = fs::symlink_metadata(directory)
             && !meta.is_dir()
@@ -302,6 +347,13 @@ pub fn install_checked(source: &Path, ticket: Option<&str>) -> Result<Status> {
         #[cfg(windows)]
         windows_bundle: if source == cli {
             saved.windows_bundle.clone()
+        } else if DEVELOPMENT
+            && !source
+                .with_file_name("PodcastSpeech")
+                .try_exists()
+                .map_err(io)?
+        {
+            None
         } else {
             windows_bundle::Bundle::capture(&source)?
         },
@@ -451,7 +503,12 @@ pub fn handoff(project: &Path) -> Result<Handoff> {
     }
     Ok(Handoff {
         prompt: format!(
-            "请用 $podcast-edit 处理这个工程。\n工程路径：{}\nCLI 路径：{}",
+            "请用 {} 处理这个工程。\n工程路径：{}\nCLI 路径：{}",
+            if DEVELOPMENT {
+                "$podcast-edit-dev"
+            } else {
+                "$podcast-edit"
+            },
             serde_json::to_string(&project)?,
             serde_json::to_string(&status.cli_path)?,
         ),

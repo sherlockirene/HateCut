@@ -1,6 +1,6 @@
 import { test, vi } from "vitest";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,16 +76,37 @@ test("ordinary desktop dev configures a Cargo runner that prepares the sibling C
   const originalArgs = process.argv;
   process.argv = ["node", "scripts/dev.mjs", "--features", "editor-test-timing", "--", "--", "项目 路径"];
   vi.stubEnv("PATH", process.env.PATH);
+  vi.stubEnv("HATECUT_AGENT_WORKSPACE", undefined);
   try {
     await import("./dev.mjs");
     await vi.waitFor(() => assert.equal(tauriRun.mock.calls.length, 1));
     const [argv, name] = tauriRun.mock.calls[0];
     assert.equal(name, "pnpm dev");
+    assert.equal(process.env.HATECUT_AGENT_WORKSPACE, "1");
     assert.deepEqual(argv.slice(0, 2), ["dev", "--config"]);
     assert.match(JSON.parse(argv[2]).build.runner, /\/scripts\/dev-cargo\.sh$/);
     assert.deepEqual(argv.slice(3), ["--features", "editor-test-timing", "--", "--", "项目 路径"]);
   } finally {
     process.argv = originalArgs;
+    vi.unstubAllEnvs();
+  }
+});
+
+test("Windows development restart requires the Cargo executable path in this session", async () => {
+  vi.resetModules();
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  vi.stubEnv("PATH", process.env.PATH);
+  vi.stubEnv("HATECUT_AGENT_WORKSPACE", undefined);
+  vi.stubEnv("HATECUT_DEV_EXECUTABLE", undefined);
+  try {
+    Object.defineProperty(process, "platform", { value: "win32" });
+    await import("./dev.mjs");
+    await vi.waitFor(() => assert.ok(process.env.HATECUT_DEV_EXECUTABLE));
+    assert.equal(process.env.HATECUT_DEV_EXECUTABLE, join("/synthetic/target", "debug", "podcast-desktop.exe"));
+    const script = vi.mocked(execFileSync).mock.calls.findLast(([program]) => program === "powershell.exe")[1].at(-1);
+    assert.ok(script.includes("$_.SessionId -eq $session -and $_.Path -eq $env:HATECUT_DEV_EXECUTABLE"));
+  } finally {
+    Object.defineProperty(process, "platform", platform);
     vi.unstubAllEnvs();
   }
 });

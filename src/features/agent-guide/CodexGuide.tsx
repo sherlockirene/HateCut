@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, Check, ChevronLeft, ChevronRight, Clipboard } from "lucide-react";
-import { writeGuidePrompt } from "../../platform/nativeEditorHandoff";
+import { guideSkillName, writeGuidePrompt } from "../../platform/nativeEditorHandoff";
 import { guideDefaultPage, guidePageFor, type GuidePage, type GuideRecommendation } from "./guideStages";
 import "./CodexGuide.css";
 
@@ -17,6 +17,19 @@ export function CodexGuide({ recommendation, disabled }: { recommendation: Guide
   const selected = index ?? order.indexOf(guideDefaultPage(recommendation));
   const key = order[selected];
   const page = guidePageFor(recommendation, key);
+  const [skill, setSkill] = useState<string>();
+  useLayoutEffect(() => {
+    if (!open) return;
+    let active = true;
+    void guideSkillName().then(name => {
+      if (active) setSkill(name);
+    }, () => {
+      if (active) setSkill("");
+    });
+    return () => { active = false; };
+  }, [open]);
+  const prompt = !page.copyable ? page.text : skill ? page.text.replace("$podcast-edit", skill)
+    : skill === "" ? "无法确认 Codex 集成版本，请重新打开指南。" : "正在检查 Codex 集成…";
 
   function flip(next?: number) {
     ++copyRequest.current;
@@ -44,7 +57,7 @@ export function CodexGuide({ recommendation, disabled }: { recommendation: Guide
   async function copy() {
     const request = ++copyRequest.current;
     try {
-      await writeGuidePrompt(page.text);
+      await writeGuidePrompt(prompt);
       if (request === copyRequest.current) setStatus("已复制");
     } catch {
       if (request === copyRequest.current) setStatus("复制失败");
@@ -85,7 +98,7 @@ export function CodexGuide({ recommendation, disabled }: { recommendation: Guide
         <h2 id={id + "-title"}>Codex 指南</h2>
         <p className="codex-guide-stage" aria-live="polite">阶段：{page.stage}</p>
       </header>
-      <p className="codex-guide-prompt" aria-live="polite">{page.text}</p>
+      <p className="codex-guide-prompt" aria-live="polite">{prompt}</p>
       <div className="codex-guide-bottom">
         <nav aria-label="切换阶段">
           <button type="button" className="codex-guide-icon" aria-label="上一阶段" disabled={selected === 0}
@@ -93,7 +106,7 @@ export function CodexGuide({ recommendation, disabled }: { recommendation: Guide
           <button type="button" className="codex-guide-icon" aria-label="下一阶段" disabled={selected === order.length - 1}
             onClick={() => flip(selected + 1)}><ChevronRight size={16} aria-hidden /></button>
         </nav>
-        {page.copyable && <button type="button" className="codex-guide-copy" onClick={() => void copy()}>
+        {page.copyable && skill && <button type="button" className="codex-guide-copy" onClick={() => void copy()}>
           {status === "已复制" ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}{status || "复制"}
         </button>}
       </div>

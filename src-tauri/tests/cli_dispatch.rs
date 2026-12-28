@@ -1,4 +1,6 @@
 //! Exercise the binary's wire format and dispatch order, not just its library calls.
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use podcast_desktop_lib::{agent, live::Store};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command};
@@ -118,10 +120,9 @@ fn project_identity_and_global_flags_precede_dispatch_and_activity() {
         "UNKNOWN_FLAG",
         "未知选项 --bogus。",
     );
-    let activity = case
-        .root
-        .path()
-        .join(".local/share/podcast-desktop/agent/activity");
+    let activity = case.root.path().join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/activity",
+    ));
     assert!(!activity.exists());
     case.reject(
         &["document", "patch", "--brief"],

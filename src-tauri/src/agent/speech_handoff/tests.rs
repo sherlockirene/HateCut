@@ -115,9 +115,13 @@ fn desktop_open_dispatch_keeps_transcribing_after_sender_exits() {
     assert!("合成语音".chars().all(|c| json.contains(c)));
     assert_eq!(fs::read_to_string(root.join("claims")).unwrap(), "asr\n");
     assert_eq!(
-        fs::read_dir(root.join(".local/share/podcast-desktop/agent/speech-handoffs"))
-            .unwrap()
-            .count(),
+        fs::read_dir(
+            crate::agent::integration_paths(&root)
+                .0
+                .join("speech-handoffs")
+        )
+        .unwrap()
+        .count(),
         0
     );
 }

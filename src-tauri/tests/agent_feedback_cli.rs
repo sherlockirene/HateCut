@@ -1,3 +1,5 @@
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -70,7 +72,7 @@ fn actual_cli_quotes_and_queue_emit_a_pulse_but_reads_replays_and_failed_writes_
         true
     );
 
-    let agent = root.join(".local/share/podcast-desktop/agent");
+    let agent = root.join(agent_paths::path(".local/share/podcast-desktop/agent"));
     let pulse = agent.join("codex-write-pulse-development.json");
     let activity = agent.join("activity").join(id);
     let receipts = |command: &str| {
@@ -222,15 +224,19 @@ fn reading_survives_updates_and_only_reports_changes_after_checkpoint() {
     );
     let first = run(&["agent", "read", "--max-chars", "2"]);
     assert_eq!(first["ok"], true, "{first}");
-    let last = root.join(".local/share/podcast-desktop/agent/work-development/latest");
+    let last = root.join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/work-development/latest",
+    ));
     let page: Value = serde_json::from_slice(&fs::read(last).unwrap()).unwrap();
-    let calls = fs::read_dir(root.join(".local/share/podcast-desktop/agent/activity"))
-        .unwrap()
-        .flatten()
-        .flat_map(|entry| fs::read_dir(entry.path()).unwrap().flatten())
-        .filter_map(|entry| serde_json::from_slice::<Value>(&fs::read(entry.path()).ok()?).ok())
-        .find(|v| v["command"] == "agent read")
-        .unwrap();
+    let calls = fs::read_dir(root.join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/activity",
+    )))
+    .unwrap()
+    .flatten()
+    .flat_map(|entry| fs::read_dir(entry.path()).unwrap().flatten())
+    .filter_map(|entry| serde_json::from_slice::<Value>(&fs::read(entry.path()).ok()?).ok())
+    .find(|v| v["command"] == "agent read")
+    .unwrap();
     assert_eq!(calls["location"]["paragraph"], 1);
     assert_eq!(calls["location"]["length"], 2);
     assert_eq!(calls["location"]["digest"].as_str().unwrap().len(), 64);
@@ -303,7 +309,9 @@ fn work_has_a_stable_round_and_inspection_never_pulses() {
     let start = run(&["agent", "work", "--stage", "reading"]);
     assert_eq!(start["ok"], true, "{start}");
     let id = start["result"]["id"].as_str().unwrap();
-    let pulse = root.join(".local/share/podcast-desktop/agent/codex-write-pulse-development.json");
+    let pulse = root.join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/codex-write-pulse-development.json",
+    ));
     let before = fs::read(&pulse).unwrap();
     assert_eq!(
         run(&["agent", "work", "--id", id, "--stage", "analysis"])["ok"],
@@ -333,7 +341,9 @@ fn direct_codex_document_read_is_visible_but_ordinary_cli_is_quiet() {
     let create = cli(&root, false, &["--project", path, "project", "create"]);
     assert_eq!(create["ok"], true);
     let args = ["--project", path, "document", "read"];
-    let marker = root.join(".local/share/podcast-desktop/agent/codex-write-pulse-development.json");
+    let marker = root.join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/codex-write-pulse-development.json",
+    ));
     assert_eq!(cli(&root, false, &args)["ok"], true);
     assert!(!marker.exists());
     assert_eq!(cli(&root, true, &args)["ok"], true);

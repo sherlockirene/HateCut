@@ -212,6 +212,38 @@ fn main() {
         assert!(speech.len() <= 4096 && !speech.contains(['\r', '\n']));
     }
     println!("cargo:rustc-env=HATECUT_CLIENT_SPEECH_METADATA={speech}");
+    if setting("HATECUT_AGENT_WORKSPACE") == "1" && updates.is_empty() {
+        let workspace = std::fs::canonicalize("..").unwrap();
+        let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+        println!(
+            "cargo:rustc-env=HATECUT_DEV_WORKSPACE={}",
+            workspace.display()
+        );
+        println!("cargo:rustc-env=HATECUT_DEV_HOME={}", home.display());
+    }
+    let output = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    for (file, from, to) in [
+        ("SKILL.md", "name: podcast-edit", "name: podcast-edit-dev"),
+        (
+            "references/commands.md",
+            "使用用户指定的 CLI，否则优先当前用户目录下的 `.local/share/podcast-desktop/agent/podcastctl`（Windows 加 .exe），再尝试 PATH。",
+            "仅使用当前用户目录下的 `.local/share/podcast-desktop/agent-dev/podcastctl`（Windows 加 .exe），仅在 channel 为 development 时继续。禁止使用其他 CLI。",
+        ),
+    ] {
+        let path = format!("../skills/podcast-edit/{file}");
+        println!("cargo:rerun-if-changed={path}");
+        let content = std::fs::read_to_string(path).unwrap();
+        assert!(
+            content.contains(from),
+            "check development Skill mapping for {file}"
+        );
+        let content = content.replacen(from, to, 1).replacen(
+            "description: ",
+            "description: 仅限明确指定 HateCut 开发版时使用。",
+            1,
+        );
+        std::fs::write(output.join(file.rsplit('/').next().unwrap()), content).unwrap();
+    }
     tauri_build::build()
 }
 

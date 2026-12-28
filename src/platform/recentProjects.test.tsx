@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TestElement } from "./nativePanelFixture";
+import { guideSkillName } from "./nativeEditorHandoff";
 import AppShell from "../app/AppShell";
 import type ProjectHome from "../features/projects/ProjectHome";
 import type ImportPage from "../features/projects/import/ImportPage";
@@ -617,6 +618,15 @@ it("首页交接仅由用户点击触发，准备失败不声称成功", async (
   expect(calls("connect_codex")).toEqual([undefined, undefined]);
 });
 
+
+it("指南跟随桌面渠道，查询失败时不提供正式版指令", async () => {
+  state.ipc.mockResolvedValueOnce({ ...demoSkill, channel: "development" });
+  expect(await guideSkillName()).toBe("$podcast-edit-dev");
+  state.ipc.mockResolvedValueOnce({ ...demoSkill, channel: "release" });
+  expect(await guideSkillName()).toBe("$podcast-edit");
+  state.ipc.mockRejectedValueOnce(new Error("offline"));
+  await expect(guideSkillName()).rejects.toThrow("offline");
+});
 
 it("首页只检查 Skill 版本，显式操作才打开、安装或携带确认快照恢复", async () => {
   await openHome();

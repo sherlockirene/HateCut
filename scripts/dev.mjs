@@ -21,11 +21,12 @@ function portAvailable() {
 
 async function closeDesktop(target) {
   if (process.platform === "win32") {
+    process.env.HATECUT_DEV_EXECUTABLE = join(target, process.argv.includes("--release") ? "release" : "debug", "podcast-desktop.exe");
     run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
       $ErrorActionPreference = 'Stop'
       $session = (Get-Process -Id $PID).SessionId
       Get-Process |
-        Where-Object { $_.ProcessName -eq "podcast-desktop" -and $_.SessionId -eq $session } | ForEach-Object {
+        Where-Object { $_.ProcessName -eq "podcast-desktop" -and $_.SessionId -eq $session -and $_.Path -eq $env:HATECUT_DEV_EXECUTABLE } | ForEach-Object {
           if (!$_.CloseMainWindow() -or !$_.WaitForExit(12000)) { throw 'Please close the editor first.' }
         }`]);
     return;
@@ -59,10 +60,13 @@ async function main() {
     execSync("pnpm install --frozen-lockfile", { stdio: "inherit" });
   }
   const { default: tauri } = await import("@tauri-apps/cli/main.js");
+  process.env.HATECUT_AGENT_WORKSPACE = "1";
   let target;
-  if (process.platform === "darwin") {
+  if (process.platform === "darwin" || process.platform === "win32") {
     const metadata = JSON.parse(run("cargo", ["metadata", "--manifest-path", "src-tauri/Cargo.toml", "--no-deps", "--format-version", "1"]));
     target = metadata.target_directory;
+  }
+  if (process.platform === "darwin") {
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
     Object.assign(process.env, prepareDevSpeech({ target, version }));
   }

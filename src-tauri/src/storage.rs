@@ -252,8 +252,7 @@ fn run_at(home: &Path, op: &str, apply: bool) -> Result<Value> {
         return optional::downloads(&components, apply);
     }
     let data = dirs.data;
-    let agent = home.join(".local/share/podcast-desktop/agent");
-    let skill = home.join(".agents/skills/podcast-edit");
+    let (agent, skill) = crate::agent::integration_paths(home);
     let mut paths = vec![
         ("模型与组件", components.clone()),
         ("Python 语音环境", data.join("speech")),

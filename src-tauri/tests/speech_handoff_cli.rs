@@ -1,3 +1,5 @@
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -89,7 +91,9 @@ fn audio_creation_only_then_guarded_handoff_keeps_a_single_speech_queue() {
     assert_eq!(run(&["speech", "status"]), queued);
     assert!(
         !home
-            .join(".local/share/podcast-desktop/agent/speech-handoffs")
+            .join(agent_paths::path(
+                ".local/share/podcast-desktop/agent/speech-handoffs"
+            ))
             .exists()
     );
 }

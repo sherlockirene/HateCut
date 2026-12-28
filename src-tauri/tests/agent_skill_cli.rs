@@ -1,3 +1,5 @@
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
@@ -33,12 +35,17 @@ fn version_check_update_and_restore_respect_known_bytes_and_keep_a_backup() {
         run(home, &["skill-open"])["error"]["code"],
         "AGENT_SKILL_MISSING"
     );
-    assert!(!home.join(".agents/skills").exists());
-    fs::create_dir_all(home.join(".agents/skills/synthetic-other-skill")).unwrap();
+    assert!(!home.join(agent_paths::path(".agents/skills")).exists());
+    fs::create_dir_all(home.join(agent_paths::path(".agents/skills/synthetic-other-skill")))
+        .unwrap();
     let already_has_directory = status(home);
     assert_eq!(already_has_directory["state"], "missing");
     assert_eq!(already_has_directory["canOpen"], true);
-    assert!(!home.join(".agents/skills/podcast-edit").exists());
+    assert!(
+        !home
+            .join(agent_paths::path(".agents/skills/podcast-edit"))
+            .exists()
+    );
     let result = run(
         home,
         &[
@@ -59,8 +66,8 @@ fn version_check_update_and_restore_respect_known_bytes_and_keep_a_backup() {
         &["install", "--id", current["ticket"].as_str().unwrap()],
     );
     assert_eq!(refresh["result"]["connected"], true, "{refresh}");
-    let managed = home.join(".local/share/podcast-desktop/agent");
-    let skill = home.join(".agents/skills/podcast-edit");
+    let managed = home.join(agent_paths::path(".local/share/podcast-desktop/agent"));
+    let skill = home.join(agent_paths::path(".agents/skills/podcast-edit"));
     let entry = skill.join("SKILL.md");
     let source = fs::read_to_string(&entry).unwrap();
     let manifest = managed.join("installation.json");
@@ -163,10 +170,13 @@ fn linked_skill_parent_or_entry_is_not_read_opened_or_replaced() {
     let profile = tempfile::tempdir().unwrap();
     let home = profile.path();
     let external = tempfile::tempdir().unwrap();
-    let fake = external.path().join("skills/podcast-edit");
+    let fake = external
+        .path()
+        .join(agent_paths::path("skills/podcast-edit"));
     fs::create_dir_all(&fake).unwrap();
     fs::write(fake.join("SKILL.md"), "外部文件不应被访问").unwrap();
-    std::os::unix::fs::symlink(external.path(), home.join(".agents")).unwrap();
+    fs::create_dir_all(home.join(agent_paths::path(".agents")).parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(external.path(), home.join(agent_paths::path(".agents"))).unwrap();
     for args in [
         &["skill-status"][..],
         &["skill-open"],
@@ -179,8 +189,8 @@ fn linked_skill_parent_or_entry_is_not_read_opened_or_replaced() {
         fs::read_to_string(fake.join("SKILL.md")).unwrap(),
         "外部文件不应被访问"
     );
-    fs::remove_file(home.join(".agents")).unwrap();
-    let local = home.join(".agents/skills/podcast-edit");
+    fs::remove_file(home.join(agent_paths::path(".agents"))).unwrap();
+    let local = home.join(agent_paths::path(".agents/skills/podcast-edit"));
     fs::create_dir_all(&local).unwrap();
     std::os::unix::fs::symlink(fake.join("SKILL.md"), local.join("SKILL.md")).unwrap();
     let unsafe_child = status(home);
@@ -198,8 +208,10 @@ fn legacy_install_requires_matching_record_and_fresh_ticket() {
     let profile = tempfile::tempdir().unwrap();
     let home = profile.path();
     assert_eq!(run(home, &["install"])["ok"], true);
-    let manifest = home.join(".local/share/podcast-desktop/agent/installation.json");
-    let entry = home.join(".agents/skills/podcast-edit/SKILL.md");
+    let manifest = home.join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/installation.json",
+    ));
+    let entry = home.join(agent_paths::path(".agents/skills/podcast-edit/SKILL.md"));
     let mut record: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
     record.as_object_mut().unwrap().remove("skillVersion");
     fs::remove_file(&manifest).unwrap();

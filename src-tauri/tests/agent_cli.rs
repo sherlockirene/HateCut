@@ -1,3 +1,5 @@
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use serde_json::Value;
 use std::{
     path::Path,
@@ -70,7 +72,18 @@ fn installs_the_bundled_skill_and_cli_for_use_outside_the_source_checkout() {
     let skill = Path::new(installed["result"]["skillPath"].as_str().unwrap());
     assert_eq!(
         std::fs::read(skill.join("SKILL.md")).unwrap(),
-        include_bytes!("../../skills/podcast-edit/SKILL.md"),
+        if cfg!(debug_assertions) {
+            include_str!("../../skills/podcast-edit/SKILL.md")
+                .replacen("name: podcast-edit", "name: podcast-edit-dev", 1)
+                .replacen(
+                    "description: ",
+                    "description: 仅限明确指定 HateCut 开发版时使用。",
+                    1,
+                )
+                .into_bytes()
+        } else {
+            include_bytes!("../../skills/podcast-edit/SKILL.md").to_vec()
+        },
     );
     for entry in std::fs::read_dir(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -79,6 +92,17 @@ fn installs_the_bundled_skill_and_cli_for_use_outside_the_source_checkout() {
     .unwrap()
     {
         let source = entry.unwrap();
+        if cfg!(debug_assertions) && source.file_name() == "commands.md" {
+            let commands = std::fs::read_to_string(skill.join("references/commands.md")).unwrap();
+            assert!(commands.contains("/agent-dev/podcastctl"));
+            assert!(!commands.contains("PATH") && !commands.contains("/agent/podcastctl"));
+            let original = std::fs::read_to_string(source.path()).unwrap();
+            assert_eq!(
+                commands.split_once("找不到时提示").unwrap().1,
+                original.split_once("找不到时提示").unwrap().1
+            );
+            continue;
+        }
         assert_eq!(
             std::fs::read(source.path()).unwrap(),
             std::fs::read(skill.join("references").join(source.file_name())).unwrap()
@@ -113,7 +137,12 @@ fn installs_the_bundled_skill_and_cli_for_use_outside_the_source_checkout() {
     );
     let handoff = agent(home.path(), &["agent", "handoff", "--project", project]);
     let prompt = handoff["result"]["prompt"].as_str().unwrap();
-    assert!(prompt.contains("$podcast-edit") && prompt.contains(project));
+    let skill_name = if cfg!(debug_assertions) {
+        "$podcast-edit-dev "
+    } else {
+        "$podcast-edit "
+    };
+    assert!(prompt.contains(skill_name) && prompt.contains(project));
     assert_eq!(
         agent(home.path(), &["agent", "install"])["result"]["connected"],
         true
@@ -492,7 +521,9 @@ fn debug_session_binding_is_project_scoped_and_idempotent() {
     );
     let directory = profile
         .path()
-        .join(".local/share/podcast-desktop/agent/debug-sessions")
+        .join(agent_paths::path(
+            ".local/share/podcast-desktop/agent/debug-sessions",
+        ))
         .join(project_id);
     assert_eq!(std::fs::read_dir(directory).unwrap().count(), 1);
     assert_eq!(
@@ -681,9 +712,9 @@ fn version_restore_adopts_matching_legacy_notes_and_refreshes_debug_json() {
     call(&["project", "create"]);
     let empty = call(&["snapshot", "create", "--text", "早期版本"]);
     let info = call(&["document", "info"]);
-    let directory = profile
-        .path()
-        .join(".local/share/podcast-desktop/agent/progress");
+    let directory = profile.path().join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/progress",
+    ));
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join(format!("{}.json", info["projectId"].as_str().unwrap()));
     let legacy = serde_json::json!({
@@ -721,9 +752,9 @@ fn skill_upgrade_removes_owned_obsolete_references_and_preserves_customized_ones
     let installed = agent(profile.path(), &["agent", "install"]);
     assert_eq!(installed["ok"], true);
     let skill = Path::new(installed["result"]["skillPath"].as_str().unwrap());
-    let manifest_path = profile
-        .path()
-        .join(".local/share/podcast-desktop/agent/installation.json");
+    let manifest_path = profile.path().join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/installation.json",
+    ));
     let mut manifest: Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
     let owned = "references/reading.md";
@@ -782,9 +813,9 @@ fn project_cli_activity_records_fast_commands_without_session_binding() {
         assert_eq!(reply["ok"], action[1] != "organize");
     }
 
-    let root = home
-        .path()
-        .join(".local/share/podcast-desktop/agent/activity");
+    let root = home.path().join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/activity",
+    ));
     let projects = fs::read_dir(root)
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
@@ -847,7 +878,9 @@ fn killing_a_real_cli_call_releases_its_activity_lock() {
     let project_id = podcast_desktop_lib::agent::identity(&project).unwrap();
     let dir = home
         .path()
-        .join(".local/share/podcast-desktop/agent/activity")
+        .join(agent_paths::path(
+            ".local/share/podcast-desktop/agent/activity",
+        ))
         .join(project_id);
     let deadline = Instant::now() + Duration::from_secs(10);
     let running = loop {

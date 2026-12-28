@@ -202,26 +202,29 @@ fn changed() -> Error {
 
 pub fn skill_status() -> Result<SkillVersion> {
     let paths = Paths::user()?;
-    status_for(&paths)
+    status_for(&paths).map(|(skill, _)| skill)
 }
 
-pub(super) fn status_for(paths: &Paths) -> Result<SkillVersion> {
+pub(super) fn status_for(paths: &Paths) -> Result<(SkillVersion, Option<Installation>)> {
     match inspect(paths) {
-        Ok(snapshot) => Ok(snapshot.status),
+        Ok(snapshot) => Ok((snapshot.status, snapshot.record)),
         Err(error)
             if error.code == "AGENT_INSTALL_CONFLICT"
                 && can_open_directory(paths).unwrap_or(false) =>
         {
             // An unsafe podcast-edit leaf does not prevent opening its safe parent.
-            Ok(SkillVersion {
-                channel: channel(),
-                state: SkillState::Unrecorded,
-                installed_version: None,
-                bundled_version: bundled_version().to_string(),
-                can_open: true,
-                can_migrate: false,
-                ticket: String::new(),
-            })
+            Ok((
+                SkillVersion {
+                    channel: channel(),
+                    state: SkillState::Unrecorded,
+                    installed_version: None,
+                    bundled_version: bundled_version().to_string(),
+                    can_open: true,
+                    can_migrate: false,
+                    ticket: String::new(),
+                },
+                None,
+            ))
         }
         Err(error) => Err(error),
     }

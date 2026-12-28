@@ -165,12 +165,23 @@ try {
   foreach ($pass in 1,2) {
     $connected = Invoke-Step "agent install $pass" 60 "$root/podcastctl.exe" agent install | ConvertFrom-Json
     if (!$connected.result.compatible -or !(Test-Path $agent)) { throw "Agent install $pass failed: $($connected.error.code)" }
+    if ($connected.result.channel -ne 'release' -or $connected.result.skill.state -ne 'current' -or
+        $connected.result.cli.state -ne 'current' -or $connected.result.media -ne 'current' -or
+        $connected.result.speechWorker -ne 'current' -or $connected.result.needsSync) {
+      throw 'Unexpected release integration status'
+    }
+    if (!(Test-Path (Join-Path $isolated '.agents/skills/podcast-edit/SKILL.md')) -or
+        (Test-Path (Join-Path $isolated '.local/share/podcast-desktop/agent-dev'))) {
+      throw 'Release installed outside its channel'
+    }
   }
   $dll = "$root/PodcastSpeech/onnxruntime.dll"
   Move-Item $dll "$dll.saved"
   try {
     $broken = Invoke-Step 'missing DLL' 30 $agent agent status | ConvertFrom-Json
     if ($broken.result.compatible) { throw 'Missing DLL reported as compatible' }
+    if ($broken.result.speechWorker -ne 'mismatch' -or !$broken.result.needsSync -or
+        $broken.result.cli.state -ne 'current') { throw 'Missing DLL was not localized to speech' }
   } finally { Move-Item "$dll.saved" $dll }
   $healthy = Invoke-Step 'restored DLL' 30 $agent agent status | ConvertFrom-Json
   if (!$healthy.result.connected) { throw 'Agent did not recover' }

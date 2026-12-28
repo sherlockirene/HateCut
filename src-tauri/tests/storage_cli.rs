@@ -1,4 +1,6 @@
 #![cfg(target_os = "macos")]
+#[path = "support/agent_paths.rs"]
+mod agent_paths;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 fn run(home: &Path, args: &[&str]) -> Value {
@@ -78,9 +80,9 @@ fn active_download_blocks_cleanup() {
 #[test]
 fn running_cli_blocks_reset() {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp
-        .path()
-        .join(".local/share/podcast-desktop/agent/activity/demo");
+    let dir = tmp.path().join(agent_paths::path(
+        ".local/share/podcast-desktop/agent/activity/demo",
+    ));
     fs::create_dir_all(&dir).unwrap();
     let lock = fs::File::create(dir.join("call-demo.lock")).unwrap();
     lock.lock().unwrap();
@@ -95,7 +97,7 @@ fn running_cli_blocks_reset() {
 fn preview_counts_hard_links_once_and_reset_excludes_integrations() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
-    let agent = home.join(".local/share/podcast-desktop/agent");
+    let agent = home.join(agent_paths::path(".local/share/podcast-desktop/agent"));
     let cache = home.join("Library/Caches/podcast-desktop/WebKit/NetworkCache");
     fs::create_dir_all(&agent).unwrap();
     fs::create_dir_all(&cache).unwrap();
@@ -152,8 +154,8 @@ fn registered_skill_integration_and_external_data_are_never_cleanup_targets() {
     let tmp = tempfile::tempdir().unwrap();
     // Match the CLI's canonical HOME even under macOS /var and /tmp aliases.
     let home = &tmp.path().canonicalize().unwrap();
-    let agent = home.join(".local/share/podcast-desktop/agent");
-    let skill_dir = home.join(".agents/skills/podcast-edit");
+    let agent = home.join(agent_paths::path(".local/share/podcast-desktop/agent"));
+    let skill_dir = home.join(agent_paths::path(".agents/skills/podcast-edit"));
     let sibling = home.join(DATA).join("sources/source-fake/project.sqlite");
     let skill = skill_dir.join("SKILL.md");
     for dir in [&agent, &skill_dir, sibling.parent().unwrap()] {

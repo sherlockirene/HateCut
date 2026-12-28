@@ -15,6 +15,10 @@ fn media_state(record: &Installation, root: &Path, source: Option<&Path>) -> &'s
     let target = root.join("PodcastMedia");
     let original = source.map(|path| path.with_file_name("PodcastMedia"));
     if record.media.is_empty() && !original.as_ref().is_some_and(|dir| dir.is_dir()) {
+        #[cfg(windows)]
+        if record.windows_bundle.is_some() {
+            return "missing";
+        }
         return "external";
     }
     for name in crate::media::ffmpeg::TOOL_NAMES {
@@ -68,13 +72,10 @@ fn speech_state(record: &Installation, cli: &Path) -> &'static str {
 
 impl Paths {
     pub(super) fn status(&self) -> Result<Status> {
-        let skill = skill_version::status_for(self)?;
+        let (skill, saved) = skill_version::status_for(self)?;
         let cli = self.cli();
         let bundled = bundled_cli()?.canonicalize().ok();
         let standalone = bundled.as_ref() == Some(&cli);
-        let saved = fs::read(self.manifest())
-            .ok()
-            .and_then(|raw| serde_json::from_slice::<Installation>(&raw).ok());
         let source = if standalone {
             saved
                 .as_ref()

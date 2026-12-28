@@ -28,6 +28,12 @@ export type SkillVersionStatus = {
 
 export type SkillVersionRestore = { status: SkillVersionStatus; backupPath: string };
 
+export async function guideSkillName() {
+  if (!isTauri()) return "$podcast-edit";
+  const { channel } = await readEditorSkillVersion();
+  return channel === "development" ? "$podcast-edit-dev" : "$podcast-edit";
+}
+
 export function readEditorSkillVersion() {
   return invoke<SkillVersionStatus>("codex_skill_status");
 }

@@ -400,7 +400,7 @@ fn execute(
         .any(|r| matches!(&r.target, Target::Optional { .. } | Target::Downloads(_)));
     if changes_components {
         if scoped.is_none() {
-            check_activity(&home.join(".local/share/podcast-desktop/agent/activity"))?;
+            check_activity(&crate::agent::integration_paths(home).0.join("activity"))?;
         }
         locks.push(optional::installer_guard(&components)?);
         if rows

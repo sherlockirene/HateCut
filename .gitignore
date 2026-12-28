@@ -76,3 +76,4 @@ __pycache__/
 !.env.release.example
 /public/*
 !/public/.gitkeep
+/.agents/skills/podcast-edit-dev/
