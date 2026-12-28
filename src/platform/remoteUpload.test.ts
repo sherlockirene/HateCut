@@ -38,3 +38,10 @@ it("回执丢失只查询原上传结果，等待建项完成", async () => {
     ["/upload-status", '"job"'], ["/upload-status", '"job"'],
   ]);
 });
+
+it("明确编号冲突不能把旧工程当成本次上传结果", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ state: "done", id: "old" }));
+  vi.stubGlobal("fetch", fetch);
+  expect(await uploadReceipt("duplicate", { code: "OPERATION_ID_CONFLICT" })).toEqual({ state: "conflict" });
+  expect(fetch).not.toHaveBeenCalled();
+});

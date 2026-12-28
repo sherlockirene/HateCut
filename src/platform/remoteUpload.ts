@@ -4,7 +4,10 @@ export const pendingUpload = "hatecut.remote.upload";
 type Receipt = { state: "missing" } | { state: "pending" } | { state: "done"; id: string };
 
 // Query without resending bytes. A closed socket can outlive the upload handler.
-export async function uploadReceipt(id: string): Promise<Receipt> {
+export function uploadReceipt(id: string): Promise<Receipt>;
+export function uploadReceipt(id: string, failure: unknown): Promise<Receipt | { state: "conflict" }>;
+export async function uploadReceipt(id: string, failure?: unknown): Promise<Receipt | { state: "conflict" }> {
+  if ((failure as { code?: string } | null)?.code === "OPERATION_ID_CONFLICT") return { state: "conflict" };
   for (let attempt = 0; ; attempt++) {
     const response = await fetch("/upload-status", { method: "POST", headers: sessionHeaders(""),
       body: JSON.stringify(id), signal: AbortSignal.timeout(8000) });

@@ -154,22 +154,61 @@ fn format(bytes: &[u8]) -> Http<&'static str> {
     }
 }
 
+async fn receive(
+    s: &Access,
+    mut body: Body,
+    output: &mut (impl tokio::io::AsyncWrite + Unpin),
+) -> Http<Vec<u8>> {
+    let mut size = 0usize;
+    let mut header = Vec::new();
+    while let Some(frame) = tokio::time::timeout(std::time::Duration::from_secs(45), body.frame())
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+    {
+        if !s.valid() {
+            return Err(StatusCode::UNAUTHORIZED.into());
+        }
+        let Ok(bytes) = frame.map_err(|_| INVALID)?.into_data() else {
+            continue;
+        };
+        size += bytes.len();
+        if size > 512 * 1024 * 1024 {
+            return Err(StatusCode::PAYLOAD_TOO_LARGE.into());
+        }
+        header.extend_from_slice(&bytes[..bytes.len().min(16 - header.len())]);
+        output.write_all(&bytes).await.map_err(|_| IO)?;
+    }
+    output.flush().await.map_err(|_| IO)?;
+    Ok(header)
+}
+
 pub(super) async fn upload(
     State(s): State<Shared>,
     headers: HeaderMap,
-    mut body: Body,
+    body: Body,
 ) -> Http<(StatusCode, Json<Value>)> {
     use upload_receipt::Outcome;
-    let reservation = match upload_receipt::reserve(&s, &headers)? {
-        Outcome::Done(id) => return Ok((StatusCode::OK, Json(json!({"id":id})))),
-        Outcome::Pending => return Ok((StatusCode::ACCEPTED, Json(json!({"state":"pending"})))),
-        Outcome::Start(ticket) => ticket,
-    };
     let permit = s
         .upload
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let reservation = match upload_receipt::reserve(&s, &headers) {
+        Ok(Outcome::Start(ticket)) => ticket,
+        other => {
+            // HTTP/1 clients may lose the response to EPIPE if still writing.
+            // Consume retries with the same limits, without another file or project.
+            receive(&s, body, &mut tokio::io::sink()).await?;
+            return match other {
+                Ok(Outcome::Done(id)) => Ok((StatusCode::OK, Json(json!({"id":id})))),
+                Ok(Outcome::Pending) => {
+                    Ok((StatusCode::ACCEPTED, Json(json!({"state":"pending"}))))
+                }
+                Err(error) => Err(error),
+                Ok(Outcome::Start(_)) => unreachable!(),
+            };
+        }
+    };
     let title = headers
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
@@ -201,26 +240,7 @@ pub(super) async fn upload(
         .map_err(|_| IO)?;
     let raw = folder.path().join("source");
     let mut output = tokio::fs::File::create(&raw).await.map_err(|_| IO)?;
-    let mut size = 0usize;
-    let mut header = Vec::new();
-    while let Some(frame) = tokio::time::timeout(std::time::Duration::from_secs(45), body.frame())
-        .await
-        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
-    {
-        if !s.valid() {
-            return Err(StatusCode::UNAUTHORIZED.into());
-        }
-        let Ok(bytes) = frame.map_err(|_| INVALID)?.into_data() else {
-            continue;
-        };
-        size += bytes.len();
-        if size > 512 * 1024 * 1024 {
-            return Err(StatusCode::PAYLOAD_TOO_LARGE.into());
-        }
-        header.extend_from_slice(&bytes[..bytes.len().min(16 - header.len())]);
-        output.write_all(&bytes).await.map_err(|_| IO)?;
-    }
-    output.flush().await.map_err(|_| IO)?;
+    let header = receive(&s, body, &mut output).await?;
     drop(output);
     let file = raw.with_extension(format(&header)?);
     std::fs::rename(raw, &file).map_err(|_| IO)?;

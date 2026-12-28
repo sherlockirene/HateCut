@@ -118,8 +118,14 @@ export default function RemoteSession() {
       setProgress(101);
       setRetry({ input, id });
       try {
-        const receipt = await uploadReceipt(id);
+        const receipt = await uploadReceipt(id, failure);
         if (version !== generation.current) return;
+        if (receipt.state === "conflict") {
+          sessionStorage.removeItem(pendingUpload);
+          setRetry(undefined);
+          setError("上传编号已用于其他录音，请重新选择文件。");
+          return;
+        }
         if (receipt.state === "pending") throw Error();
         sessionStorage.removeItem(pendingUpload);
         if (receipt.state === "missing") {
