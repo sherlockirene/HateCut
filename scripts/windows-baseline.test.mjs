@@ -310,3 +310,9 @@ test("独立语音配置使用共享的生产模型", () => {
   }
   expect(read("./native-speech/setup-windows-asr.ps1")).not.toContain("$lock.url");
 });
+
+test("Windows 和 macOS 使用同一网页服务回归脚本", () => {
+  for (const file of [".github/workflows/windows-baseline.yml", "scripts/test-contributor.sh"]) {
+    expect(readFileSync(new URL("../" + file, import.meta.url), "utf8")).toContain("node scripts/test-remote.mjs");
+  }
+});

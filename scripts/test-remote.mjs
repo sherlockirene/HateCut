@@ -2,7 +2,7 @@
 import { verifyUpload } from "./remote-upload.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -75,10 +75,20 @@ async function browserTest(url) {
     page.setDefaultTimeout(6500);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    // Also catch desktop IPC attempts whose rejected promises are handled by UI code.
+    page.on("console", msg => {
+      if (msg.text().startsWith("Unexpected desktop IPC:")) errors.push(msg.text());
+    });
     let notices = 0;
     page.on("websocket", socket => socket.on("framereceived", () => notices++));
     // Observe the real decoded signal in the output graph, not only the UI clock.
     await page.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = {
+        invoke(command) {
+          console.error("Unexpected desktop IPC: " + command);
+          return Promise.reject(new Error("Desktop IPC unavailable"));
+        },
+      };
       const connect = AudioBufferSourceNode.prototype.connect;
       AudioBufferSourceNode.prototype.connect = function (destination, ...args) {
         if (destination === this.context.destination) {
@@ -758,6 +768,9 @@ async function smoke() {
     assert.equal(Buffer.from(await (await send("source", key, clip)).arrayBuffer()).toString("ascii", 0, 4), "RIFF");
     assert.equal((await send("speech", key, { op: "models" })).status, 400);
     assert.equal((await send("speech", key, { op: "cues" })).status, 200);
+    const wave = await send("read", key, { op: "wave_info", assetId: target.assetId });
+    assert.equal(wave.status, 200);
+    assert.equal(typeof (await wave.json()).revision, "number");
     const peaks = await (await send("read", key, { op: "waveform", assetId: assets.assets[0].id, stream: 0 }, root.id)).json();
     assert(peaks.length > 0);
     const socket = new WebSocket(origin.replace("http:", "ws:") + "/events");
@@ -830,9 +843,12 @@ async function smoke() {
     assert.equal(exported.status, 200);
     assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
     const upload = body => fetch(origin + "/upload", { method: "POST", headers: { "x-hatecut": key }, body });
+    const uploads = () => readdirSync(folder).filter(name => name.startsWith("HateCut-upload-"));
     assert.equal((await upload("not audio")).status, 415);
+    assert.deepEqual(uploads(), []);
     const child = await verifyUpload(origin, key, readFileSync(process.env.HATECUT_TEST_SPEECH || input), send);
     assert(child.id && child.id !== root.id);
+    assert.equal(uploads().length, 1, "失败、断开与并发重试不应残留临时目录");
     const scoped = (route, body) => send(route, key, body, child.id);
     assert.equal((await scoped("document")).status, 200);
     assert.equal((await scoped("progress")).status, 200);

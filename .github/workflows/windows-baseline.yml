@@ -52,6 +52,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: >-
           pnpm exec vitest run src/platform/hostCapabilities.test.ts src/platform/componentUpdateFlow.test.tsx
+          src/platform/remoteMedia.test.ts src/platform/browserPlayback.test.ts
           src/features/editor/useEditorShortcuts.test.tsx src/platform/recentProjects.test.tsx
           src/features/projects/ProjectHome.test.tsx src/features/projects/storage/StorageDialog.test.tsx
           src/features/manuscript/speech/SpeechProgress.test.tsx src/features/manuscript/traces/DeletedAudio.test.tsx
@@ -152,6 +153,10 @@ jobs:
           }
           $bin >> $env:GITHUB_PATH
           "bin=$bin" >> $env:GITHUB_OUTPUT
+      - name: Test shared browser host with embedded frontend
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        timeout-minutes: 4
+        run: node scripts/test-remote.mjs src-tauri/target/debug/podcastctl.exe
       - name: Check missing tool and recovery without PATH
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         shell: pwsh

@@ -64,6 +64,9 @@ offline=("${clean[@]}" /usr/bin/sandbox-exec -p "$profile" cargo --offline)
 # Verify it still ran even as other integration tests are added or regrouped.
 grep -Eq '^test help_examples_round_trip_through_a_complete_local_edit \.\.\. ok$' "$tmp/result"
 
+# Reuse the integration-test CLI and isolated HOME for the browser host.
+"${clean[@]}" /usr/bin/sandbox-exec -p "$profile" node scripts/test-remote.mjs "$target/debug/podcastctl"
+
 # Check supported modes individually. Preview is an ARM diagnostic mode, not
 # a requirement on Intel. These are compile checks, not packaging or benchmarks.
 "${offline[@]}" check "${manifest[@]}" --all-targets --features startup-diagnostics
