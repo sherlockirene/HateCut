@@ -1,3 +1,4 @@
+import { NetworkComponentPanel } from "./NetworkComponentPanel";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   chooseComponentDirectory, openNativeReferenceModelLink, readOrSelectNativeProfiles, referenceModelLinks, requestComponent as request,
@@ -732,6 +733,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         </>}
       </details>}
       </>}
+      {!onReady && <NetworkComponentPanel />}
       <div className="component-bottom">
         {!unavailable && <button type="button" disabled={disabled} onClick={() => {
           if (windows) void request("list").then(setState).catch(report);

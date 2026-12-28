@@ -4,7 +4,7 @@ import { readRecentProjects, rememberRecentSource, sourcePrefix } from "../../pr
 import { projectName } from "../../projects/projectFiles";
 
 export type SharingOptions = {
-  path: string; projects: string[]; lan: boolean; address?: string; tunnel: string;
+  quick?: boolean; path: string; projects: string[]; lan: boolean; address?: string; tunnel: string;
 };
 
 export function previousOptions(link: RemoteLink): SharingOptions {
@@ -13,12 +13,14 @@ export function previousOptions(link: RemoteLink): SharingOptions {
   return {
     path: link.path, projects: [...new Set([...link.projects, ...link.imported])],
     lan, address: lan ? url.hostname : undefined,
-    tunnel: !lan && url.protocol === "https:" ? url.origin : "",
+    quick: link.quick,
+    tunnel: !link.quick && !lan && url.protocol === "https:" ? url.origin : "",
   };
 }
 
 export function useRemoteSharing(onChange: () => Promise<void>) {
   const [link, setLink] = useState<RemoteLink | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [syncError, setSyncError] = useState(false);
@@ -66,26 +68,31 @@ export function useRemoteSharing(onChange: () => Promise<void>) {
   }, [busy, poll]);
 
   async function change(options?: SharingOptions) {
-    generation.current++;
+    const request = ++generation.current;
+    setConnecting(Boolean(options?.quick));
     setBusy(true);
     setError("");
     try {
-      if (link) {
+      if (link || connecting) {
         await stopRemote();
-        setLink(options ? { ...link, remaining: 0, online: false } : null);
+        if (request !== generation.current) return;
+        setLink(options && link ? { ...link, remaining: 0, online: false } : null);
       }
       if (options) {
         const { path, projects, lan, tunnel, address } = options;
-        setLink(await startRemote(path, lan, tunnel, address, projects));
+        const next = await startRemote(path, lan, tunnel, address, projects, options.quick);
+        if (request !== generation.current) return;
+        setLink(next);
       }
       setSyncError(false);
     } catch (e) {
+      if (request !== generation.current) return;
       setError((e as Error)?.message || "无法更改共享，请检查项目、网络地址和端口。");
     } finally {
-      setBusy(false);
+      if (request === generation.current) { setBusy(false); setConnecting(false); }
     }
   }
   const state = error || syncError ? "error" : !link ? "idle" : !active ? "expired"
     : !link.paired ? "waiting" : link.online ? "online" : "paired";
-  return { link, busy, state, change, error: error || (syncError ? "正在重试同步共享状态…" : "") } as const;
+  return { link, busy, connecting, state, change, error: error || (syncError ? "正在重试同步共享状态…" : "") } as const;
 }

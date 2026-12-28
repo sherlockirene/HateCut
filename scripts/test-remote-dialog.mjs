@@ -50,8 +50,8 @@ try {
         if (cmd === "remote_stop") window.link = null;
         if (cmd === "remote_start") window.link = {
           ...args, qr: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/></svg>',
-          paired: false, remaining: 300, imported: [], fingerprint: "ab".repeat(32),
-          url: "https://192.168.1.14:3456/#test",
+          paired: false, remaining: 300, imported: [], fingerprint: args.quick ? "" : "ab".repeat(32),
+          url: args.quick ? "https://stub.trycloudflare.com/#test" : "https://192.168.1.14:3456/#test",
         };
         return structuredClone(window.link || null);
       } };
@@ -62,7 +62,7 @@ try {
     const dialog = page.locator("dialog");
     const click = name => dialog.getByRole("button", { name, exact: true }).click();
     await trigger.waitFor();
-    const neighbor = await page.locator("#neighbor").boundingBox();
+    let neighbor = await page.locator("#neighbor").boundingBox();
     async function check(state) {
       await page.locator('[data-sharing="' + state + '"]').waitFor();
       assert.deepEqual(await page.locator("#neighbor").boundingBox(), neighbor);
@@ -73,6 +73,9 @@ try {
     await check("idle");
     if (process.env.HATECUT_UI_PREVIEW) await dialog.screenshot({ path: process.env.HATECUT_UI_PREVIEW + theme + ".png" });
     await click("外网");
+    await dialog.getByText("开启外网访问").waitFor();
+    assert(await dialog.evaluate(el => el.clientWidth >= el.scrollWidth));
+    await click("自定义隧道");
     await dialog.getByLabel("隧道地址").fill("http://invalid/path");
     assert(await dialog.getByText("生成二维码").isDisabled());
     await click("局域网");
@@ -97,8 +100,21 @@ try {
     assert.deepEqual(await page.evaluate(() => window.calls.filter(c => ["remote_stop", "remote_start"].includes(c))),
       ["remote_start", "remote_stop", "remote_start"]);
     await page.setViewportSize({ width: 350, height: 470 });
+    neighbor = await page.locator("#neighbor").boundingBox();
     await dialog.locator("summary").last().click();
     assert(await dialog.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().bottom <= innerHeight));
+    await click("停止共享");
+    await click("外网");
+    await click("临时链接");
+    await click("开启外网访问");
+    await check("waiting");
+    assert.equal(await page.evaluate(() => window.link.quick), true);
+    assert.equal(await dialog.locator("img").count(), 1);
+    await page.evaluate(() => { window.link.reconnecting = true; });
+    await dialog.getByText(/正在重连/).waitFor();
+    assert.equal(await dialog.locator("img").count(), 0);
+    await page.evaluate(() => { window.link.reconnecting = false; });
+    await dialog.locator("img").waitFor();
     await click("停止共享");
     assert.deepEqual(errors, []);
     console.log(theme, "共享配置、搜索、扫码、换设备、断开、关闭恢复、窄窗及入口位置通过");

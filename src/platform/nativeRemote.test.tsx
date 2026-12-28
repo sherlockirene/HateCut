@@ -104,3 +104,52 @@ it("换设备失败后不再显示旧授权，可重试外网共享且保留已�
     });
   } finally { await panel.unmount(); }
 });
+
+it("临时外网换码不会复用旧域名，断线后可立即停止", async () => {
+  vi.useFakeTimers();
+  const panel = mountPanelFixture();
+  const link = { url: "https://test.trycloudflare.com/#test", fingerprint: "", qr: "<svg/>", paired: false,
+    remaining: 120, path: "", projects: [], imported: [], quick: true, reconnecting: false };
+  let active = false;
+  invoke.mockImplementation(async cmd => {
+    if (cmd === "remote_addresses") return [];
+    if (cmd === "remote_status") return active ? { ...link } : null;
+    if (cmd === "remote_start") { active = true; return link; }
+    if (cmd === "remote_stop") active = false;
+  });
+  try {
+    await panel.render(<RemoteDialog path="" onChange={async () => {}} />);
+    await act(async () => panel.click("网页访问"));
+    await act(async () => panel.click("外网"));
+    expect(panel.element.allText).toContain("Cloudflare");
+    await act(async () => panel.click("开启外网访问"));
+    await act(async () => panel.click("重新生成"));
+    expect(invoke).toHaveBeenLastCalledWith("remote_start", {
+      quick: true, path: "", projects: [], lan: false, address: undefined, tunnel: "",
+    });
+    link.reconnecting = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(panel.element.allText).toContain("正在重连");
+    await act(async () => panel.click("停止共享"));
+    expect(active).toBe(false);
+  } finally { await panel.unmount(); }
+});
+
+it("取消外网连接后拒绝迟到的二维码", async () => {
+  const panel = mountPanelFixture();
+  let resolveStart!: (value: unknown) => void;
+  const started = new Promise<unknown>(resolve => { resolveStart = resolve; });
+  invoke.mockImplementation(async cmd => {
+    if (cmd === "remote_addresses") return [];
+    if (cmd === "remote_status") return null;
+    if (cmd === "remote_start") return started;
+  });
+  try {
+    await panel.render(<RemoteDialog path="" onChange={async () => {}} />);
+    for (const label of ["网页访问", "外网", "开启外网访问", "取消连接"]) await act(async () => panel.click(label));
+    expect(invoke).toHaveBeenCalledWith("remote_stop");
+    await act(async () => resolveStart({ url: "https://stale.trycloudflare.com/#expired" }));
+    expect(panel.element.allText).not.toContain("stale.trycloudflare.com");
+    expect(panel.element.allText).toContain("开启外网访问");
+  } finally { await panel.unmount(); }
+});

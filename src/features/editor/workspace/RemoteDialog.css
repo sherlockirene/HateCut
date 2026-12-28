@@ -118,3 +118,11 @@ dialog.remote-dialog .remote-stop:hover:enabled { background: var(--confirmation
   .remote-dialog[open] section { animation: sharing-reveal 160ms ease-out; }
 }
 @keyframes sharing-reveal { from { opacity: 0; transform: translateY(4px); } }
+
+.remote-dialog .remote-network {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-panel);
+}
+
+.remote-dialog .remote-network p { margin: 6px 0 0; }

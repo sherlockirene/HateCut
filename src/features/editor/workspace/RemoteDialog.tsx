@@ -41,9 +41,10 @@ type Props = { path: string; onChange(): Promise<void>; onOpen?(id: string): voi
 
 export function RemoteDialog({ path, onChange, onOpen }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { link, change, state, busy, error } = useRemoteSharing(onChange);
+  const { link, change, state, busy, connecting, error } = useRemoteSharing(onChange);
   const [addresses, setAddresses] = useState<string[]>([]);
   const [address, setAddress] = useState("");
+  const [custom, setCustom] = useState(false);
   const [tunnel, setTunnel] = useState("");
   const [mode, setMode] = useState<"lan" | "tunnel" | "local">("lan");
   const [options, setOptions] = useState<string[]>([]);
@@ -58,7 +59,8 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
   const lan = mode === "lan";
   const local = mode === "local";
   const expired = link?.remaining === 0;
-  const invalid = mode === "tunnel" && !/^https:\/\/[^/?#@\s]+\/?$/i.test(tunnel.trim());
+  const quick = mode === "tunnel" && !custom;
+  const invalid = mode === "tunnel" && custom && !/^https:\/\/[^/?#@\s]+\/?$/i.test(tunnel.trim());
   function open() {
     dialog.current?.showModal();
     setQuery("");
@@ -81,7 +83,12 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
       <header><h2>网页访问</h2>
         <button aria-label="关闭窗口" onClick={() => dialog.current?.close()}><X size={17} /></button>
       </header>
-      {!link || !previous ? <>
+      {connecting ? <section className="remote-hero" role="status">
+        <RefreshCw size={28} aria-hidden />
+        <h3>正在开启外网访问</h3>
+        <p>首次使用会下载并校验 cloudflared，然后检查公网连接。可以关闭窗口，稍后回来扫码。</p>
+        <button className="remote-stop" onClick={() => change()}>取消连接</button>
+      </section> : !link || !previous ? <>
         <p>在手机或另一台电脑上继续剪辑</p>
         <div className="remote-tabs" role="group" aria-label="访问方式">
           <button aria-pressed={lan} onClick={() => setMode("lan")}><Wifi size={15} />局域网</button>
@@ -112,35 +119,47 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
             </select></label>
           </details>
         </> : local ? <p>仅允许这台电脑的浏览器访问。</p> : <>
+          <div className="remote-tabs" role="group" aria-label="外网连接方式">
+            <button aria-pressed={!custom} onClick={() => setCustom(false)}>临时链接</button>
+            <button aria-pressed={custom} onClick={() => setCustom(true)}>自定义隧道</button>
+          </div>
+          {quick ? <div className="remote-network">
+            <strong>Cloudflare 临时隧道 · 试用</strong>
+            <p>无需账号或域名。首次开启会下载官方组件，音频和文稿经 Cloudflare 转发。</p>
+            <p>请保持电脑联网且不休眠。仅向可信设备分享，停止后链接失效。</p>
+          </div> : <>
           <div className="remote-row"><code>http://127.0.0.1:8765</code>
             <CopyButton text="http://127.0.0.1:8765" label="复制地址" /></div>
           <p>将已启用身份验证的 HTTPS 隧道指向上方地址。</p>
           <input type="url" aria-label="隧道地址" placeholder="https://edit.example.com" value={tunnel}
             onChange={e => setTunnel(e.target.value)} />
           {invalid && tunnel && <p role="alert">请输入 HTTPS 根地址，不能带路径、账号或参数。</p>}
+          </>}
         </>}
         <button className="remote-primary" disabled={busy || invalid || (lan && !address)} onClick={() => change({
-          path, projects: selected, lan, address: lan ? address : undefined, tunnel: mode === "tunnel" ? tunnel.trim() : "",
-        })}>{local ? "生成本机链接" : "生成二维码"}</button>
+          quick, path, projects: selected, lan, address: lan ? address : undefined, tunnel: mode === "tunnel" && custom ? tunnel.trim() : "",
+        })}>{quick ? "开启外网访问" : local ? "生成本机链接" : "生成二维码"}</button>
       </> : <section key={link.url}>
         <div className="remote-hero">
           {expired || link.paired ? <MonitorSmartphone size={42} strokeWidth={1.4} /> : null}
-          <h3>{expired ? link.paired ? "共享已结束" : "链接已过期" : link.paired ? "设备已配对"
-            : previous.lan || previous.tunnel ? "扫码开始剪辑" : "在本机浏览器中打开"}</h3>
-          {!expired && !link.paired && <>
+          {link.quick && <p>Cloudflare 临时隧道</p>}
+          <h3>{link.quick && expired ? "外网访问已结束" : link.reconnecting && !expired ? "外网连接中断，正在重连…" : expired ? link.paired ? "共享已结束" : "链接已过期" : link.paired ? "设备已配对"
+            : previous.lan || previous.tunnel || previous.quick ? "扫码开始剪辑" : "在本机浏览器中打开"}</h3>
+          {!expired && !link.reconnecting && !link.paired && <>
             {previous.lan && <p>请使用同一局域网内的设备扫码</p>}
             {link.url.startsWith("https://") && <img width="208" height="208" alt="网页访问二维码"
               src={"data:image/svg+xml;base64," + btoa(link.qr)} />}
           </>}
           {!expired && <p>{link.paired ? link.online ? "项目实时连接中" : "暂无项目实时连接" : "一次性链接"} · 剩余 <Remaining seconds={link.remaining} /></p>}
           <div className="remote-actions">
-            {!expired && !link.paired && <CopyButton text={link.url} label="复制链接" />}
+            {!expired && !link.reconnecting && !link.paired && <CopyButton text={link.url} label="复制链接" />}
             <button disabled={busy} onClick={() => change(previous)}>
               <RefreshCw size={14} />{link.paired && !expired ? "更换设备" : "重新生成"}</button>
           </div>
         </div>
+        {link.quick && !expired && <p>请保持电脑联网。长时间断开后需重新生成链接。</p>}
         {link.paired && !expired && <p>更换设备将立即撤销原设备的访问权限。</p>}
-        <details><summary>{previous.lan ? "局域网" : previous.tunnel ? "外网" : "本机"} · {shared.length ? "已共享 " + shared.length + " 个项目" : "仅上传新录音"}</summary>
+        <details><summary>{previous.lan ? "局域网" : previous.tunnel || previous.quick ? "外网" : "本机"} · {shared.length ? "已共享 " + shared.length + " 个项目" : "仅上传新录音"}</summary>
           <code>{new URL(link.url).origin}</code>
           {shared.map(file => <p key={file} title={file}>{projectName(file)}</p>)}
         </details>
