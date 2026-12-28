@@ -164,6 +164,14 @@ fn unknown_command() -> Error {
 
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
+    if action == ("remote", "cloudflare") {
+        return podcast_desktop_lib::components::cloudflare::action(
+            args.flags
+                .get("--mode")
+                .map(String::as_str)
+                .unwrap_or("status"),
+        );
+    }
     if action == ("remote", "serve") {
         let path = Path::new(args.required("--project")?).to_owned();
         let lan = match args.flags.get("--mode").map(String::as_str) {

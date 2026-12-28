@@ -143,6 +143,7 @@ pub fn run() {
         .manage(playback::Transport::default())
         .invoke_handler(tauri::generate_handler![
             remote::remote_addresses,
+            components::cloudflare::cloudflare_component,
             remote::remote_start,
             remote::remote_stop,
             remote::remote_status,
