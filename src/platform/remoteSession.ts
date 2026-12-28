@@ -34,7 +34,7 @@ export async function request(path: string, route: string, data?: unknown, signa
   if (!response.ok) {
     const details = response.headers.get("content-type")?.includes("application/json")
       ? await response.json().catch(() => null) : null;
-    throw remoteFailure(response.status, path, details);
+    throw Object.assign(remoteFailure(response.status, path, details), { status: response.status });
   }
   return response;
 }

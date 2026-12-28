@@ -14,23 +14,99 @@ pub(super) async fn export(
     Extension(s): Extension<Shared>,
     Json(revision): Json<u64>,
 ) -> Http<Response> {
+    stream(render(s, revision).await?)
+}
+
+pub(super) struct Download {
+    id: String,
+    created: Instant,
+    file: std::fs::File,
+}
+
+impl Download {
+    fn valid(&self, id: &str) -> bool {
+        self.id == id && self.created.elapsed().as_secs() < 60
+    }
+}
+
+#[test]
+fn download_expires_before_collection() {
+    let mut ticket = Download {
+        id: "once".into(),
+        created: Instant::now(),
+        file: tempfile::tempfile().unwrap(),
+    };
+    assert!(ticket.valid("once"));
+    assert!(!ticket.valid("other"));
+    ticket.created -= std::time::Duration::from_secs(60);
+    assert!(!ticket.valid("once"));
+}
+
+pub(super) async fn ticket(
+    State(root): State<Shared>,
+    Extension(s): Extension<Shared>,
+    Json(revision): Json<u64>,
+) -> Http<String> {
+    let file = render(s, revision).await?;
+    let id = token()?;
+    let mut pending = root.download.lock().unwrap();
+    if pending.is_some() {
+        return Err(StatusCode::TOO_MANY_REQUESTS.into());
+    }
+    *pending = Some(Download {
+        id: id.clone(),
+        created: Instant::now(),
+        file,
+    });
+    let weak = Arc::downgrade(&root);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        if let Some(root) = weak.upgrade() {
+            root.download
+                .lock()
+                .unwrap()
+                .take_if(|d| d.created.elapsed().as_secs() >= 60);
+        }
+    });
+    Ok(id)
+}
+
+pub(super) async fn download(
+    State(root): State<Shared>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Http<Response> {
+    let download = root
+        .download
+        .lock()
+        .unwrap()
+        .take_if(|d| root.valid() && d.valid(&id))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    stream(download.file)
+}
+
+async fn render(s: Shared, revision: u64) -> Http<std::fs::File> {
     let permit = s
         .export
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let file = work(move || {
+    work(move || {
         let _permit = permit;
         let dir = tempfile::tempdir().map_err(|_| IO)?;
         let path = dir.path().join("HateCut.wav");
         s.store()?.timeline_render(revision, None, &path)?;
         Ok(std::fs::File::open(path).map_err(|_| IO)?)
     })
-    .await?;
+    .await
+}
+
+fn stream(file: std::fs::File) -> Http<Response> {
+    let size = file.metadata().map_err(|_| IO)?.len().to_string();
     let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file));
     Ok((
         [
             ("content-type", "audio/wav"),
+            ("content-length", size.as_str()),
             ("content-disposition", "attachment; filename=HateCut.wav"),
         ],
         Body::from_stream(stream),

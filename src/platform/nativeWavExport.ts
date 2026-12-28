@@ -18,16 +18,17 @@ export function exportTimelineWav(path: string, revision: number, output: string
       if (error instanceof DOMException && error.name === "AbortError") return;
       throw error;
     }
-    const response = await request(path, "export", revision, AbortSignal.timeout(1800000));
-    if (file && response.body) {
+    const response = await request(path, file ? "export" : "download", revision, AbortSignal.timeout(1800000));
+    if (file) {
+      if (!response.body) throw Error("导出音频为空。");
       await response.body.pipeTo(await file.createWritable());
       return;
     }
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(await response.blob());
+    link.href = "/download/" + encodeURIComponent(await response.text());
     link.download = output;
     link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+
   })();
   return invoke<void>("timeline_export", { path, revision, output });
 }

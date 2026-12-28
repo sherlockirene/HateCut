@@ -82,3 +82,20 @@ it("音频仍被挂起时不能报告正在播放", async () => {
   expect(request).not.toHaveBeenCalled();
   expect(status(1)?.error).toMatchObject({ message: expect.stringContaining("播放") });
 });
+
+it("弱网首次断开后重取同一片段，只播放一次", async () => {
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await run(70);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1), { timeout: 1800 });
+  expect(request.mock.calls[1][2]).toEqual(request.mock.calls[0][2]);
+});
+
+it("停止时取消等待中的重试", async () => {
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await run(71);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  stop(71);
+  await new Promise(resolve => setTimeout(resolve, 450));
+  expect(request).toHaveBeenCalledOnce();
+  expect(play).not.toHaveBeenCalled();
+});

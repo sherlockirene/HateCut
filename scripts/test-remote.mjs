@@ -95,9 +95,16 @@ async function browserTest(url) {
         return connect.call(this, destination, ...args);
       };
     });
+    let progressAttempts = 0;
+    await page.route("**/progress", route => ++progressAttempts === 1 ? route.abort("connectionreset") : route.continue());
     await page.goto(url);
     await page.locator(".project-name").first().tap();
     const body = page.locator(".ProseMirror");
+    await body.waitFor();
+    const fresh = page.waitForResponse(response => response.url().endsWith("/progress") && response.ok());
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await fresh;
+    assert(progressAttempts >= 2);
     if (longForm) {
       await body.locator(".piece").last().waitFor({ state: "attached" });
       await page.getByRole("button", { name: "展开波形" }).tap();
@@ -147,6 +154,21 @@ async function browserTest(url) {
         assert(final.text.startsWith("第306句") && final.y >= final.header && final.y < final.bottom, JSON.stringify(final));
       }
       assert.deepEqual(await page.evaluate(() => window.mismatches), []);
+      const windows = [];
+      await page.route("**/preview", async route => {
+        windows.push(route.request().postDataJSON());
+        if (windows.length === 1) return route.abort("connectionreset");
+        await new Promise(resolve => setTimeout(resolve, 450));
+        await route.continue();
+      });
+      await page.locator(".transport-play").tap();
+      await page.waitForFunction(() => window.audioSignal, null, { timeout: 12000 });
+      await page.waitForTimeout(7000);
+      assert.deepEqual(windows[0], windows[1]);
+      assert(windows.some(range => range.start === windows[0].end));
+      assert(windows.every(range => range.end - range.start <= 6000000));
+      await page.getByLabel("暂停播放", { exact: true }).tap();
+      console.log("半小时素材断线重试、延迟预取和跨分段播放通过");
       assert.deepEqual(errors, []);
       console.log("半小时长文稿触摸和鼠标拖动、逐次时间与正文匹配、松手定位通过");
       return;
@@ -187,10 +209,14 @@ async function browserTest(url) {
       await page.waitForFunction(() => document.querySelector(".editor-manuscript").clientWidth >= innerWidth - 8);
       await pane.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
       const before = await pane.boundingBox();
-      for (const name of ["显示侧栏", "剪辑痕迹总览"]) {
+      for (const name of ["显示侧栏", "语音核对"]) {
         await page.getByRole("button", { name, exact: true }).tap();
         const drawer = page.locator("dialog.editor-drawer[open]");
         await drawer.waitFor({ timeout: 1300 });
+        if (name === "语音核对") {
+          await drawer.getByRole("tab", { name: "剪辑痕迹" }).tap();
+          await drawer.getByRole("tab", { name: "语音核对" }).tap();
+        }
         assert.deepEqual(await pane.boundingBox(), before);
         await drawer.getByRole("button", { name: "关闭面板" }).tap();
         await drawer.waitFor({ state: "hidden" });
@@ -281,6 +307,22 @@ async function browserTest(url) {
     await checkDock(".selection-dock");
     await page.locator(".mark-form").getByText("取消", { exact: true }).tap();
     await page.getByLabel("显示侧栏").tap();
+    await page.getByRole("tab", { name: "素材" }).tap();
+    await page.locator(".library-asset summary").first().tap();
+    assert.equal(await page.locator(".library-track-drag").count(), 6);
+    assert.equal(await page.locator(".asset-list [draggable=true]").count(), 0);
+    assert.equal(await page.getByLabel("添加素材或项目").count(), 0);
+    const trackMenu = page.locator(".library-track-menu > summary").last();
+    assert((await trackMenu.boundingBox()).width >= 44);
+    assert((await page.locator(".library-track-drag").last().boundingBox()).height >= 44);
+    await trackMenu.tap();
+    await page.locator(".library-track-menu[open] button").first().waitFor();
+    await trackMenu.tap();
+    const source = page.waitForRequest(r => r.url().endsWith("/source"));
+    await page.locator(".library-track-drag").last().tap();
+    assert.equal((await source).postDataJSON().stream, 5);
+    await page.waitForFunction(() => document.querySelector(".asset-list audio")?.readyState >= 2);
+    await page.locator(".asset-list audio").evaluate(audio => audio.pause());
     await page.getByLabel("关闭面板").tap();
     assert.deepEqual(await body.locator("[data-selected-id]").allTextContents(), ["丙"]);
     await page.touchscreen.tap(180, 265);
@@ -673,7 +715,16 @@ async function smoke() {
     execFileSync(cli, ["--project", extra, "project", "create"], { timeout: 20000 });
     writeFileSync(projects, JSON.stringify([extra, project, extra]));
     const library = lan || process.env.HATECUT_BROWSER_DRIVER ? [] : ["--input", projects];
-    server = spawn(cli, [...args, "remote", "serve", "--mode", lan ? "lan" : "local", ...library], { timeout: 150000 });
+    const env = { ...process.env };
+    const recoveryConfig = env.HATECUT_TEST_SPEECH && env.HATECUT_TEST_RECOVERY === "1"
+      ? readFileSync(env.PODCAST_SPEECH_CONFIG, "utf8") : undefined;
+    if (recoveryConfig) {
+      const broken = JSON.parse(recoveryConfig);
+      broken.transcribe.program = join(folder, "missing-worker");
+      env.PODCAST_SPEECH_CONFIG = join(folder, "recovery.json");
+      writeFileSync(env.PODCAST_SPEECH_CONFIG, JSON.stringify(broken));
+    }
+    server = spawn(cli, [...args, "remote", "serve", "--mode", lan ? "lan" : "local", ...library], { timeout: 150000, env });
     const lines = createInterface({ input: server.stdout });
     const [line] = await Promise.race([once(lines, "line"), once(server, "exit").then(() => { throw Error("服务提前退出"); })]);
     assert.equal(JSON.parse(line).ok, true, JSON.parse(line).error?.message);
@@ -701,6 +752,12 @@ async function smoke() {
     assert.equal((await send("document", key, undefined, "unknown")).status, 403);
     const assets = await (await send("read", key, { op: "assets", known: -1 }, root.id)).json();
     assert(!JSON.stringify(assets).includes(folder));
+    const target = { assetId: assets.assets[0].id, stream: 0 };
+    const clip = { ...target, startUs: 0, endUs: 1000000, review: false };
+    assert.equal((await send("source", key, { ...clip, endUs: 21000000 })).status, 400);
+    assert.equal(Buffer.from(await (await send("source", key, clip)).arrayBuffer()).toString("ascii", 0, 4), "RIFF");
+    assert.equal((await send("speech", key, { op: "models" })).status, 400);
+    assert.equal((await send("speech", key, { op: "cues" })).status, 200);
     const peaks = await (await send("read", key, { op: "waveform", assetId: assets.assets[0].id, stream: 0 }, root.id)).json();
     assert(peaks.length > 0);
     const socket = new WebSocket(origin.replace("http:", "ws:") + "/events");
@@ -735,6 +792,7 @@ async function smoke() {
     assert.equal(await (await take()).text(), "mine");
     assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);
     assert.equal((await edit(receipt.revision, { op: "undo" })).status, 423);
+    assert.equal((await send("speech", key, { op: "pause", ...target })).status, 423);
     assert.equal(await (await send("lease", key, "take")).text(), "mine");
     assert.notEqual((await edit(doc.revision, { op: "undo", operationId })).status, 200);
     assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);
@@ -757,6 +815,17 @@ async function smoke() {
     assert.equal((await edit(redone.revision, { op: "command", command: { op: "restore_delete", deleteId: redone.editTraces.find(t => t.kind === "delete").deleteId } })).status, 200);
     assert.equal((await read()).words.length, 2);
     console.log("试听、精确删除、拒绝旧版本、撤销、重做、恢复通过");
+    assert.equal((await send("speech", key, { op: "pause", ...target })).status, 200);
+    assert.equal((await send("speech", key, { op: "resume", ...target })).status, 200);
+    assert.equal((await send("speech", key, { op: "retry_failed", ...target })).status, 200);
+    const ticket = await (await send("download", key, (await read()).revision)).text();
+    assert.match(ticket, /^[a-f0-9]{64}$/);
+    const urlForDownload = origin + "/download/" + ticket;
+    assert.equal((await fetch(urlForDownload + "0")).status, 404);
+    const downloaded = await fetch(urlForDownload);
+    assert.equal(downloaded.status, 200);
+    assert.equal(Buffer.from(await downloaded.arrayBuffer()).toString("ascii", 0, 4), "RIFF");
+    assert.equal((await fetch(urlForDownload)).status, 404);
     const exported = await send("export", key, (await read()).revision);
     assert.equal(exported.status, 200);
     assert.equal(Buffer.from(await exported.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
@@ -769,11 +838,34 @@ async function smoke() {
     assert.equal((await scoped("progress")).status, 200);
     if (process.env.HATECUT_TEST_SPEECH) {
       const deadline = Date.now() + 90000;
+      let controlled = false, retried = false;
       for (;;) {
         const progress = await (await scoped("progress")).json();
+        if (!controlled && progress.jobs.length) {
+          const { assetId, stream } = progress.jobs[0];
+          const control = op => scoped("speech", { op, assetId, stream });
+          const paused = await (await control("pause")).json();
+          assert(paused.some(job => job.assetId === assetId && job.stream === stream && job.paused));
+          const resumed = await (await control("resume")).json();
+          assert(resumed.some(job => job.assetId === assetId && job.stream === stream && !job.paused));
+          controlled = true;
+          continue;
+        }
         if (progress.state !== "running") {
+          assert(controlled);
           assert.equal(progress.state, "done");
-          assert(progress.jobs.every(job => !job.failed));
+          if (recoveryConfig && !retried) {
+            const failed = progress.jobs.find(job => job.transcription.failed);
+            assert(failed, JSON.stringify(progress));
+            assert(!JSON.stringify(progress).includes(folder));
+            writeFileSync(env.PODCAST_SPEECH_CONFIG, recoveryConfig);
+            const retry = await scoped("speech", { op: "retry_failed", assetId: failed.assetId, stream: failed.stream });
+            assert.equal(retry.status, 200);
+            retried = true;
+            console.log("模拟语音程序缺失，恢复配置后在同一工程重试");
+            continue;
+          }
+          assert(progress.jobs.every(job => !job.failed), JSON.stringify(progress));
           break;
         }
         assert(Date.now() < deadline, "语音任务超时");

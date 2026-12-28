@@ -24,10 +24,20 @@ type WaveformPeaks = [assetId: string, stream: number, peaks: number[]];
 export function readEditorWaveforms(path: string, session: number, tracks: WaveformTarget[],
   onPeaks: (value: WaveformPeaks) => void) {
   if (remote) return (async () => {
-    for (const [assetId, streams] of tracks) for (const stream of streams) {
-      const peaks = await json<number[]>(path, "read", { op: "waveform", assetId, stream });
-      onPeaks([assetId, stream, peaks]);
+    const queue = tracks.flatMap(([assetId, streams]) => streams.map(stream => ({ assetId, stream }))).values();
+    let failure: unknown;
+    async function load() {
+      for (const { assetId, stream } of queue) {
+        try {
+          const peaks = await json<number[]>(path, "read", { op: "waveform", assetId, stream });
+          onPeaks([assetId, stream, peaks]);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
     }
+    await Promise.all([load(), load()]);
+    if (failure) throw failure;
   })();
   const events = new Channel<WaveformPeaks>();
   events.onmessage = onPeaks;

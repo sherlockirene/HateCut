@@ -45,6 +45,7 @@ struct Access {
     speech: Mutex<&'static str>,
     render: Arc<tokio::sync::Semaphore>,
     upload: Arc<tokio::sync::Semaphore>,
+    download: Mutex<Option<transfer::Download>>,
     export: Arc<tokio::sync::Semaphore>,
     changed: Arc<AtomicBool>,
     start: Instant,
@@ -139,12 +140,14 @@ fn routes(s: Shared) -> Router {
         .route("/source", post(read::source))
         .route("/read", post(read::read))
         .route("/join", post(edit::join))
+        .route("/download", post(transfer::ticket))
         .route("/export", post(transfer::export))
         .route("/upload", post(transfer::upload))
         .route("/upload-status", post(upload_receipt::status))
         .route("/speech", post(speech::action))
         .route("/progress", get(transfer::progress))
         .route_layer(axum::middleware::from_fn_with_state(s.clone(), authorize))
+        .route("/download/{id}", get(transfer::download))
         .route("/pair", post(pair))
         .route("/events", get(library::events))
         .fallback(get(web_asset))
@@ -231,6 +234,7 @@ impl Server {
             speech: Mutex::new("idle"),
             render: Arc::new(tokio::sync::Semaphore::new(2)),
             upload: Arc::new(tokio::sync::Semaphore::new(2)),
+            download: Default::default(),
             export: Arc::new(tokio::sync::Semaphore::new(1)),
             changed: Arc::new(false.into()),
             start: Instant::now(),

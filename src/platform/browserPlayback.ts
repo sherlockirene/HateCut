@@ -84,6 +84,23 @@ export function clearBrowserAudio() {
   try { restoreSession?.(); } finally { restoreSession = undefined; }
 }
 
+async function fetchChunk(path: string, range: object, signal: AbortSignal) {
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    try {
+      const res = await request(path, "preview", range, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
+      return { res, bytes: await res.arrayBuffer() };
+    } catch (error) {
+      signal.throwIfAborted();
+      const status = (error as { status?: number })?.status;
+      const transient = error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError")
+        || [408, 429, 502, 503, 504].includes(status ?? 0);
+      if (!transient || attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, attempt ? 700 : 200));
+    }
+  }
+}
+
 async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end: number, signal: AbortSignal) {
   const { path, request: plan } = input;
   const compressed = plan.endUs == null && !!document.createElement("audio").canPlayType("audio/ogg; codecs=opus");
@@ -91,9 +108,7 @@ async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end
   const hit = buffers.get(key);
   if (hit) return hit;
   const decode = async (opus: boolean): Promise<AudioBuffer> => {
-    const res = await request(path, "preview", { revision: plan.revision, start, end, compressed: opus },
-      AbortSignal.any([signal, AbortSignal.timeout(20000)]));
-    const bytes = await res.arrayBuffer();
+    const { res, bytes } = await fetchChunk(path, { revision: plan.revision, start, end, compressed: opus }, signal);
     signal.throwIfAborted();
     let buffer: AudioBuffer;
     try {
@@ -120,10 +135,13 @@ async function schedule(ctx: AudioContext, input: StartPlayback, output: Output,
   if (signal.aborted) return;
   let head = input.request.startUs;
   let next = 0;
+  let lead = 6;
   while (head < limit && !signal.aborted) {
     const end = Math.min(limit, head + windowUs);
+    const started = performance.now();
     const buffer = await chunk(ctx, input, head, end, signal);
     if (signal.aborted) return;
+    lead = Math.min(12, Math.max(6, lead * .9, (performance.now() - started) / 500));
     const node = ctx.createBufferSource();
     node.buffer = buffer;
     node.connect(ctx.destination);
@@ -142,7 +160,7 @@ async function schedule(ctx: AudioContext, input: StartPlayback, output: Output,
     };
     next = when + (end - head) / 1e6;
     head = end;
-    while (!signal.aborted && head < limit && ctx.currentTime < next - 3) await new Promise(resolve => setTimeout(resolve, 80));
+    while (!signal.aborted && head < limit && ctx.currentTime < next - lead) await new Promise(resolve => setTimeout(resolve, 80));
   }
 }
 

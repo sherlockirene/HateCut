@@ -18,6 +18,7 @@ impl Access {
             changed: self.changed.clone(),
             render: self.render.clone(),
             upload: self.upload.clone(),
+            download: Default::default(),
             export: self.export.clone(),
             child: Default::default(),
             lease: Default::default(),
