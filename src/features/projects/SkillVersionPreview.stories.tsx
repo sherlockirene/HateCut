@@ -4,7 +4,7 @@ import { mockHomePreviewCommands } from "../../platform/homeStorybook";
 import { useMemo, useRef } from "react";
 import { codexReadyMessage } from "../agent-guide/guideStages";
 import { AppearanceProvider } from "../../shared/theme/AppearanceControl";
-import type { SkillVersionStatus } from "../../platform/nativeEditorHandoff";
+import type { IntegrationStatus, SkillVersionStatus } from "../../platform/nativeEditorHandoff";
 import ProjectHome from "./ProjectHome";
 
 type Scenario = SkillVersionStatus["state"];
@@ -24,16 +24,22 @@ const projects = [
   { id: "synthetic-radio", name: "合成演示 · 周末电台", updated: Date.UTC(2026, 11, 4, 8), cacheBytes: 4 * 1024 ** 2, linked: true },
 ];
 
-function SkillVersionPreview({ scenario, directoryExists, canMigrate }: { scenario: Scenario; directoryExists?: boolean; canMigrate?: boolean }) {
+function SkillVersionPreview({ scenario, directoryExists, canMigrate, component }: { component?: "ready" | "outdated" | "modified"; scenario: Scenario; directoryExists?: boolean; canMigrate?: boolean }) {
   const state = useRef<SkillVersionStatus>({ ...fixture(scenario, directoryExists), canMigrate });
   const actions = useMemo(() => ({
     check: async () => state.current,
+    inspect: component && (async (): Promise<IntegrationStatus> => ({
+      channel: "release", skill: { ...state.current, channel: "release" },
+      connected: component === "ready", compatible: component === "ready", needsSync: component !== "ready",
+      cli: { state: component === "ready" ? "current" : component, installedVersion: "0.1.34", bundledVersion: "0.1.35" },
+      speechWorker: "current", media: "current",
+    })),
     open: async () => "预览：将打开安装 Skill 的根目录。",
     restore: async () => {
       state.current = fixture("current");
       return { status: state.current, backupPath: "示意位置 / Skill 备份 / podcast-edit" };
     },
-  }), []);
+  }), [component]);
   return <AppearanceProvider>
     <ProjectHome projects={projects} onImport={() => {}} onPick={async () => {}} onTryExample={async () => {}}
       skillVersion={actions}
@@ -52,6 +58,19 @@ const meta = {
 } satisfies Meta<typeof SkillVersionPreview>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const Healthy: Story = { name: "组件已就绪", args: { scenario: "current", component: "ready" } };
+export const Protected: Story = { name: "CLI 本机修改", args: { scenario: "current", component: "modified" } };
+export const Upgrade: Story = {
+  name: "升级后待同步",
+  args: { scenario: "current", component: "outdated" },
+  parameters: { themes: { themeOverride: "浅色" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "查看 Codex 剪辑 Skill 版本" }));
+    await expect(await canvas.findByRole("button", { name: "同步本版组件" })).toBeVisible();
+  },
+};
 
 export const Update: Story = { name: "可更新", args: { scenario: "update" } };
 export const Current: Story = { name: "已是本版", args: { scenario: "current" } };

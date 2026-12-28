@@ -142,6 +142,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
       return true;
     } catch (failure) {
       setFeedback({ error: true, text: projectError(failure) });
+      if (codexReady && skillVersion) throw failure;
       return false;
     } finally {
       setBusy(false);

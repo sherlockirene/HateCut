@@ -22,7 +22,7 @@
 }
 
 .skill-version-control .skill-version-sheet {
-  width: min(268px, calc(100vw - 24px));
+  width: min(310px, calc(100vw - 24px));
   padding: 13px 15px;
   font: 12px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
 }
@@ -33,7 +33,7 @@
 
 .skill-version-rows {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: baseline;
   gap: 7px 14px;
   margin: 0;
@@ -121,3 +121,37 @@
     background: var(--accent-text);
   }
 }
+
+.skill-version-header,
+.skill-version-header strong,
+.skill-version-header button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.skill-version-header {
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--surface-hover);
+}
+
+.skill-version-header strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.skill-version-header span {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.skill-version-control[data-attention] .project-connect-codex svg {
+  color: var(--accent-text);
+}
+
+.skill-version-note, .skill-version-rows dd { overflow-wrap: anywhere; }
+.skill-version-header button:focus-visible { outline: 2px solid var(--text-muted); }

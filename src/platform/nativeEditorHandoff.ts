@@ -18,6 +18,7 @@ export function readCodexIntegration() {
 
 export type SkillVersionStatus = {
   channel?: Channel;
+  upgradeNote?: string;
   state: "missing" | "current" | "update" | "unrecorded" | "modified" | "newer";
   installedVersion?: string | null;
   bundledVersion: string;
@@ -32,6 +33,10 @@ export async function guideSkillName() {
   if (!isTauri()) return "$podcast-edit";
   const { channel } = await readEditorSkillVersion();
   return channel === "development" ? "$podcast-edit-dev" : "$podcast-edit";
+}
+
+export function prepareCodexIntegration() {
+  return invoke<SkillVersionStatus>("prepare_codex_integration");
 }
 
 export function readEditorSkillVersion() {

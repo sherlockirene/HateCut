@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Plug } from "lucide-react";
+import { integrationAction } from "./integrationAction";
+import { CheckCircle2, RefreshCw, Plug, CircleAlert } from "lucide-react";
 import type { IntegrationStatus, SkillVersionStatus, SkillVersionRestore } from "../../platform/nativeEditorHandoff";
 import "./SkillVersionPopover.css";
 
 export type SkillVersionActions = {
+  prepare?(): Promise<SkillVersionStatus>;
   inspect?(): Promise<IntegrationStatus>;
   check(): Promise<SkillVersionStatus>;
   open(): Promise<void | string>;
@@ -31,22 +33,28 @@ export function SkillVersionPopover({ actions, install, disabled }: {
   install(ticket: string): Promise<boolean>;
   disabled?: boolean;
 }) {
+  const [upgrade, setUpgrade] = useState("");
   const [integration, setIntegration] = useState<IntegrationStatus>();
   const [version, setVersion] = useState<SkillVersionStatus>();
   const [error, setError] = useState("");
   const [backup, setBackup] = useState("");
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState("");
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string>();
   const sheet = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const sequence = useRef(0);
+  const preparation = useRef<Promise<SkillVersionStatus> | undefined>(undefined);
   const id = useId();
   const state = version?.state;
   const canMigrate = state === "unrecorded" && version?.canMigrate;
   const missing = state === "missing";
+  const action = integrationAction(version, integration);
+  const protectedFiles = integration?.cli.state === "modified" || integration?.media === "modified";
+  const ready = integration?.connected;
+  const attention = Boolean(error || (upgrade && !ready) || integration?.needsSync);
   const busy = Boolean(disabled || checking || writing);
 
   const refresh = useCallback(async (preserveError = false, full = true) => {
@@ -55,8 +63,10 @@ export function SkillVersionPopover({ actions, install, disabled }: {
     if (!preserveError) setError("");
     try {
       const result = full && actions.inspect ? await actions.inspect() : undefined;
-      const status = result?.skill ?? await actions.check();
+      const status = result?.skill ?? await (!full && actions.prepare
+        ? (preparation.current ??= actions.prepare()) : actions.check());
       if (token === sequence.current) {
+        if (!full) setUpgrade(status.upgradeNote ?? "");
         setIntegration(result);
         setVersion(status);
       }
@@ -69,7 +79,7 @@ export function SkillVersionPopover({ actions, install, disabled }: {
     } finally {
       if (token === sequence.current) setChecking(false);
     }
-  }, [actions.check, actions.inspect]);
+  }, [actions.check, actions.inspect, actions.prepare]);
 
   useEffect(() => {
     void refresh(false, false);
@@ -80,7 +90,7 @@ export function SkillVersionPopover({ actions, install, disabled }: {
     const card = sheet.current;
     const bounds = button.current?.getBoundingClientRect();
     if (!card || !bounds) return;
-    const width = Math.min(268, innerWidth - 24);
+    const width = Math.min(310, innerWidth - 24);
     card.style.left = Math.max(12, Math.min(bounds.right - width, innerWidth - width - 12)) + "px";
     card.style.top = Math.max(12, Math.min(bounds.bottom + 8, innerHeight - 96)) + "px";
     card.style.maxHeight = Math.max(64, innerHeight - bounds.bottom - 20) + "px";
@@ -92,8 +102,9 @@ export function SkillVersionPopover({ actions, install, disabled }: {
     return () => window.removeEventListener("resize", positionCard);
   }, [open]);
 
-  async function run(task: () => Promise<void>) {
-    setWriting(true);
+  async function run(task: () => Promise<void>, progress = "正在处理…") {
+    setWriting(progress);
+    setUpgrade("");
     setError("");
     setBackup("");
     setNotice("");
@@ -102,31 +113,33 @@ export function SkillVersionPopover({ actions, install, disabled }: {
       setError(message(failure));
       setConfirming(undefined);
       await refresh(true);
-    } finally { setWriting(false); }
+    } finally { setWriting(""); }
   }
 
   function installCurrent() {
-    if (busy || !version || (state !== "missing" && state !== "update" && state !== "current" && !canMigrate)) return;
+    if (busy || !version || (!missing && !action)) return;
     void run(async () => {
       if (await install(version.ticket)) sheet.current?.hidePopover();
       await refresh();
-    });
+    }, "正在同步…");
   }
 
   const warning = "会先备份，再替换为本版内置 Skill。本机修改不会留在当前 Skill。";
   const installed = state === "missing" ? "未安装" : state === "unrecorded" ? "未记录"
     : state === "modified" ? (version?.installedVersion ?? "有本机修改") : version?.installedVersion ?? "—";
-  const note = canMigrate ? "已核对旧版文件。安装将同时更新 CLI 和 Skill。"
+  const note = protectedFiles ? "CLI 或媒体工具有本机修改，已保留原文件。请先移开修改过的文件，再重新检查。"
+    : integration?.speechWorker === "mismatch" && version?.state === "current" ? "语音程序未匹配。请先同步，若仍未恢复，请修复应用安装。"
+    : canMigrate ? "已核对旧版文件。安装将同时更新 CLI 和 Skill。"
     : state && state in notes ? notes[state as keyof typeof notes] : undefined;
 
-  return <div className="skill-version-control" data-state={state}>
+  return <div className="skill-version-control" data-state={state} data-attention={attention || undefined}>
     <button ref={button} type="button" className="project-connect-codex"
       title={missing ? "安装本地 CLI 和播客剪辑技能" : state === "update" ? "剪辑 Skill 可更新" : "查看 Codex 剪辑 Skill 版本"}
       aria-label={missing ? undefined : state === "update" ? "连接 Codex，Skill 可更新" : "查看 Codex 剪辑 Skill 版本"}
       aria-haspopup={missing ? undefined : "dialog"} aria-expanded={missing ? undefined : open}
       aria-controls={missing ? undefined : id} popoverTarget={missing ? undefined : id}
-      disabled={missing ? busy : disabled} onClick={missing ? installCurrent : undefined}>
-      <Plug size={14} aria-hidden />{version?.channel === "development" ? (missing ? "安装开发 Skill" : "开发版 Codex") : missing ? "安装 Skill" : "连接 Codex"}
+      disabled={missing ? busy : disabled || (!version && checking)} onClick={missing ? installCurrent : undefined}>
+      <Plug size={14} aria-hidden />{missing && writing ? writing : checking && !version ? "检查 Codex…" : version?.channel === "development" ? (missing ? "安装开发 Skill" : "开发版 Codex") : missing ? "安装 Skill" : "连接 Codex"}
     </button>
     {!missing && <div id={id} ref={sheet} popover="auto" role={open ? "dialog" : undefined} aria-label="Codex 剪辑 Skill 版本"
       className="skill-version-sheet codex-guide-card content-popover" tabIndex={-1}
@@ -148,23 +161,35 @@ export function SkillVersionPopover({ actions, install, disabled }: {
         setOpen(visible);
         if (visible) {
           event.currentTarget.focus({ preventScroll: true });
-          void refresh();
+          if (!writing) void refresh();
         } else {
           setConfirming(undefined);
           setBackup("");
           setNotice("");
         }
       }}>
-      <dl className="skill-version-rows">
+      <header className="skill-version-header">
+        <div>
+          <strong>{writing || checking ? <RefreshCw size={16} aria-hidden /> : ready ? <CheckCircle2 size={16} aria-hidden /> : <CircleAlert size={16} aria-hidden />}
+            {writing || (checking ? "正在检查…" : ready ? "Codex 已就绪" : "检查 Codex 集成")}</strong>
+          <span>{version?.channel === "development" ? "开发版 · 仅当前开发工作区" : version?.channel === "release" ? "正式版 · 当前用户" : "本机集成"}</span>
+        </div>
+        <button type="button" className="skill-version-secondary" disabled={busy || Boolean(confirming)}
+          aria-label="重新检查组件" title="重新检查组件" onClick={() => { setUpgrade(""); void refresh(); }}>
+          <RefreshCw size={14} aria-hidden />
+        </button>
+      </header>
+      <dl className="skill-version-rows" aria-busy={checking}>
         {integration && <>
-          <dt>Codex 集成</dt><dd>{integration.connected ? "已就绪" : "需要检查"}</dd>
-          <dt>CLI {integration.cli.installedVersion ?? ""}</dt><dd>{labels[integration.cli.state]}</dd>
+          <dt>CLI {integration.cli.installedVersion ?? ""}</dt>
+          <dd>{labels[integration.cli.state]}{integration.cli.state === "outdated" && integration.cli.bundledVersion ? " · " + integration.cli.bundledVersion : ""}</dd>
           <dt>语音程序</dt><dd>{labels[integration.speechWorker]}</dd>
           <dt>媒体工具</dt><dd>{labels[integration.media]}</dd>
         </>}
-        <dt>已安装</dt><dd id={id + "-installed"}>{installed}</dd>
-        <dt>本版 HateCut 内置</dt><dd>{version?.bundledVersion ?? "—"}</dd>
+        <dt>已安装 Skill</dt><dd id={id + "-installed"}>{installed}</dd>
+        <dt>内置 Skill</dt><dd>{version?.bundledVersion ?? "—"}</dd>
       </dl>
+      {upgrade && <p className="skill-version-note" role="status">{upgrade}</p>}
       {confirming ? <p id={id + "-restore-warning"} className="skill-version-note" role="status">{warning}</p>
         : note && <p className="skill-version-note">{note}</p>}
       {checking && !version && <p className="skill-version-note" role="status">正在检查 Skill…</p>}
@@ -192,11 +217,11 @@ export function SkillVersionPopover({ actions, install, disabled }: {
                 await refresh();
                 setBackup(receipt.backupPath);
                 sheet.current?.focus({ preventScroll: true });
-              })}>确认恢复</button>}
+              }, "正在恢复…")}>确认恢复</button>}
           </>}
-          {(state === "update" || state === "current" || canMigrate) &&
+          {action &&
             <button type="button" className="skill-version-update" disabled={busy} onClick={installCurrent}>
-              {canMigrate ? "安装内置版" : state === "current" ? "同步本版 CLI" : "更新 Skill"}
+              {writing === "正在同步…" ? writing : action}
             </button>}
           {!version && error && <button type="button" className="skill-version-secondary" disabled={busy}
             onClick={() => void refresh()}>重新检查</button>}
