@@ -166,7 +166,7 @@ const ADVANCED: &str = "进阶命令 · podcastctl GROUP --help 查看参数
 ";
 
 const AGENT: &str = "  agent status                        检查本机 CLI 和 Skill、安装来源、渠道、语音程序与媒体工具
-  agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill，失败时回滚
+  agent install [--id TICKET]          安装或更新用户级 CLI 和 Skill，失败时回滚。移动应用后请重新连接
   agent sync                          恢复中断的同步，仅对来源一致且可核验的正式版执行升级
   agent skill-status                  只读核对已安装和内置 Skill 版本
   agent skill-open                    用系统打开 Skill 安装根目录

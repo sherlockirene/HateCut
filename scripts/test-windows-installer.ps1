@@ -175,6 +175,16 @@ try {
       throw 'Release installed outside its channel'
     }
   }
+  if ($env:HATECUT_WINDOWS_UPDATES -eq '1') {
+    $manifest = Join-Path (Split-Path $agent) 'installation.json'
+    $record = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    $record.version = '0.0.1'
+    [IO.File]::WriteAllText($manifest, ($record | ConvertTo-Json -Depth 20 -Compress), [Text.UTF8Encoding]::new($false))
+    $sync = Invoke-Step 'managed upgrade' 60 "$root/podcastctl.exe" agent sync | ConvertFrom-Json
+    if (!$sync.ok -or (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version -ne $version) {
+      throw 'Managed release did not synchronize'
+    }
+  }
   $dll = "$root/PodcastSpeech/onnxruntime.dll"
   Move-Item $dll "$dll.saved"
   try {

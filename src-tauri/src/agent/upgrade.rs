@@ -38,6 +38,15 @@ pub fn sync_upgrade() -> Result<SkillVersion> {
     let Some(source) = bundled_cli()?.canonicalize().ok() else {
         return Ok(skill);
     };
+    if release
+        && source != paths.cli()
+        && (record.channel.is_none()
+            || record.version.is_none()
+            || record.source.as_ref() != Some(&source))
+    {
+        skill.upgrade_note = Some("无法核实旧安装来源，请检查后手动同步。".into());
+        return Ok(skill);
+    }
     if !release
         || source == paths.cli()
         || !eligible(

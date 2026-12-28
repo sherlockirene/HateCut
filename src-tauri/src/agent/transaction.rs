@@ -125,10 +125,15 @@ impl Transaction<'_> {
         after: DigestBytes,
     ) -> Result<()> {
         self.save(path, before, Some(after))?;
-        write_file(path, |out| copy(source, out))?;
-        if file_digest(path)? != Some(after) {
+        let dir = path.parent().ok_or_else(|| conflict(path))?;
+        fs::create_dir_all(dir).map_err(io)?;
+        let mut staged = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
+        copy(source, staged.as_file_mut()).map_err(io)?;
+        staged.as_file().sync_all().map_err(io)?;
+        if file_digest(staged.path())? != Some(after) || file_digest(path)? != before {
             return Err(conflict(path));
         }
+        staged.persist(path).map_err(|e| io(e.error))?;
         Ok(())
     }
 
@@ -255,6 +260,19 @@ mod tests {
         assert_eq!(fs::read(p.cli()).unwrap(), b"old");
         assert_eq!(fs::read(p.manifest()).unwrap(), b"record");
         assert!(!entry.exists() && !journal(&p).exists());
+    }
+
+    #[test]
+    fn source_change_does_not_replace_original_or_block_rollback() {
+        let (_dir, p) = setup();
+        let source = p.root.join("source");
+        fs::write(&source, b"replacement").unwrap();
+        let result = run(&p, |tx| {
+            tx.binary(&p.cli(), file_digest(&p.cli())?, &source, [0; 32])
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(p.cli()).unwrap(), b"old");
+        assert!(!journal(&p).exists());
     }
 
     #[test]

@@ -34,6 +34,7 @@ fn help_progressively_discloses_agent_commands_without_a_project() {
     assert!(text(&["wave", "play-series", "--help"]).contains("--follow-latest"));
     assert!(text(&["speech", "run", "--help"]).contains("Windows 安装版支持受管模型"));
     assert!(text(&["agent", "install", "--help"]).contains("重新连接"));
+    assert!(text(&["agent", "sync", "--help"]).contains("恢复中断"));
     let components = text(&["components", "select", "--help"]);
     assert!(
         text(&["components", "install", "--help"])
