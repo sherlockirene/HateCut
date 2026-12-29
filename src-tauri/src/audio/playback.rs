@@ -488,7 +488,7 @@ fn play(
         check_device(&counters, &failed).is_err()
     };
     wave::render_pcm(
-        &plan.parts,
+        &plan,
         |(asset, stream), start, block| {
             let reader = match readers.entry((asset, stream)) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),

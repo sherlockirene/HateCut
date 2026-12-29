@@ -151,7 +151,7 @@ pub(super) async fn suggestions(
         let store = s.store()?;
         match input["op"].as_str() {
             Some("list" | "preview") => Ok(Json(store.suggestions(input, None)?)),
-            Some("dismiss" | "apply") => {
+            Some("dismiss" | "apply" | "analyze" | "smooth") => {
                 let mut guard = s.lease.lock().unwrap();
                 peer.check()?;
                 if !guard.available(&client) {

@@ -11,6 +11,8 @@ use std::{
     path::Path,
 };
 
+mod smoothing;
+pub(crate) use smoothing::FADE;
 pub const RATE: u64 = 48_000;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -469,7 +471,7 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
     args.push(result.path().as_os_str());
     crate::media::ffmpeg::encode_pcm(&args, |sink| {
         render_pcm(
-            &plan.parts,
+            plan,
             |stream, start, block| {
                 if let Some(reader) = seek_readers.get_mut(&stream) {
                     return reader.read(start, block, || false, |_| {});
@@ -500,6 +502,7 @@ pub(crate) type RenderPart = (usize, Range, Vec<usize>);
 pub(crate) type RenderStream = (usize, usize);
 
 pub(crate) struct PlaybackPlan {
+    pub joins: Vec<u64>,
     pub cache_root: std::path::PathBuf,
     pub assets: Vec<Asset>,
     pub revision: u64,
@@ -508,14 +511,15 @@ pub(crate) struct PlaybackPlan {
 }
 
 pub(crate) fn render_pcm(
-    parts: &[RenderPart],
+    plan: &PlaybackPlan,
     mut read: impl FnMut(RenderStream, u64, &mut [u8]) -> Result<()>,
     mut write: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     const BLOCK_FRAMES: u64 = 4096;
     let mut block = vec![0u8; (BLOCK_FRAMES * FRAME_BYTES) as usize];
     let mut mix = vec![0f32; (BLOCK_FRAMES * 2) as usize];
-    for (asset, span, streams) in parts {
+    let mut position = plan.range.start;
+    for (asset, span, streams) in &plan.parts {
         let mut start = span.start;
         while start < span.end {
             let frames = (span.end - start).min(BLOCK_FRAMES);
@@ -537,6 +541,8 @@ pub(crate) fn render_pcm(
                     }
                 }
             }
+            smoothing::apply(block, position, &plan.joins);
+            position += frames;
             write(block)?;
             start += frames;
         }

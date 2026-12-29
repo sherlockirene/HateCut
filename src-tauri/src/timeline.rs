@@ -1,4 +1,5 @@
 mod move_trace;
+mod smoothing;
 
 pub(crate) use move_trace::{RestorePortion, TraceView};
 
@@ -35,6 +36,8 @@ impl Clip {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sequence {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) smooth: bool,
     pub clips: Vec<Clip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mutes: Vec<Mute>,
@@ -181,7 +184,8 @@ pub enum EditCommand {
 
 impl Sequence {
     pub(crate) fn same_audio(&self, other: &Self) -> bool {
-        self.clips == other.clips
+        self.smooth == other.smooth
+            && self.clips == other.clips
             && self.mutes == other.mutes
             && (self.mutes.is_empty()
                 || self.mute_roots == other.mute_roots
@@ -196,6 +200,7 @@ impl Sequence {
             )
         };
         let mut next = self.clone();
+        next.reverse_smoothing(expected, desired)?;
         if expected.clips != desired.clips {
             let prefix = expected
                 .clips
@@ -840,6 +845,7 @@ impl Sequence {
             ));
         }
         Ok(PlaybackPlan {
+            joins: self.joins(range),
             cache_root,
             assets: snapshot.assets.clone(),
             revision: snapshot.revision,

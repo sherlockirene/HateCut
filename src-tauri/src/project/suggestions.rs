@@ -20,6 +20,7 @@ struct Request {
     items: Option<Vec<Item>>,
     ids: Option<Vec<i64>>,
     plan: Option<String>,
+    enabled: Option<bool>,
     style: Option<String>,
     #[serde(rename = "minMs")]
     min_ms: Option<u64>,
@@ -182,6 +183,23 @@ impl Store {
                 req.change.ok_or_else(invalid)?,
             )?;
         }
+        if req.op == "smooth" {
+            let enabled = req.enabled.ok_or_else(invalid)?;
+            tx.commit()?;
+            let result = self.write_main_edit("desktop", None, |state, _| {
+                check_manuscript_version(&state.current, revision, change)?;
+                let mut draft = state.current.draft.clone();
+                let mut sequence = draft.project_sequence(&state.current.assets)?.into_owned();
+                if sequence.smooth == enabled {
+                    return Ok(false);
+                }
+                sequence.smooth = enabled;
+                draft.main_sequence = Some(sequence);
+                state.apply(draft);
+                Ok(true)
+            })?;
+            return Ok(json!({"revision":result.revision,"change":result.change,"smooth":enabled}));
+        }
         if req.op == "analyze" {
             let (min, keep) = match req.style.as_deref().unwrap_or("natural") {
                 "natural" => (1500, 700),
@@ -327,7 +345,9 @@ impl Store {
                     items.push(json!({"id":row.id,"kind":row.item.kind,"operation":row.item.operation,"original":text,"status":status,"frame":pos,"relocated":pos.is_some()&&(row.revision!=revision||row.change!=change)}));
                 }
             }
-            return Ok(json!({"revision":revision,"change":change,"items":items}));
+            return Ok(
+                json!({"revision":revision,"change":change,"smooth":snapshot.draft.main_sequence.as_ref().is_some_and(|s|s.smooth),"items":items}),
+            );
         }
         let ids = req
             .ids

@@ -36,6 +36,7 @@ fn fixture(dir: &Path, blocks: u64) -> PlaybackPlan {
     PlaybackPlan {
         cache_root,
         assets: vec![asset],
+        joins: vec![],
         revision: 17,
         range,
         parts: vec![(0, range, vec![0, 1, 2])],
