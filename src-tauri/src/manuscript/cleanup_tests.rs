@@ -35,6 +35,7 @@ fn repeated_words_and_repairs() {
     for (before, after) in [
         ("我我我觉得这这这个很好", "我觉得这个很好"),
         ("之前发过发表过论文", "之前发表过论文"),
+        ("他参了参加了活动", "他参加了活动"),
         ("你你发你到这个地方", "你到这个地方"),
         ("他对我我我失望", "他对我失望"),
         ("还还有这种这种感觉", "还有这种感觉"),
@@ -133,4 +134,11 @@ fn reduplication_and_hesitation() {
     let mut w = words("我想嗯就是讲故事");
     w[2].text.push('，');
     assert_eq!(edit(&w, Strength::Aggressive), "我想讲故事");
+}
+
+#[test]
+fn compound_restarts_are_not_two_separate_fillers() {
+    let mut w = words("我想就是个就是个问题");
+    w[1].text.push('，');
+    assert_eq!(edit(&w, Strength::Aggressive), "我想，就是个问题");
 }

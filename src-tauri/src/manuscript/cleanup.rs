@@ -135,7 +135,10 @@ impl<'a> Cleanup<'a> {
             if size > 24 || protected(&phrase) || (n > 1 && t[..n].iter().all(|v| v == &t[0])) {
                 continue;
             }
+            // A repeated full discourse phrase is stronger evidence than
+            // a dictionary tag for the isolated phrase (e.g. 就是个).
             if size <= 4
+                && !phrase.starts_with("就是")
                 && (DICT.has_word(&phrase.repeat(2))
                     || matches!(
                         phrase.as_str(),
@@ -205,7 +208,11 @@ impl<'a> Cleanup<'a> {
             && !self.words[i..i + 2].iter().any(boundary)
         {
             // 发过 / 发表过. Both final units must be present in the repair.
-            if t.len() >= 5 && t[1] == t[4] && t[1] == "过" && DICT.has_word(&t[2..4].concat()) {
+            if t.len() >= 5
+                && t[1] == t[4]
+                && matches!(t[1].as_str(), "过" | "了" | "着")
+                && DICT.has_word(&t[2..4].concat())
+            {
                 return hit(2);
             }
             // A clipped verb between two pronouns, preceded by a stutter.
@@ -285,7 +292,8 @@ impl<'a> Cleanup<'a> {
         let (marker, len) = self.marker(i)?;
         let after = self.words.get(i + len)?;
         let last = &self.words[i + len - 1];
-        if !continuous(last, after) {
+        // Do not remove the prefix of an interrupted compound (就是个…).
+        if !continuous(last, after) || (marker == "就是" && self.tokens[i + len] == "个") {
             return None;
         }
         let frequent = self.counts[&(w.source_id.as_str(), marker)] >= 3;
