@@ -213,3 +213,28 @@ pub async fn remote_device(
     .await
     .map_err(failure)?
 }
+
+#[test]
+fn expired_invites_and_idle_devices_do_not_extend_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Access::new(tmp.path().to_owned()).unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert("user-agent", "iPhone Safari/1".parse().unwrap());
+    headers.insert("x-hatecut", s.pin.parse().unwrap());
+    let mut reg = s.devices.lock().unwrap();
+    assert!(reg.accepts(&headers));
+    reg.pending.as_mut().unwrap().1 -= std::time::Duration::from_secs(301);
+    assert!(!reg.accepts(&headers));
+    let mut peer = Device::new("iPhone Safari/1").unwrap();
+    Arc::get_mut(&mut peer).unwrap().since -= std::time::Duration::from_secs(30);
+    reg.peers.push(peer.clone());
+    drop(reg);
+    let info = &s.snapshots().1[0];
+    assert_eq!(info.name, "iPhone · Safari");
+    assert!(!info.online);
+    assert!(s.authenticate(&peer.key).is_some());
+    assert!(s.snapshots().1[0].online);
+    s.disconnect(&peer.id).unwrap();
+    assert!(!peer.valid());
+    assert!(s.authenticate(&peer.key).is_none());
+}

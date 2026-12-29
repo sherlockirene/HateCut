@@ -175,6 +175,11 @@ it("外网下载展示真实进度，添加设备不重启服务", async () => {
     for (const label of ["网页访问", "外网", "开启外网访问"]) await act(async () => panel.click(label));
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     expect(panel.element.allText).toContain("50%");
+    await act(async () => panel.click("后台继续"));
+    await panel.render(<RemoteDialog key="editor" path="/new.podedit" onChange={async () => {}} />);
+    await act(async () => panel.click("网页访问"));
+    expect(panel.element.allText).toContain("50%");
+    expect(invoke.mock.calls.filter(([name]) => name === "remote_start")).toHaveLength(1);
     await act(async () => finish(link));
     expect(panel.element.allText).toContain("iPhone · Safari");
     await act(async () => panel.click("添加设备"));

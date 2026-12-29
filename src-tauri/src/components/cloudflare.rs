@@ -267,3 +267,17 @@ fn damaged_program_and_alias_are_not_accepted() {
         assert!(verify(&alias).is_err());
     }
 }
+
+#[test]
+fn progress_reports_real_bytes_and_clears_on_drop() {
+    let activity = Activity { quick: true };
+    activity.report("download", 123, 45);
+    let snapshot = cloudflare_progress().unwrap();
+    assert_eq!(snapshot["received"], 123);
+    assert_eq!(snapshot["total"], PACKAGE.1);
+    assert_eq!(snapshot["speed"], 45);
+    activity.phase("probe");
+    assert_eq!(cloudflare_progress().unwrap()["phase"], "probe");
+    drop(activity);
+    assert!(cloudflare_progress().is_none());
+}
