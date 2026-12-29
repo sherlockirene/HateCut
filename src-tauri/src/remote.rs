@@ -1,4 +1,6 @@
-//! A desktop-authorized project library. Only a single browser can redeem a link.
+//! A desktop-authorized project library. Each invitation admits one browser session.
+pub mod devices;
+use devices::Peer;
 mod edit;
 mod error;
 pub mod lease;
@@ -36,9 +38,9 @@ struct Access {
     pin: String,
     probe: String,
     attempts: Mutex<(Instant, u32)>,
-    key: String,
+    devices: Mutex<devices::Registry>,
     paired: AtomicBool,
-    connections: Arc<()>,
+
     active: Arc<AtomicBool>,
     child: Mutex<Vec<Shared>>,
     lease: Mutex<lease::Lease>,
@@ -66,15 +68,16 @@ fn failure(e: impl std::fmt::Display) -> Error {
 }
 impl Access {
     fn new(path: PathBuf) -> Result<Shared> {
+        let pin = token()?;
         Ok(Arc::new(Self {
             identity: crate::agent::identity(&path)?,
             path,
-            pin: token()?,
+            pin: pin.clone(),
             probe: token()?,
             attempts: Mutex::new((Instant::now(), 0)),
-            key: token()?,
+            devices: Mutex::new(devices::Registry::new(pin)),
             paired: false.into(),
-            connections: Arc::new(()),
+
             active: Arc::new(true.into()),
             child: Default::default(),
             lease: Default::default(),
@@ -113,24 +116,24 @@ impl Access {
     }
 }
 async fn pair(State(s): State<Shared>, headers: HeaderMap) -> Http<String> {
-    if !s.valid() || s.paired.load(Ordering::Acquire) {
+    if !s.valid() {
         return Err(StatusCode::UNAUTHORIZED.into());
     }
     let mut rate = s.attempts.lock().unwrap();
     if rate.0.elapsed().as_secs() >= 10 {
         *rate = (Instant::now(), 0);
     }
-    if headers.get("x-hatecut").is_none_or(|v| v != s.pin.as_str()) {
+    let mut devices = s.devices.lock().unwrap();
+    if !devices.accepts(&headers) {
         if rate.1 >= 10 {
             return Err(StatusCode::TOO_MANY_REQUESTS.into());
         }
         rate.1 += 1;
         return Err(StatusCode::UNAUTHORIZED.into());
     }
-    if s.paired.swap(true, Ordering::AcqRel) {
-        return Err(StatusCode::UNAUTHORIZED.into());
-    }
-    Ok(s.key.clone())
+    let key = devices.redeem(&headers)?;
+    s.paired.store(true, Ordering::Release);
+    Ok(key)
 }
 async fn authorize(
     State(s): State<Shared>,
@@ -144,9 +147,10 @@ async fn authorize(
         .headers()
         .get("x-hatecut")
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if key != s.key.as_str() {
-        return Err(StatusCode::UNAUTHORIZED.into());
-    }
+    let peer = s
+        .authenticate(key.to_str().unwrap_or_default())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    req.extensions_mut().insert(peer.clone());
     let selected = s.select(
         req.headers()
             .get("x-project")
@@ -154,7 +158,9 @@ async fn authorize(
             .unwrap_or_default(),
     )?;
     req.extensions_mut().insert(selected);
-    Ok(next.run(req).await)
+    let response = next.run(req).await;
+    peer.check()?;
+    Ok(response)
 }
 async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -> Http<T> {
     tokio::task::spawn_blocking(f)
@@ -184,6 +190,7 @@ fn routes(s: Shared, quick: bool) -> Router {
         Router::new()
     };
     Router::new()
+        .route("/heartbeat", get(|| async { StatusCode::NO_CONTENT }))
         .route("/document", get(document))
         .route("/deleted", post(edit::deleted))
         .route("/preview", post(edit::preview))
@@ -225,6 +232,8 @@ pub struct DesktopLink {
     quick: bool,
     reconnecting: bool,
     remaining: u64,
+    devices: Vec<devices::DeviceInfo>,
+    invitation: u64,
     online: bool,
     path: PathBuf,
     projects: Vec<PathBuf>,
@@ -388,6 +397,7 @@ impl Server {
             .filter(|p| !p.uploaded)
             .map(|p| p.path.clone())
             .collect();
+        let (invitation, devices) = self.access.snapshots();
         DesktopLink {
             quick: self.tunnel.is_some(),
             reconnecting: self
@@ -395,7 +405,12 @@ impl Server {
                 .as_ref()
                 .is_some_and(|t| t.reconnecting.load(Ordering::Acquire)),
             remaining: remaining_seconds(link.paired, self.access.start.elapsed().as_secs()),
-            online: Arc::strong_count(&self.access.connections) > 1,
+            online: devices.iter().any(|d| d.online),
+            invitation: invitation.min(remaining_seconds(
+                link.paired,
+                self.access.start.elapsed().as_secs(),
+            )),
+            devices,
             path: if self.home {
                 PathBuf::new()
             } else {

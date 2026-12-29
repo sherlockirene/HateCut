@@ -47,6 +47,7 @@ impl Args {
             match item.as_str() {
                 "--json" => {}
                 "--quick"
+                | "--control"
                 | "--matrix"
                 | "--timeline"
                 | "--compare-pipeline"

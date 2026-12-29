@@ -249,10 +249,8 @@ fn revoked_session_and_repeated_pairing_fail() {
             Err(error::Failure::Status(StatusCode::TOO_MANY_REQUESTS))
         ));
         headers.insert("x-hatecut", s.pin.parse().unwrap());
-        assert_eq!(
-            pair(State(s.clone()), headers.clone()).await.ok().unwrap(),
-            s.key
-        );
+        let key = pair(State(s.clone()), headers.clone()).await.ok().unwrap();
+        assert!(s.authenticate(&key).is_some());
         assert!(pair(State(s.clone()), headers.clone()).await.is_err());
         s.revoke();
         assert!(!s.valid());

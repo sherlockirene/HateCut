@@ -16,10 +16,11 @@ fn redact(value: &mut Value) {
 
 pub(super) async fn action(
     Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
     headers: HeaderMap,
     Json(action): Json<Action>,
 ) -> Http<Json<Value>> {
-    let client = lease::client(&headers)?;
+    let client = lease::client(&headers, &peer)?;
     let write = match &action {
         Action::Cues | Action::ReviewDetail { .. } | Action::Issues { limit: 1..=100, .. } => false,
         op if op.needs_edit_lease() => true,
@@ -27,6 +28,7 @@ pub(super) async fn action(
     };
     work(move || {
         let mut lease = write.then(|| s.lease.lock().unwrap());
+        peer.check()?;
         if lease.as_mut().is_some_and(|lock| !lock.available(&client)) {
             return Err(StatusCode::LOCKED.into());
         }

@@ -11,13 +11,15 @@ const IO: StatusCode = StatusCode::INSUFFICIENT_STORAGE;
 const INVALID: StatusCode = StatusCode::UNSUPPORTED_MEDIA_TYPE;
 
 pub(super) async fn export(
+    Extension(device): Extension<Peer>,
     Extension(s): Extension<Shared>,
     Json(revision): Json<u64>,
 ) -> Http<Response> {
-    stream(render(s.clone(), revision).await?, s)
+    stream(render(s.clone(), revision).await?, s, device)
 }
 
 pub(super) struct Download {
+    pub device: Peer,
     id: String,
     created: Instant,
     file: std::fs::File,
@@ -25,13 +27,14 @@ pub(super) struct Download {
 
 impl Download {
     fn valid(&self, id: &str) -> bool {
-        self.id == id && self.created.elapsed().as_secs() < 60
+        self.device.valid() && self.id == id && self.created.elapsed().as_secs() < 60
     }
 }
 
 #[test]
 fn download_expires_before_collection() {
     let mut ticket = Download {
+        device: devices::Device::new("").unwrap(),
         id: "once".into(),
         created: Instant::now(),
         file: tempfile::tempfile().unwrap(),
@@ -43,6 +46,7 @@ fn download_expires_before_collection() {
 }
 
 pub(super) async fn ticket(
+    Extension(device): Extension<Peer>,
     State(root): State<Shared>,
     Extension(s): Extension<Shared>,
     Json(revision): Json<u64>,
@@ -50,6 +54,7 @@ pub(super) async fn ticket(
     let file = render(s, revision).await?;
     let id = token()?;
     let mut pending = root.download.lock().unwrap();
+    device.check()?;
     if !root.valid() {
         return Err(StatusCode::UNAUTHORIZED.into());
     }
@@ -57,6 +62,7 @@ pub(super) async fn ticket(
         return Err(StatusCode::TOO_MANY_REQUESTS.into());
     }
     *pending = Some(Download {
+        device,
         id: id.clone(),
         created: Instant::now(),
         file,
@@ -84,7 +90,7 @@ pub(super) async fn download(
         .unwrap()
         .take_if(|d| root.valid() && d.valid(&id))
         .ok_or(StatusCode::NOT_FOUND)?;
-    stream(download.file, root)
+    stream(download.file, root, download.device)
 }
 
 async fn render(s: Shared, revision: u64) -> Http<std::fs::File> {
@@ -104,6 +110,7 @@ async fn render(s: Shared, revision: u64) -> Http<std::fs::File> {
 }
 
 struct SessionFile {
+    device: Peer,
     access: Shared,
     file: tokio::fs::File,
 }
@@ -114,17 +121,18 @@ impl tokio::io::AsyncRead for SessionFile {
         cx: &mut std::task::Context<'_>,
         buf: &mut tokio::io::ReadBuf<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
-        if !self.access.valid() {
+        if !self.device.valid() || !self.access.valid() {
             return std::task::Poll::Ready(Err(std::io::ErrorKind::PermissionDenied.into()));
         }
         std::pin::Pin::new(&mut self.file).poll_read(cx, buf)
     }
 }
 
-fn stream(file: std::fs::File, access: Shared) -> Http<Response> {
+fn stream(file: std::fs::File, access: Shared, device: Peer) -> Http<Response> {
     let size = file.metadata().map_err(|_| IO)?.len().to_string();
     let stream = tokio_util::io::ReaderStream::new(SessionFile {
         access,
+        device,
         file: tokio::fs::File::from_std(file),
     });
     Ok((
@@ -155,6 +163,7 @@ fn format(bytes: &[u8]) -> Http<&'static str> {
 }
 
 async fn receive(
+    device: &Peer,
     s: &Access,
     mut body: Body,
     output: &mut (impl tokio::io::AsyncWrite + Unpin),
@@ -165,6 +174,7 @@ async fn receive(
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
     {
+        device.check()?;
         if !s.valid() {
             return Err(StatusCode::UNAUTHORIZED.into());
         }
@@ -183,6 +193,7 @@ async fn receive(
 }
 
 pub(super) async fn upload(
+    Extension(device): Extension<Peer>,
     State(s): State<Shared>,
     headers: HeaderMap,
     body: Body,
@@ -193,12 +204,12 @@ pub(super) async fn upload(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let reservation = match upload_receipt::reserve(&s, &headers) {
+    let reservation = match upload_receipt::reserve(&s, &headers, &device.id) {
         Ok(Outcome::Start(ticket)) => ticket,
         other => {
             // HTTP/1 clients may lose the response to EPIPE if still writing.
             // Consume retries with the same limits, without another file or project.
-            receive(&s, body, &mut tokio::io::sink()).await?;
+            receive(&device, &s, body, &mut tokio::io::sink()).await?;
             return match other {
                 Ok(Outcome::Done(id)) => Ok((StatusCode::OK, Json(json!({"id":id})))),
                 Ok(Outcome::Pending) => {
@@ -240,7 +251,7 @@ pub(super) async fn upload(
         .map_err(|_| IO)?;
     let raw = folder.path().join("source");
     let mut output = tokio::fs::File::create(&raw).await.map_err(|_| IO)?;
-    let header = receive(&s, body, &mut output).await?;
+    let header = receive(&device, &s, body, &mut output).await?;
     drop(output);
     let file = raw.with_extension(format(&header)?);
     std::fs::rename(raw, &file).map_err(|_| IO)?;
@@ -250,7 +261,7 @@ pub(super) async fn upload(
         if !original.path.is_dir() {
             original.store()?;
         }
-        if !original.valid() {
+        if !device.valid() || !original.valid() {
             return Err(StatusCode::GONE.into());
         }
         let (path, _) =
@@ -258,7 +269,7 @@ pub(super) async fn upload(
         let access = original.project(path, true).map_err(|_| IO)?;
         // Finish registration even if the response socket disappeared during creation.
         let mut children = original.child.lock().unwrap();
-        if !original.valid() {
+        if !device.valid() || !original.valid() {
             return Err(StatusCode::UNAUTHORIZED.into());
         }
         let _ = folder.keep();
@@ -375,10 +386,14 @@ fn revocation_drops_tickets_and_interrupts_active_downloads() {
         file.rewind().unwrap();
         *root.download.lock().unwrap() = Some(Download {
             file: tempfile::tempfile().unwrap(),
+            device: devices::Device::new("").unwrap(),
             id: "unused".into(),
             created: Instant::now(),
         });
-        let mut body = stream(file, root.clone()).ok().unwrap().into_body();
+        let mut body = stream(file, root.clone(), devices::Device::new("").unwrap())
+            .ok()
+            .unwrap()
+            .into_body();
         assert!(body.frame().await.unwrap().is_ok());
         root.revoke();
         assert!(root.download.lock().unwrap().is_none());
