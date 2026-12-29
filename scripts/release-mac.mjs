@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -17,6 +17,23 @@ const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).tri
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 const name = json("src-tauri/tauri.conf.json").productName;
 const identifier = json("src-tauri/tauri.conf.json").identifier;
+
+export function needsFrontendTests(env, arch, publicTag) {
+  return !(publicTag && env.HATECUT_RELEASE_CHANNEL === "public"
+    && env.HATECUT_SHARED_FRONTEND_CHECKS === "arm64" && arch === "x64");
+}
+
+function measure(stage, action) {
+  const start = performance.now();
+  try {
+    return action();
+  } finally {
+    const elapsed = ((performance.now() - start) / 1000).toFixed(1);
+    const message = stage + " · " + elapsed + " 秒";
+    console.log(message);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "- " + message + "\n");
+  }
+}
 
 export function macIdentity(channel) {
   if (channel === "reference") return { name: "HateCut Reference", identifier: "com.hatecut.reference" };
@@ -192,7 +209,9 @@ function release() {
   const dmg = releaseName(version, metadata.packages[0].version, arch, identity.name);
   const output = intelPreview ? resolve("release/intel-preview") : resolve("release", version, arch);
   assert.ok(!existsSync(output), "已有产物，请先移走或提升版本号 " + output);
-  run("pnpm", "test");
+  if (needsFrontendTests(process.env, arch, publicTag)) {
+    measure("前端测试", () => run("pnpm", "test"));
+  }
   const performance = process.argv.includes("--speech-performance");
   delete process.env.PODCAST_ARM_MATRIX_SHA256;
   let matrix;
@@ -210,7 +229,7 @@ function release() {
     // Source/legacy regression first. Both public identities are then checked
     // through the actual assembled app's read-only storage command.
     if (publicTag) delete process.env.HATECUT_RELEASE_BUILD;
-    run("cargo", "test", ...cargo);
+    measure("Rust 回归", () => run("cargo", "test", ...cargo));
     if (publicTag) process.env.HATECUT_RELEASE_BUILD = "1";
   }
   process.env.CI = "true";
@@ -226,7 +245,7 @@ function release() {
   try {
     const bundledWorker = speechStage ? prepareAppWorker(speechStage, arch, version, !reference) : undefined;
     if (bundledWorker) process.env.HATECUT_APP_SPEECH_METADATA = JSON.stringify(bundledWorker.metadata);
-    run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked");
+    measure("Tauri 构建", () => run("pnpm", "tauri", "build", "--bundles", "app", ...config, ...features, "--", "--locked"));
     if (performance) {
       // Exercise the same non-dev gates after Vite produced the embedded frontend.
       run("cargo", "test", ...cargo, "--features", "speech-perf-preview,tauri/custom-protocol");
@@ -236,7 +255,7 @@ function release() {
       verifySpeechBuild(js, readFileSync(executable));
     }
 
-    packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview, identity, bundledWorker);
+    measure("安装包与验收", () => packageMac(metadata.target_directory, version, arch, dmg, output, dmgOnly, matrix, distribution, intelPreview, identity, bundledWorker));
   } finally {
     delete process.env.HATECUT_APP_SPEECH_METADATA;
     if (speechStage) rmSync(speechStage, { recursive: true, force: true });

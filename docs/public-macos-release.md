@@ -35,3 +35,9 @@ verify、sign、publish 使用独立 Ubuntu x64 运行器。verify 检查产物�
 ### 从已签名的运行恢复
 
 适用于已包含恢复脚本的正式版本。在该标签的干净检出中，仓库所有者用 GitHub CLI 登录，准备 Node、Python 和 gh。先用 `python3 -B scripts/recover_release.py RUN_ID ATTEMPT` 只读验证原运行的提交、成功任务、产物、目录和更新签名。确认后追加 `--publish`，复用原签名，仅上传缺失附件。选取已完成签名的尝试编号，不能填已跳过的尝试。已有公开版本、同名冲突附件、说明变化或当前 main 已移动均会阻止发布。工具不读取签名密钥，不重签，不发起 Actions。
+
+### 缓存和构建耗时
+
+正式 Mac 矩阵必需两端通过，前端全量测试由 arm64 执行一次，原生回归、打包与应用验收仍覆盖两个架构。步骤摘要分别记录耗时。贡献者和正式 Mac 构建共用按 Cargo.lock 区分的压缩 crate 缓存键，实际命中取决于 GitHub 引用作用域。不会上传 target、安装包或密钥到此缓存。正式发布只消费 GitHub Actions 产物。
+
+本地执行 `node scripts/release-cache.mjs` 预览。需要清理时执行 `node scripts/release-cache.mjs --apply vX.Y.Z`，参数必须是当前最新正式版本。只按 ID 删除旧正式标签的编译缓存，排除运行中的标签和普通分支。不删除 Actions 产物或 Release 附件。

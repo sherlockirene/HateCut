@@ -67,6 +67,7 @@ jobs:
     permissions:
       contents: read
     env:
+      HATECUT_SHARED_FRONTEND_CHECKS: arm64
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
       RUST_TEST_THREADS: '1'
@@ -80,6 +81,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+      - name: Cache compressed Cargo dependencies only
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cargo/registry/cache
+          key: macos-crates-v1-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: Check native host and resolve temporary folder
         env:
           HOST: ${{ matrix.host }}

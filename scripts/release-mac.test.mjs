@@ -101,3 +101,13 @@ test("public stable has its own permanent identity without moving the reference 
   assert.deepEqual(macIdentity("reference"), { name: "HateCut Reference", identifier: "com.hatecut.reference" });
   assert.equal(macIdentity("internal").identifier, "com.podcasteditor.desktop");
 });
+
+test("正式双架构发布共用一份前端测试，单独构建和参考版仍运行", async () => {
+  const { needsFrontendTests } = await import("./release-mac.mjs");
+  const env = { HATECUT_RELEASE_CHANNEL: "public", HATECUT_SHARED_FRONTEND_CHECKS: "arm64" };
+  assert.equal(needsFrontendTests(env, "arm64", true), true);
+  assert.equal(needsFrontendTests(env, "x64", true), false);
+  assert.equal(needsFrontendTests(env, "x64", false), true);
+  assert.equal(needsFrontendTests({}, "x64", true), true);
+  assert.equal(needsFrontendTests({ ...env, HATECUT_RELEASE_CHANNEL: "reference" }, "x64", true), true);
+});
