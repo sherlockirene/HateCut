@@ -26,7 +26,7 @@ env:
 
 jobs:
   gate:
-    if: github.event.repository.private == false && github.event.repository.fork == false && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true'
+    if: github.event.repository.private == false && github.event.repository.fork == false && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || (github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]')) && vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

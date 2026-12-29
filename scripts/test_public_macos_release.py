@@ -367,6 +367,13 @@ class PublicRelease(unittest.TestCase):
                     with self.assertRaises(subprocess.CalledProcessError):
                         package.verify_signature(path, version, sig, arch=arch)
 
+    def test_release_gate_preserves_owner_and_permits_only_bot_reruns(self):
+        gate = Path('.github/workflows/macos-public.yml').read_text().split('  gate:', 1)[1].split('runs-on:', 1)[0]
+        self.assertIn("github.actor == github.repository_owner &&", gate)
+        self.assertIn("(github.triggering_actor == github.repository_owner || "
+                      "(github.run_attempt > 1 && github.triggering_actor == 'github-actions[bot]'))", gate)
+        self.assertIn("vars.HATECUT_PUBLIC_RELEASE_ENABLED == 'true'", gate)
+
     def test_verified_recovery_is_not_skipped_merely_because_build_was_not_requested(self):
         workflow = Path('.github/workflows/macos-public.yml').read_text()
         _, after = workflow.split('\n  sign:\n')
