@@ -653,3 +653,16 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 `podcastctl remote cloudflare --mode status|install|remove` 管理用户目录中的官方网络组件。返回 version、bytes、installed 和 present。使用中拒绝移除，不影响系统安装。
 
 `podcastctl remote serve --project PATH [--mode local|lan|cloudflare] [--input PROJECTS.json]` 前台共享已有项目。可追加 `--control` 开启本地标准输入控制，按行发送 JSON，例如 `{"op":"list"}`、`{"op":"invite"}`、`{"op":"cancel"}` 和 `{"op":"revoke","id":"设备ID"}`。返回 devices、remaining、invitation，invite 额外返回一次性 url。新邀请替换未使用的邀请，已配对设备独立授权，cancel 取消追加邀请。控制输入关闭时停止共享。可选的 JSON 文件是额外项目路径的数组，例如 `["/Users/me/其他.podedit"]`，同一项目只展示一次。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。cloudflare 使用官方 Quick Tunnel 临时公网地址（试用），首次自动下载验证组件，流量经过 Cloudflare，随机回环端口。短时断线尝试重连，异常退出或持续断开时终止共享并需要重新配对。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。
+
+## 剪辑建议中心
+
+`podcastctl --project P document suggestions` 返回 revision、change、items。每条含 id、kind、operation、original、status、frame、relocated。frame 是成片采样帧。使用 `--input FILE` 提交以下单个 JSON 对象。除 list 外均要求同一次读取的 revision、change。
+
+```json
+{"op":"submit","revision":3,"change":9,"batch":"pass-1","items":[{"kind":"filler","operation":{"op":"delete","at":{"quote":"呃","followedBy":"今天"},"reason":"清理口语填充"}}]}
+{"op":"preview","revision":3,"change":9,"ids":[1]}
+{"op":"apply","revision":3,"change":9,"ids":[1],"plan":"预览返回值"}
+{"op":"dismiss","revision":3,"change":9,"ids":[2]}
+```
+
+工程内 batch 唯一，相同版本和内容重试不重复创建。kind 使用标记字典的源内容分类（排除 keep）。每批 1 至 100 项，operation 沿用 document patch，按建议编号顺序执行。提交不改声音。preview 可用 --output 新目录获取逐项前后 WAV，apply 绑定预览、工程和建议编号，冲突整批回滚。VERSION_CONFLICT、STALE_TEXT_RANGE、PLAN_MISMATCH 后重读并重新预览。pending 可处理，stale 只允许忽略。accepted、dismissed 是审阅历史，撤销剪辑不会重开历史建议。设备断线先读取结果，勿盲重试。仅在本地主动提交，不启动任何模型。

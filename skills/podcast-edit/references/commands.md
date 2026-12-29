@@ -40,3 +40,13 @@
 
 - 随进度保存轮次、用户已确认的本轮粗剪时长或区间、原数字含义、方向、逐节去向、下一章及当前 revision/change。没有确认记录的任务仍停在 awaiting_direction，不能据猜测开始删移。每批预览后、应用前保存补丁输入、plan、预期正文和痕迹变化。记录预览前已有的相关痕迹。提交成功后保存回执、实际时长和下一步。局部补读用 `document read --mark M1`、`--section` 或 `document find`。
 - 中断后读取当前版本进度及 `document info`。若待提交批次的基线仍一致，复核计划后可用原补丁和 plan 应用。版本变了则先用 `document traces` 和局部原话核对痕迹、删除内容、移位及其顺序。确认已生效就补记结果并继续。无法确认时保留已生效的操作，只对尚需执行的范围重新定位和预览。Patch 的 plan 用于绑定预览，整理命令的 operation ID 用于查询回执。
+
+## 剪辑建议
+
+仅当用户明确要保存待审建议时使用。先用 document suggestions --help 核对支持，旧 CLI 不支持时只在对话中展示，不改用直接剪辑。用 document read 核对同版原话、上下文、必留标记。写 JSON 文件后用 document suggestions --input 文件提交。示例中的版本和原话需换成实值。
+
+```json
+{"op":"submit","revision":3,"change":9,"batch":"episode-1-pass-1","items":[{"kind":"repeated_start","operation":{"op":"replace","at":{"quote":"我我觉得"},"target":"我觉得","reason":"保留完整起句"}}]}
+```
+
+batch 在工程内唯一，同批重试沿用原值。kind 使用 mark dictionary 的候选类型，每项 operation 沿用 document patch，须能独立定位，不重叠。每批至多 100 项。提交后 document suggestions 核对待审条目并提示打开「剪辑建议」。没有新的明确授权时不应用、不忽略。仅在用户指定处理时按 ids 预览并复核剪口，使用当前 revision、change 和返回的 plan 应用。版本变化或结果不明先重新读取。

@@ -5,3 +5,4 @@ pub(crate) mod multitrack_commands;
 pub(crate) mod project_commands;
 pub(crate) mod snapshot_commands;
 pub(crate) mod speech_commands;
+pub(crate) mod suggestion_commands;

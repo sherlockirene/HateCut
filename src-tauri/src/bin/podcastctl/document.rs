@@ -61,6 +61,14 @@ fn brief_patch(result: &mut Value, receipt: bool) {
 pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
     Ok(match action {
+        ("document", "suggestions") => store.suggestions(
+            if args.flags.contains_key("--input") {
+                args.input()?
+            } else {
+                json!({"op":"list"})
+            },
+            args.flags.get("--output").map(Path::new),
+        )?,
         ("document", "info") => store.manuscript_info()?,
         ("document", "align") => {
             let selection: podcast_desktop_lib::manuscript::Quote = args.input()?;

@@ -169,6 +169,8 @@ pub fn run() {
             #[cfg(hatecut_reference_gui_check)]
             reference_gui_check::reference_gui_receipt,
             desktop::snapshot_commands::project_snapshot,
+            desktop::suggestion_commands::edit_suggestions,
+            desktop::suggestion_commands::suggestion_audio,
             desktop::agent_commands::active_project,
             desktop::agent_commands::project_cli_activity,
             desktop::agent_commands::codex_foreground,

@@ -139,3 +139,60 @@ pub(super) async fn edit(
     })
     .await
 }
+
+pub(super) async fn suggestions(
+    Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    Json(input): Json<Value>,
+) -> Http<Json<Value>> {
+    let client = lease::client(&headers, &peer)?;
+    work(move || {
+        let store = s.store()?;
+        match input["op"].as_str() {
+            Some("list" | "preview") => Ok(Json(store.suggestions(input, None)?)),
+            Some("dismiss" | "apply") => {
+                let mut guard = s.lease.lock().unwrap();
+                peer.check()?;
+                if !guard.available(&client) {
+                    return Err(StatusCode::LOCKED.into());
+                }
+                let result = store.suggestions(input, None)?;
+                guard.claim(&client);
+                s.changed.store(true, Ordering::Release);
+                Ok(Json(result))
+            }
+            _ => Err(StatusCode::BAD_REQUEST.into()),
+        }
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub(super) struct Compare {
+    input: Value,
+    edited: bool,
+}
+
+pub(super) async fn compare(
+    Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
+    Json(c): Json<Compare>,
+) -> Http<axum::response::Response> {
+    let permit = s
+        .render
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| StatusCode::GONE)?;
+    work(move || {
+        let _permit = permit;
+        peer.check()?;
+        Ok((
+            [("content-type", "audio/wav")],
+            s.store()?.suggestion_audio(c.input, c.edited)?,
+        )
+            .into_response())
+    })
+    .await
+}

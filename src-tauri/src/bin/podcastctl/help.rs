@@ -84,6 +84,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   document delete-text --input quotes.json [--apply [--operation-id ID]]  相邻文字合并内部全部音频，分条引文按成片顺序处理，截短单元整选只删保留部分
   document align --input quote.json
   document traces [--id ID]
+  document suggestions [--input request.json] [--output NEW_DIRECTORY]  查看、提交、试剪和应用剪辑建议
   document patch --input changes.json [--brief] [--check | --output NEW_DIRECTORY | --apply-plan PLAN]
   document export --input selection.json --output WAV
   outline read | outline add|update|remove --input heading.json
@@ -230,6 +231,10 @@ const DETAILS: &[(&str, &str)] = &[
     (
         "document organize",
         "一次事务写入文稿结构。唯一原话无需 paragraph，可加 precededBy、followedBy 或 from / through。版本字段从同一次 document read 或 document info 取得。带 --operation-id 可安全重试相同批次，用 timeline operation --id ID 查询回执。\n{\"baseRevision\":3,\"baseChange\":9,\"operations\":[{\"op\":\"add_heading\",\"at\":{\"quote\":\"欢迎收听\"},\"level\":1,\"title\":\"开场\"}]}\n",
+    ),
+    (
+        "document suggestions",
+        "无参数列出建议。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
     ),
     (
         "document patch",
