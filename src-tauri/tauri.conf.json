@@ -28,6 +28,7 @@
     "active": true,
     "targets": "all",
     "resources": {
+      "resources/preview-licenses.txt": "preview-licenses.txt",
       "resources/intro-demo/recording.flac": "intro-demo/recording.flac",
       "resources/intro-demo/timing.json": "intro-demo/timing.json",
       "resources/intro-demo/NOTICE.md": "intro-demo/NOTICE.md"

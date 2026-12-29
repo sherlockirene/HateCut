@@ -5,6 +5,7 @@ mod edit;
 mod error;
 pub mod lease;
 mod library;
+mod preview;
 mod read;
 mod speech;
 mod transfer;

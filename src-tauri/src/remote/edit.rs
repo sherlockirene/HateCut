@@ -52,29 +52,10 @@ async fn render(
         let dir = tempfile::tempdir().map_err(|_| StatusCode::INSUFFICIENT_STORAGE)?;
         let path = dir.path().join("preview.wav");
         run(s.store()?, &path)?;
-        if compressed
-            && let Ok(output) = crate::media::ffmpeg::run(
-                "ffmpeg",
-                &[
-                    "-v".as_ref(),
-                    "error".as_ref(),
-                    "-nostdin".as_ref(),
-                    "-i".as_ref(),
-                    path.as_os_str(),
-                    "-c:a".as_ref(),
-                    "libopus".as_ref(),
-                    "-b:a".as_ref(),
-                    "96k".as_ref(),
-                    "-f".as_ref(),
-                    "ogg".as_ref(),
-                    "pipe:1".as_ref(),
-                ],
-            )
-            && !output.stdout.is_empty()
-        {
-            return Ok(([("content-type", "audio/ogg")], output.stdout).into_response());
-        }
         let data = std::fs::read(path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if compressed && let Some(encoded) = super::preview::encode(&data) {
+            return Ok(([("content-type", "audio/ogg")], encoded).into_response());
+        }
         Ok(([("content-type", "audio/wav")], data).into_response())
     })
     .await

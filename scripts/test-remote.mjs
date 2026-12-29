@@ -789,7 +789,8 @@ async function smoke() {
     assert.equal(Buffer.from(await audio.arrayBuffer()).subarray(0, 4).toString(), "RIFF");
     const compressed = await send("preview", key, { revision: doc.revision, start: 0, end: 1000000, compressed: true });
     assert.equal(compressed.status, 200);
-    assert.match(Buffer.from(await compressed.arrayBuffer()).subarray(0, 4).toString(), /^(OggS|RIFF)$/);
+    assert.equal(compressed.headers.get("content-type"), "audio/ogg");
+    assert.equal(Buffer.from(await compressed.arrayBuffer()).subarray(0, 4).toString(), "OggS");
     assert.equal((await send("preview", key, { revision: doc.revision, start: 0, end: 30000000 })).status, 400);
     const edit = async (revision, action) => send("edit", key, { revision, operationId: crypto.randomUUID(), ...action });
     const del = { op: "delete", selection: [{ ...doc.words[0], from: 0, to: 1 }] };
