@@ -108,3 +108,23 @@ class Recovery(unittest.TestCase):
             cache.write_bytes(b'changed')
             with self.assertRaises(ValueError):
                 ci_sign.install_cli(folder, cache)
+
+    def test_public_update_layout_and_digest(self):
+        import verify_public_updates as checks
+        tag = 'v1.2.3'
+        data = b'fixture'
+        name = 'podcast-update-1.2.3-arm64.zip'
+        row = dict(name=name, state='uploaded', size=len(data), digest='sha256:'+ci.package.sha(data),
+                   browser_download_url=f'https://github.com/sherlockirene/HateCut/releases/download/{tag}/{name}')
+        with patch.object(checks,'download',return_value=data):
+            self.assertEqual(checks.fetch(row, tag, name), data)
+            for key, value in [('size', 1), ('digest', 'wrong'), ('browser_download_url', 'https://example.org')]:
+                with self.assertRaises(ValueError):
+                    checks.fetch(dict(row, **{key:value}), tag, name)
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d)/'arm64.app.tar.gz'
+            archive.write_bytes(data)
+            blob = ci.package.signed_zip(archive,'test','arm64')
+            self.assertEqual(checks.unpack(blob,'arm64'),(data,'test'))
+            with self.assertRaises(ValueError):
+                checks.unpack(blob,'x64')
