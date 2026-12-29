@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { mockSnapshotPreview } from "../../../platform/snapshotStorybook";
 import { useState } from "react";
 import { expect, fireEvent, waitFor, within } from "storybook/test";
 import { mainTimelineRows, projectMainSequence } from "../../../shared/mainSequence";
@@ -62,9 +62,7 @@ const meta = {
   parameters: { themes: { themeOverride: "深色" }, layout: "fullscreen" },
   beforeEach() {
     let records = introStoryVersions;
-    mockIPC((command, args) => {
-      if (command !== "project_snapshot") throw new Error("不属于示例预览的命令。");
-      const action = (args as { action: { op: string; id?: number } }).action;
+    return mockSnapshotPreview(action => {
       if (action.op === "list") return records;
       if (action.op === "restore") {
         const chosen = records.find(item => item.id === action.id);
@@ -74,7 +72,6 @@ const meta = {
       }
       throw new Error("预览只演示读取和恢复现有版本。");
     });
-    return clearMocks;
   },
 } satisfies Meta<typeof IntroWorkspace>;
 export default meta;
