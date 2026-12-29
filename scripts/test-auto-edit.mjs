@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 
+const direct=process.env.HATECUT_TEST_DIRECT==="1";
 const cli=process.argv[2]??"src-tauri/target/debug/podcastctl";
 const dir=mkdtempSync(join(tmpdir(),"hc-auto-"));
 const project=join(dir,"a.podedit");
@@ -38,7 +39,7 @@ try {
     for(const cleanup of ["balanced","aggressive"]){
       const {revision,change}=list();
       const enhance=process.env.HATECUT_TEST_ENHANCE==="1";
-      const req={op:"analyze",automatic:true,enhance,cleanup,revision,change,fillers:true,repeats:true};
+      const req={op:direct?"fine":"analyze",automatic:true,enhance,cleanup,revision,change,fillers:true,repeats:true};
       const result=act(req);
       assert.equal(result.enhancement,enhance?"active":"off");
       assert(Number.isInteger(result.calibratedFillers));
@@ -51,7 +52,20 @@ try {
         for(const k of ["sourceStartFrame","sourceEndFrame","text","characterTimed"])assert.equal(w[k],prior[k]);
         assert(pcm(edited,w).equals(pcm(raw,prior)),w.id);
       }
-      run("edit","undo","--base-revision",String(result.revision));
+      if(direct){
+        assert.equal(list().items.length,0);
+        const status=act({op:"fine_status"});
+        assert.equal(status.ticket,result.ticket);
+        assert.equal(status.phase,"done");
+        const trace=after.editTraces.find(t=>t.kind==="delete"&&t.canRestore);
+        assert(trace?.reason.startsWith("自动精剪"));
+        writeFileSync(file,JSON.stringify({op:"restore_delete",deleteId:trace.deleteId}));
+        run("timeline","edit","--base-revision",String(result.revision),"--input",file);
+        assert(doc().words.length>after.words.length);
+        run("edit","undo","--base-revision",String(doc().revision));
+        assert(wav(cleanup+"-redo").equals(edited));
+      }
+      run("edit","undo","--base-revision",String(doc().revision));
       assert.deepEqual(doc().words,before.words);
       assert(wav(cleanup+"-undo").equals(raw));
       console.log(cleanup,result.appliedCount,"处剪辑，保留字源位置、PCM 和撤销验证通过");
@@ -108,7 +122,7 @@ try {
   run("project","ingest","--apply","--no-speech","--input",file);
   const before=doc(),raw=wav("before");
   const {revision,change}=list();
-  const request={op:"analyze",revision,change,automatic:true};
+  const request={op:direct?"fine":"analyze",revision,change,automatic:true};
   const result=act(request);
   assert.equal(result.vadReady,true);
   assert.equal(result.appliedCount,n-1);
@@ -131,7 +145,17 @@ try {
     assert(edited.subarray(start,start+stride*48000).equals(raw.subarray(original,original+stride*48000)));
   }
   assert.throws(()=>act(request));
-  const smooth=act({op:"smooth",enabled:true,revision:result.revision,change:result.change});
+  if(direct){
+    const gap=after.editTraces.find(t=>t.deleteId && t.kind==="delete_partial");
+    assert(gap);
+    writeFileSync(file,JSON.stringify({op:"restore_delete",deleteId:gap.deleteId}));
+    run("timeline","edit","--base-revision",String(result.revision),"--input",file);
+    assert.equal(doc().timeline.sampleCount,after.timeline.sampleCount+1300*48);
+    run("edit","undo","--base-revision",String(doc().revision));
+    assert(wav("gap-undo").equals(edited));
+  }
+  const base=doc();
+  const smooth=act({op:"smooth",enabled:true,revision:base.revision,change:base.change});
   assert.deepEqual(doc().words,after.words);
   run("edit","undo","--base-revision",String(smooth.revision));
   assert(wav("unsmooth").equals(edited));

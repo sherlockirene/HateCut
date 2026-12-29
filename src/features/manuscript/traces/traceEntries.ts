@@ -63,3 +63,14 @@ export function retainedBefore(previous: MainSequenceTrace | undefined, current:
   const duration = seconds < 0.001 ? "<0.001" : String(Number(seconds.toFixed(3)));
   return { start: previous.frame, label: "保留 " + duration + " 秒" };
 }
+
+export function tracePage(traces: readonly ReviewTrace[], filter: string, page: number) {
+  const filtered = traces.filter(trace => {
+    if (filter === "fine") return trace.reason?.startsWith("自动精剪 · ");
+    return filter === "all" || (trace.kind === "move") === (filter === "move");
+  });
+  const size = 50;
+  const pages = Math.ceil(filtered.length / size);
+  const index = Math.max(0, Math.min(page, pages - 1));
+  return { items: filtered.slice(index * size, (index + 1) * size), index, pages, count: filtered.length };
+}
