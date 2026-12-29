@@ -1,0 +1,61 @@
+.suggestion-center {
+  width: min(580px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  height: min(680px, calc(100dvh - 36px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  box-shadow: 0 18px 64px var(--shadow);
+  font-size: 14px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-center[open] { display: flex; flex-direction: column; }
+.suggestion-center::backdrop { background: var(--scrim); }
+.suggestion-center :is(header,nav,article > div,footer > div) { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.suggestion-center :is(header,nav,footer) { padding: 10px 16px; }
+.suggestion-center h2 { font-size: 18px; margin: 0 auto 0 0; }
+.suggestion-center select { margin-left: auto; max-width: 44%; }
+.suggestion-center :is(button,select) {
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-panel);
+  padding: 6px 10px;
+  min-height: 34px;
+  color: inherit;
+}
+.suggestion-center button:disabled { opacity: .5; cursor: default; }
+.suggestion-center :is(button,select):focus-visible { outline: 2px solid var(--text-muted); outline-offset: 1px; }
+.suggestion-center button:hover:enabled { background: var(--surface-hover); }
+.suggestion-center button[aria-pressed="true"] { background: var(--control-selected); font-weight: 600; }
+.suggestion-center button.confirm-change { margin-left: auto; background: var(--accent-fill); color: var(--accent-contrast); }
+.suggestion-center button.confirm-change:hover:enabled { background: var(--accent-fill-hover); }
+.suggestion-center section { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 6px 16px; }
+.suggestion-center article { padding: 14px; margin-bottom: 10px; background: var(--surface-control); border-radius: 14px; box-shadow: 0 1px 4px var(--shadow); }
+.suggestion-center article:hover { background: var(--review-card-hover); }
+.suggestion-center article[data-selected="true"] { background: var(--review-card-selected); }
+.suggestion-center label { display: flex; align-items: baseline; gap: 6px; line-height: 1.6; }
+.suggestion-center input { width: 16px; height: 16px; flex: none; }
+.suggestion-center :is(small,p) { display: block; margin: 6px 0; line-height: 1.6; color: var(--text-muted); }
+.suggestion-center > p { padding: 0 16px; max-height: 14dvh; overflow: auto; }
+.suggestion-center footer { border-top: 1px solid var(--border-subtle); }
+.suggestion-center footer .suggestion-joins { max-height: 17dvh; display: block; overflow: auto; }
+
+@media (pointer: coarse) {
+  .suggestion-center :is(button,select) { min-height: 42px; }
+  .suggestion-center :is(header,nav,footer,section) { padding: 6px 10px; }
+}
+@media (max-height: 480px) {
+  .suggestion-center[open] { display: block; overflow: auto; }
+}

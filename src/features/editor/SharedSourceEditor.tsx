@@ -1,5 +1,6 @@
 import { prefetchBrowserAudio } from "../../platform/browserPlayback";
 import { remote } from "../../platform/remoteSession";
+import SuggestionsDialog from "./suggestions/SuggestionsDialog";
 import { EditLease } from "./workspace/EditLease";
 import { RemoteDialog } from "./workspace/RemoteDialog";
 import { useEditorMediaImport } from "./media/useEditorMediaImport";
@@ -653,12 +654,21 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={remote ? <EditLease path={path} /> : mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
+    versionControl={<>
+      {mainMode && mainDocument && <SuggestionsDialog key={path} path={path} rate={mainDocument.timeline.sampleRate}
+        revision={mainDocument.revision} change={mainDocument.change} stop={stopForAudition} locate={seek}
+        refresh={async result => {
+          stop();
+          setRange(undefined);
+          await refreshMainDocument(result.revision, result.change);
+        }} />}
+      {remote ? <EditLease path={path} /> : mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
         await refreshMainDocument(revision, change);
       }} /></>}
+    </>}
     onCopyCodex={!remote && mainMode ? () => copyEditorHandoff(path) : undefined}
     guideClips={mainMode ? mainDocument?.timeline.clips : undefined}
     demo={mainMode ? mainWorkspace : editingPaired ? paired.media.workspace : projection.workspace}
