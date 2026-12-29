@@ -9,10 +9,12 @@ impl Access {
         Ok(Arc::new(Access {
             path,
             identity,
-            key: token()?,
+            devices: Default::default(),
             pin: String::new(),
+            probe: String::new(),
+            attempts: Mutex::new((Instant::now(), 0)),
             paired: true.into(),
-            connections: Arc::new(()),
+
             active: self.active.clone(),
             start: self.start,
             changed: self.changed.clone(),
@@ -80,17 +82,17 @@ pub(super) async fn events(
             let Ok(login) = serde_json::from_str::<Value>(&text) else {
                 return;
             };
-            if login["session"] != root.key {
+            let Some(peer) = root.authenticate(login["session"].as_str().unwrap_or_default())
+            else {
                 return;
-            }
+            };
             let Ok(project) = root.select(login["path"].as_str().unwrap_or_default()) else {
                 return;
             };
-            // Hold one reference per authenticated project stream until disconnect.
-            let _connection = root.connections.clone();
+
             let mut known = None;
             let mut heartbeat = 0;
-            while project.valid() {
+            while project.valid() && peer.valid() {
                 let p = project.clone();
                 let Ok(change) = work(move || {
                     let store = p.store()?;
@@ -104,6 +106,9 @@ pub(super) async fn events(
                 else {
                     break;
                 };
+                if !peer.valid() {
+                    break;
+                }
                 heartbeat += 1;
                 if change.is_some() || heartbeat >= 15 {
                     known = change.or(known);
@@ -116,11 +121,13 @@ pub(super) async fn events(
                         break;
                     }
                 }
-                if tokio::time::timeout(std::time::Duration::from_millis(900), socket.recv())
-                    .await
-                    .is_ok()
+                if let Ok(message) =
+                    tokio::time::timeout(std::time::Duration::from_millis(900), socket.recv()).await
                 {
-                    break;
+                    match message {
+                        Some(Ok(Message::Pong(_))) => peer.touch(),
+                        _ => break,
+                    }
                 }
             }
         })

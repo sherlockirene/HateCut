@@ -16,10 +16,11 @@ fn redact(value: &mut Value) {
 
 pub(super) async fn action(
     Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
     headers: HeaderMap,
     Json(action): Json<Action>,
 ) -> Http<Json<Value>> {
-    let client = lease::client(&headers)?;
+    let client = lease::client(&headers, &peer)?;
     let write = match &action {
         Action::Cues | Action::ReviewDetail { .. } | Action::Issues { limit: 1..=100, .. } => false,
         op if op.needs_edit_lease() => true,
@@ -27,6 +28,7 @@ pub(super) async fn action(
     };
     work(move || {
         let mut lease = write.then(|| s.lease.lock().unwrap());
+        peer.check()?;
         if lease.as_mut().is_some_and(|lock| !lock.available(&client)) {
             return Err(StatusCode::LOCKED.into());
         }
@@ -69,7 +71,9 @@ fn desktop_speech_respects_phone_lease_but_can_still_read() {
     access.paired.store(true, Ordering::Release);
     assert!(access.lease.lock().unwrap().claim("web:phone"));
     let sharing = Sharing::default();
-    *sharing.0.lock().unwrap() = Some(Server {
+    sharing.0.lock().unwrap().server = Some(Server {
+        port: 0,
+        tunnel: None,
         expiry_task: None,
         home: false,
         access: access.clone(),
@@ -92,7 +96,7 @@ fn desktop_speech_respects_phone_lease_but_can_still_read() {
         desktop_action(&sharing, &path, pause()).unwrap_err().code,
         "EDIT_BUSY"
     );
-    sharing.0.lock().unwrap().take();
+    sharing.0.lock().unwrap().stop();
     assert!(!access.valid());
     assert_ne!(
         desktop_action(&sharing, &path, pause()).unwrap_err().code,

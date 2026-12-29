@@ -117,14 +117,16 @@ enum Action {
 
 pub(super) async fn edit(
     Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
     headers: HeaderMap,
     Json(input): Json<Value>,
 ) -> Http<Json<Value>> {
-    let client = lease::client(&headers)?;
+    let client = lease::client(&headers, &peer)?;
     let mut identity = format!("web:{input}");
     let req: Request = serde_json::from_value(input).map_err(|_| StatusCode::BAD_REQUEST)?;
     work(move || {
         let mut guard = s.lease.lock().unwrap();
+        peer.check()?;
         let store = s.store()?;
         let revision = req.revision;
         let id = &req.operation_id;

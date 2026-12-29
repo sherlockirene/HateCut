@@ -227,3 +227,14 @@ dialog.component-reference-confirm { width: min(420px, calc(100vw - 32px)); }
 .component-reference-sources summary { cursor: pointer; width: fit-content; color: var(--text-muted); }
 .component-reference-sources ul { margin: 6px 0 0; padding-inline-start: 20px; }
 .component-reference-sources li + li { margin-top: 4px; }
+
+.component-network {
+  margin: 12px 0;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.component-network summary { cursor: pointer; }
+.component-network p { color: var(--text-muted); }
+.component-network p[role="alert"] { color: var(--error-text); }

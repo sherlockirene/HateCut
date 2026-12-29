@@ -217,6 +217,8 @@ Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验�
 
 `remote/speech.rs` 按操作检查编辑权，复用 `desktop/speech_commands.rs` 的操作分发和 Store 队列。网页与桌面通过同一个 createSpeechSession 串行提交控制请求。源轨预听使用 remote/read.rs 和桌面媒体服务。remote/transfer.rs 为不支持文件选择器流式写入的浏览器提供一次性 WAV 下载，票据有效期 60 秒，停止共享后失效。
 
-`src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个监听器只接受一次配对，按工程身份访问 Store，浏览器无需 Tauri。构建时 `src-tauri/build.rs` 嵌入同一次 Vite 生成的首页与静态资源。先运行 `pnpm run build`，再构建桌面或 CLI。修改前端后需要重新构建宿主才能更新内嵌网页。
+[临时外网共享](spec/2026-12-29-cloudflare-sharing-spec.md)由 `remote/tunnel.rs` 管理随机回环端口、启动探针及断线撤销。`remote/tunnel/process.rs` 在 macOS 用父进程控制管道、Windows 用 Job Object 管理官方连接器。`components/cloudflare.rs` 管理独立网络组件，校验固定版本和摘要，目录位于应用数据下的 network。`bin/podcastctl/remote.rs` 和桌面共用服务。公网转发只改变传输方式，授权、编辑及音频服务保持统一。
+
+`src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个邀请只接受一次配对。`remote/devices.rs` 负责同一监听器上的独立设备授权、状态与撤销，编辑租约按工程、设备和页面隔离。桌面和 CLI 复用 Server 管理设备，访问请求按工程身份访问 Store，浏览器无需 Tauri。构建时 `src-tauri/build.rs` 嵌入同一次 Vite 生成的首页与静态资源。先运行 `pnpm run build`，再构建桌面或 CLI。修改前端后需要重新构建宿主才能更新内嵌网页。
 
 `src/main.tsx` 按宿主挂载 AppShell 或 RemoteSession。两者都使用 ProjectHome、SharedSourceEditor、SpeechProgress 和相同的编辑 Hook。桌面通过 nativeRemote 控制共享，网页通过 remoteSession 和 editorTransport 访问限定工程的 HTTP 接口。browserPlayback 只适配 Web Audio 输出。不要在 Rust 资源目录、网页入口或平台适配器中实现另一套编辑器或时间线规则。

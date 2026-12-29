@@ -650,4 +650,6 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 ### 网页剪辑
 
-`podcastctl remote serve --project PATH [--mode local|lan] [--input PROJECTS.json]` 前台共享已有项目。可选的 JSON 文件是额外项目路径的数组，例如 `["/Users/me/其他.podedit"]`，同一项目只展示一次。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。
+`podcastctl remote cloudflare --mode status|install|remove` 管理用户目录中的官方网络组件。返回 version、bytes、installed 和 present。使用中拒绝移除，不影响系统安装。
+
+`podcastctl remote serve --project PATH [--mode local|lan|cloudflare] [--input PROJECTS.json]` 前台共享已有项目。可追加 `--control` 开启本地标准输入控制，按行发送 JSON，例如 `{"op":"list"}`、`{"op":"invite"}`、`{"op":"cancel"}` 和 `{"op":"revoke","id":"设备ID"}`。返回 devices、remaining、invitation，invite 额外返回一次性 url。新邀请替换未使用的邀请，已配对设备独立授权，cancel 取消追加邀请。控制输入关闭时停止共享。可选的 JSON 文件是额外项目路径的数组，例如 `["/Users/me/其他.podedit"]`，同一项目只展示一次。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。cloudflare 使用官方 Quick Tunnel 临时公网地址（试用），首次自动下载验证组件，流量经过 Cloudflare，随机回环端口。短时断线尝试重连，异常退出或持续断开时终止共享并需要重新配对。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。

@@ -2,6 +2,7 @@
 #[cfg(all(test, target_os = "macos"))]
 mod acceptance;
 mod batch;
+pub mod cloudflare;
 mod coreml;
 pub(crate) mod dev_borrow;
 mod manifest;

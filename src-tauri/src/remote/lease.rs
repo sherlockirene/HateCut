@@ -13,6 +13,16 @@ pub enum Action {
 }
 
 impl Lease {
+    pub(super) fn owned_by(&self, id: &str) -> bool {
+        self.0.as_ref().is_some_and(|(owner, at)| {
+            owner.starts_with(&format!("web:{id}:")) && at.elapsed().as_secs() < 15
+        })
+    }
+    pub(super) fn disconnect(&mut self, id: &str) {
+        if self.owned_by(id) {
+            self.0 = None;
+        }
+    }
     fn update(&mut self, client: &str, action: Action) -> &'static str {
         if self
             .0
@@ -45,26 +55,29 @@ impl Lease {
         true
     }
 }
-pub(super) fn client(headers: &HeaderMap) -> Http<String> {
+pub(super) fn client(headers: &HeaderMap, peer: &Peer) -> Http<String> {
     let id = headers
         .get("x-client")
         .and_then(|v| v.to_str().ok())
         .filter(|id| !id.is_empty() && id.len() <= 64)
         .ok_or(StatusCode::BAD_REQUEST)?;
-    Ok(format!("web:{id}"))
+    Ok(format!("web:{}:{id}", peer.id))
 }
 pub(super) async fn web(
     Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
     headers: HeaderMap,
     Json(action): Json<Action>,
 ) -> Http<&'static str> {
-    let id = client(&headers)?;
-    Ok(s.lease.lock().unwrap().update(&id, action))
+    let id = client(&headers, &peer)?;
+    let mut lease = s.lease.lock().unwrap();
+    peer.check()?;
+    Ok(lease.update(&id, action))
 }
 
 impl Sharing {
     fn project(&self, path: &std::path::Path) -> Option<Shared> {
-        let root = self.0.lock().unwrap().as_ref()?.access.clone();
+        let root = self.0.lock().unwrap().server.as_ref()?.access.clone();
         root.select(&crate::agent::identity(path).ok()?).ok()
     }
     pub(crate) fn desktop_edit<T>(

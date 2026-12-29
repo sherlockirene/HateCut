@@ -143,8 +143,11 @@ pub fn run() {
         .manage(playback::Transport::default())
         .invoke_handler(tauri::generate_handler![
             remote::remote_addresses,
+            components::cloudflare::cloudflare_component,
+            components::cloudflare::cloudflare_progress,
             remote::remote_start,
             remote::remote_stop,
+            remote::devices::remote_device,
             remote::remote_status,
             remote::lease::remote_lease,
             #[cfg(all(target_os = "macos", debug_assertions))]

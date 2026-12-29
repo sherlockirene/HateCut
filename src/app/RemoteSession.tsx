@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { activateBrowserAudio } from "../platform/browserPlayback";
 import { HostContext, hostCapabilities } from "../platform/hostCapabilities";
-import { json, onRemoteResume, pairRemote } from "../platform/remoteSession";
+import { json, onRemoteResume, pairRemote, heartbeat } from "../platform/remoteSession";
 import type { ProjectEntry } from "../platform/projects";
 import SharedSourceEditor from "../features/editor/SharedSourceEditor";
 import ProjectHome from "../features/projects/ProjectHome";
@@ -55,6 +55,7 @@ export default function RemoteSession() {
   }, []);
   useEffect(() => {
     void load();
+    const timer = setInterval(heartbeat, 10000);
     const expire = () => {
       generation.current++;
       sessionStorage.removeItem(pendingUpload);
@@ -82,6 +83,7 @@ export default function RemoteSession() {
       if (!sessionStorage.getItem(current) && !transfer.current) void load();
     });
     return () => {
+      clearInterval(timer);
       window.removeEventListener("remote-expired", expire);
       window.removeEventListener("remote-project-gone", unavailable);
       unsubscribe();

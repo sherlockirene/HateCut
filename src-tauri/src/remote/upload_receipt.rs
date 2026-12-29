@@ -41,7 +41,7 @@ pub(super) enum Outcome {
     Done(String),
 }
 
-pub(super) fn reserve(owner: &Shared, headers: &HeaderMap) -> Http<Outcome> {
+pub(super) fn reserve(owner: &Shared, headers: &HeaderMap, device: &str) -> Http<Outcome> {
     let id = match headers.get("x-upload-id") {
         None => token()?,
         Some(raw) => raw
@@ -55,6 +55,7 @@ pub(super) fn reserve(owner: &Shared, headers: &HeaderMap) -> Http<Outcome> {
             .ok_or(StatusCode::BAD_REQUEST)?
             .to_string(),
     };
+    let id = format!("{device}:{id}");
     let name = headers
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
@@ -86,9 +87,13 @@ pub(super) fn reserve(owner: &Shared, headers: &HeaderMap) -> Http<Outcome> {
     }))
 }
 
-pub(super) async fn status(State(owner): State<Shared>, Json(id): Json<String>) -> Json<Value> {
+pub(super) async fn status(
+    Extension(peer): Extension<Peer>,
+    State(owner): State<Shared>,
+    Json(id): Json<String>,
+) -> Json<Value> {
     let slots = owner.receipts.0.lock().unwrap();
-    Json(match slots.get(&id) {
+    Json(match slots.get(&format!("{}:{id}", peer.id)) {
         Some(Entry {
             project: Some(project),
             ..

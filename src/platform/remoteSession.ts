@@ -43,6 +43,10 @@ export async function json<T>(path: string, route: string, data?: unknown): Prom
   return (await request(path, route, data)).json();
 }
 
+export function heartbeat() {
+  if (session && navigator.onLine !== false) void request("", "heartbeat", undefined, AbortSignal.timeout(4500)).catch(() => {});
+}
+
 export function onRemoteResume(refresh: () => void) {
   const visible = () => { if (!document.hidden) refresh(); };
   const restored = (e: PageTransitionEvent) => { if (e.persisted) visible(); };
