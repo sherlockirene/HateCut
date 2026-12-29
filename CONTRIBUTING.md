@@ -2,7 +2,7 @@
 
 ## 准备和启动
 
-支持 macOS（Apple 芯片和 Intel）。先安装一次 [Xcode 命令行工具](https://v2.tauri.app/zh-cn/start/prerequisites/#macos)（终端输入 `xcode-select --install`，完成系统提示），然后取得源码。第一次启动需要网络、可写的用户缓存和足够的编译空间，不需要 Homebrew、GitHub 登录或签名密钥。
+支持 macOS（Apple 芯片和 Intel）。先安装一次 [Xcode 命令行工具](https://v2.tauri.app/zh-cn/start/prerequisites/#macos)（终端输入 `xcode-select --install`，完成系统提示），并安装可在终端运行的 CMake（用于编译网页试听的 libopus，运行应用不需要），然后取得源码。第一次启动需要网络、可写的用户缓存和足够的编译空间，不需要 Homebrew、GitHub 登录或签名密钥。
 
 在仓库根目录启动。已有可运行的 pnpm（包括 VS Code 里的旧 Node 环境）：
 

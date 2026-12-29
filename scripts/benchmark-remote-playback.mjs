@@ -53,15 +53,21 @@ try {
     window.addEventListener("pointerdown", () => { window.signalAt = 0; window.tapAt = performance.now(); }, true);
   });
   const requests = [];
+  let tap = 0;
+  let hostBytes = 0;
+  let hostResponses = 0;
   await page.route("**/preview", async route => {
+    const owner = tap;
     const { start, end } = route.request().postDataJSON();
     try {
       const response = await route.fetch();
       const bytes = (await response.body()).length;
+      hostBytes += bytes;
+      hostResponses++;
       await sleep(120 + bytes * 8 / 5000);
       if (page.isClosed()) return;
       await route.fulfill({ response });
-      requests.push({ start, end, bytes, type: response.headers()["content-type"] });
+      requests.push({ owner, start, end, bytes, type: response.headers()["content-type"] });
     } catch (error) { if (!page.isClosed() && !route.request().failure()) throw error; }
   });
   await page.goto(url);
@@ -71,14 +77,19 @@ try {
   await sleep(1000);
   console.log("before tapping", requests);
   for (const index of [1, 2, 3, 4, 5, 6]) {
-    const count = requests.length;
+    tap = index;
     await cues.nth(index).tap();
     await page.waitForFunction(() => window.signalAt > window.tapAt, null, { polling: 10 });
     const ms = await page.evaluate(() => Math.round(window.signalAt - window.tapAt));
-    console.log(index, ms, requests.slice(count));
+    const position = [0, 12, 13, 26, 27, 40, 41][index] * 1e6;
+    const first = requests.find(r => r.owner === index && r.start <= position && position < r.end);
+    console.log(JSON.stringify({ index, ms, firstBytes: first?.bytes ?? 0, type: first?.type ?? "cached" }));
+    tap = 0;
     await page.getByLabel("暂停播放", { exact: true }).tap();
     await sleep(400);
   }
+  // Includes background reads and server responses abandoned after a seek.
+  console.log(JSON.stringify({ hostBytes, hostResponses }));
   assert(requests.length);
   await page.close();
 } finally {

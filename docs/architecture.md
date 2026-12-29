@@ -69,6 +69,7 @@ Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，
 
 ### 当前关键边界
 
+- 网页主序列试听在 `platform/browserPlayback.ts` 分块预取、解码和调度。主机用共享时间线渲染 WAV，`remote/preview.rs` 仅将网页连续试听转换为 Ogg Opus。见[网页试听](spec/2026-12-29-remote-playback-spec.md)。
 - `features/playback/audioSession.ts` 管理 Web Audio 请求取消、播放节点和上下文释放。普通播放与剪口试听各持有独立实例，分别负责片段拼接与进度跟踪、局部 WAV 请求与解码。
 - `features/editor/App.tsx` 组装正文、工具栏与时间线。`SharedSourceEditor.tsx` 接线工程、素材与版本选择，不持有原生播放会话；`editor/playback/useNativePlaybackSession.ts` 负责原生播放请求、停止、状态轮询、位置和重试，经 `platform/nativePlayback.ts` 接入既有命令。 `useNativePlaybackCache.ts` 则负责读绿线就绪区间和投影，播放通知与定时读取不抢占同一在途查询。两处入口、全工作台样式及只依赖其上下文的剪辑快捷键、试剪命令、原生播放接线留在编辑器根。浏览器侧播放器与播放跟随见 `features/playback/useEditorPlayback.ts`。
 - `editor/media/` 分管素材清单轮询（`useProjectAssetInventory`）、波形批次与在途通道（`useEditorWaveforms`）、原音短试听和临时 URL（`useSourceAudition`），通过 `platform/nativeEditorMedia.ts` 接入。路由用工程路径标识工作台，旧波形和试听结果不能更新新工程。波形峰值不是绿线所用的播放 PCM。

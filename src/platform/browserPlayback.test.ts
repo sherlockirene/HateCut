@@ -145,3 +145,28 @@ it("空闲预取不发声，点击接管未完成的请求，退出后清空", a
   await run(3);
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 });
+
+it("另一设备改动音频后不接管旧预取，迟到响应不能进入缓存", async () => {
+  let finish!: (r: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; }));
+  prefetchBrowserAudio("project", 0);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  await run(5, 2);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+  expect(request.mock.calls[0][3].aborted).toBe(true);
+  finish(new Response("stale"));
+  await run(6, 2);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(decode).toHaveBeenCalledOnce();
+});
+
+it("超过内存上限淘汰最早的块，最近块仍可复用", async () => {
+  decode.mockResolvedValue({ duration: 1, length: 1200000, numberOfChannels: 2 });
+  for (const revision of [1, 2, 2, 1]) {
+    await run(revision, revision);
+    await vi.waitFor(() => expect(status(revision)?.phase).toBe("playing"));
+    stop(revision);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+});
