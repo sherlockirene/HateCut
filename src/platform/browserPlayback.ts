@@ -49,7 +49,34 @@ async function resume(ctx: AudioContext) {
   finally { clearTimeout(timer); }
 }
 const buffers = new Map<string, AudioBuffer>();
-const windowUs = 6_000_000;
+// Grid positions are timeline microseconds. Never round the user's cursor.
+const maxBytes = 16 * 1024 * 1024;
+let used = 0;
+let opusFailed = false;
+function supportsOpus() {
+  return !opusFailed && !!document.createElement("audio").canPlayType("audio/ogg; codecs=opus");
+}
+function remember(key: string, buffer: AudioBuffer) {
+  const bytes = (b: AudioBuffer) => b.length * b.numberOfChannels * 4;
+  const previous = buffers.get(key);
+  if (previous) used -= bytes(previous);
+  buffers.delete(key);
+  buffers.set(key, buffer);
+  used += bytes(buffer);
+  while (used > maxBytes || buffers.size > 32) {
+    const [oldest, value] = buffers.entries().next().value!;
+    used -= bytes(value);
+    buffers.delete(oldest);
+  }
+}
+
+function block(plan: StartPlayback["request"], head: number, limit: number) {
+  const compressed = plan.endUs == null && supportsOpus();
+  // Explicit auditions render only the selection. Avoid long raw PCM transfers.
+  const width = compressed ? 2_000_000 : 1_000_000;
+  const start = plan.endUs == null ? Math.floor(head / width) * width : head;
+  return { start, end: Math.min(limit, start + width), compressed };
+}
 
 export function status(id: number): PlaybackStatus | null {
   if (!active || active.id !== id) return null;
@@ -79,6 +106,8 @@ export function stop(id: number) {
 export function clearBrowserAudio() {
   if (active) stop(active.id);
   buffers.clear();
+  used = 0;
+  opusFailed = false;
   void context?.close();
   context = undefined;
   try { restoreSession?.(); } finally { restoreSession = undefined; }
@@ -101,12 +130,15 @@ async function fetchChunk(path: string, range: object, signal: AbortSignal) {
   }
 }
 
-async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end: number, signal: AbortSignal) {
+async function chunk(ctx: AudioContext, input: StartPlayback, { start, end, compressed }: ReturnType<typeof block>, signal: AbortSignal) {
   const { path, request: plan } = input;
-  const compressed = plan.endUs == null && !!document.createElement("audio").canPlayType("audio/ogg; codecs=opus");
   const key = JSON.stringify([path, plan.audioRevision, start, end, compressed]);
   const hit = buffers.get(key);
-  if (hit) return hit;
+  if (hit) {
+    buffers.delete(key);
+    buffers.set(key, hit);
+    return hit;
+  }
   const decode = async (opus: boolean): Promise<AudioBuffer> => {
     const { res, bytes } = await fetchChunk(path, { revision: plan.revision, start, end, compressed: opus }, signal);
     signal.throwIfAborted();
@@ -115,17 +147,20 @@ async function chunk(ctx: AudioContext, input: StartPlayback, start: number, end
       buffer = await ctx.decodeAudioData(bytes);
     } catch {
       signal.throwIfAborted();
-      if (opus) return decode(false);
+      if (opus) { opusFailed = true; return decode(false); }
       throw Error("浏览器无法解码试听音频，请刷新页面后重新播放。");
     }
-    if (opus && Math.abs(buffer.duration - (end - start) / 1e6) > .002) return decode(false);
+    signal.throwIfAborted();
+    if (opus && Math.abs(buffer.duration - (end - start) / 1e6) > .002) {
+      opusFailed = true;
+      return decode(false);
+    }
     console.debug("[HateCut] 试听", res.headers?.get("content-type"), buffer.duration, ctx.state);
     return buffer;
   };
   const buffer = await decode(compressed);
   signal.throwIfAborted();
-  buffers.set(key, buffer);
-  if (buffers.size > 8) buffers.delete(buffers.keys().next().value!);
+  remember(key, buffer);
   return buffer;
 }
 
@@ -135,19 +170,20 @@ async function schedule(ctx: AudioContext, input: StartPlayback, output: Output,
   if (signal.aborted) return;
   let head = input.request.startUs;
   let next = 0;
-  let lead = 6;
+  let lead = 2;
   while (head < limit && !signal.aborted) {
-    const end = Math.min(limit, head + windowUs);
+    const range = block(input.request, head, limit);
+    const { start, end } = range;
     const started = performance.now();
-    const buffer = await chunk(ctx, input, head, end, signal);
+    const buffer = await chunk(ctx, input, range, signal);
     if (signal.aborted) return;
-    lead = Math.min(12, Math.max(6, lead * .9, (performance.now() - started) / 500));
+    lead = Math.min(8, Math.max(2, lead * .9, (performance.now() - started) / 400));
     const node = ctx.createBufferSource();
     node.buffer = buffer;
     node.connect(ctx.destination);
     const when = Math.max(ctx.currentTime, next);
     if (next && when > next + .01) output.state.underruns = (output.state.underruns ?? 0) + 1;
-    node.start(when, 0, (end - head) / 1e6);
+    node.start(when, (head - start) / 1e6, (end - head) / 1e6);
     output.queued.push({ node, start: head, end, when });
     output.state.phase = "playing";
     node.onended = () => {

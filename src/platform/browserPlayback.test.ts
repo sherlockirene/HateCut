@@ -99,3 +99,33 @@ it("停止时取消等待中的重试", async () => {
   expect(request).toHaveBeenCalledOnce();
   expect(play).not.toHaveBeenCalled();
 });
+
+it("邻近点播复用同一块并按实际偏移起播，修改音频后失效", async () => {
+  const seek = async (id: number, audioRevision: number, startUs: number) => {
+    await start({ id, path: "project", assetId: null, request: {
+      revision: id, audioRevision, startUs, stream: null, original: false,
+    } });
+    await vi.waitFor(() => expect(status(id)?.phase).toBe("playing"));
+    stop(id);
+  };
+  await seek(1, 1, 120000);
+  await seek(2, 1, 730000);
+  expect(request).toHaveBeenCalledOnce();
+  expect(play).toHaveBeenLastCalledWith(0, .73, .27);
+  await seek(3, 2, 730000);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("连续点播取消旧位置，即使旧请求最后完成也不会覆盖当前音频", async () => {
+  let finish!: (r: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; }));
+  await run(81);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  await run(82, 2);
+  await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+  finish(new Response("late"));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  expect(play).toHaveBeenCalledOnce();
+  expect(status(81)).toBeNull();
+  expect(status(82)?.phase).toBe("playing");
+});
