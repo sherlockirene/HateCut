@@ -6,6 +6,7 @@ mod planning;
 mod proxy;
 mod punctuation;
 mod queue;
+pub(super) mod quiet;
 mod read_ahead;
 pub mod review;
 mod runtime;

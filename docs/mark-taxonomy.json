@@ -83,6 +83,15 @@
       "requiresNote": false
     },
     {
+      "code": "pause",
+      "label": "长停顿",
+      "category": "content",
+      "scope": "source",
+      "description": "已检查语音和能量的停顿候选，保留两侧余量。",
+      "requiresTitle": false,
+      "requiresNote": true
+    },
+    {
       "code": "needs_review",
       "label": "需核对",
       "category": "content",

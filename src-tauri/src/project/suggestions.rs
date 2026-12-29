@@ -20,6 +20,11 @@ struct Request {
     items: Option<Vec<Item>>,
     ids: Option<Vec<i64>>,
     plan: Option<String>,
+    style: Option<String>,
+    #[serde(rename = "minMs")]
+    min_ms: Option<u64>,
+    #[serde(rename = "keepMs")]
+    keep_ms: Option<u64>,
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -50,10 +55,17 @@ fn conflict() -> Error {
 // An identical string elsewhere must never become the target of a stale suggestion.
 fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(Vec<u8>, u64, String)> {
     let (at, to) = match op {
-        PatchOperation::Delete { at, .. } | PatchOperation::Replace { at, .. } => (at, None),
+        PatchOperation::Pause { at, .. }
+        | PatchOperation::Delete { at, .. }
+        | PatchOperation::Replace { at, .. } => (at, None),
         PatchOperation::Move { at, before, .. } => (at, before.as_ref()),
     };
     let words = doc.suggestion_words(at)?;
+    let frame = if let PatchOperation::Pause { gap, keep, .. } = op {
+        doc.pause_patch(at, *gap, *keep)?.before_frame
+    } else {
+        words[0].start_frame
+    };
     let mut hash = Sha256::new();
     for group in [Some(words), to.map(|q| doc.quote(q)).transpose()?]
         .into_iter()
@@ -73,7 +85,7 @@ fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(Vec<u8>, u64, String
     }
     Ok((
         hash.finalize().to_vec(),
-        words[0].start_frame,
+        frame,
         words.iter().map(|w| w.text.as_str()).collect(),
     ))
 }
@@ -142,6 +154,14 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
 impl Store {
     pub fn suggestions(&self, input: Value, output: Option<&Path>) -> Result<Value> {
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
+        self.review_request(req, output, false)
+    }
+    fn review_request(
+        &self,
+        mut req: Request,
+        output: Option<&Path>,
+        generated: bool,
+    ) -> Result<Value> {
         let mut db = self.connect(false)?;
         let tx =
             db.transaction_with_behavior(if matches!(req.op.as_str(), "submit" | "dismiss") {
@@ -161,6 +181,52 @@ impl Store {
                 req.revision.ok_or_else(invalid)?,
                 req.change.ok_or_else(invalid)?,
             )?;
+        }
+        if req.op == "analyze" {
+            let (min, keep) = match req.style.as_deref().unwrap_or("natural") {
+                "natural" => (1500, 700),
+                "compact" => (1000, 450),
+                "custom" => (
+                    req.min_ms.ok_or_else(invalid)?,
+                    req.keep_ms.ok_or_else(invalid)?,
+                ),
+                _ => return Err(invalid()),
+            };
+            if !(600..=10000).contains(&min) || !(250..=min - 200).contains(&keep) {
+                return Err(invalid());
+            }
+            let doc = Self::manuscript_from(&tx, &snapshot)?;
+            tx.commit()?;
+            let cache = crate::pcm_cache::directory(&self.0);
+            let mut detector = super::speech_jobs::quiet::Detector::new();
+            let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
+            let candidates = doc.fine_edit(min, keep, |source, start, end| {
+                let Some(asset) = snapshot.assets.iter().find(|a| a.id == source) else {
+                    return Ok(false);
+                };
+                if asset.media.tracks.len() != 1 || !sequence.mutes.is_empty() {
+                    return Ok(false);
+                }
+                detector.quiet(&cache, asset, start, end)
+            })?;
+            if candidates.is_empty() {
+                return Ok(json!({"count":0,"revision":revision,"change":change}));
+            }
+            req.op = "submit".into();
+            let items: Vec<_> = candidates
+                .into_iter()
+                .map(|(kind, operation)| Item {
+                    kind: kind.into(),
+                    operation,
+                })
+                .collect();
+            let digest = Sha256::digest(serde_json::to_vec(&items)?);
+            req.batch = Some(format!(
+                "fine-{revision}-{change}-{:x}",
+                u128::from_le_bytes(digest[..16].try_into().unwrap())
+            ));
+            req.items = Some(items);
+            return self.review_request(req, None, true);
         }
         if req.op == "submit" {
             let batch = req
@@ -191,11 +257,21 @@ impl Store {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(stmt);
+            if generated && !old.is_empty() {
+                return Ok(json!({"count":0,"revision":revision,"change":change}));
+            }
+            let mut count = 0;
             if !old.is_empty() && old.len() != items.len() {
                 return Err(conflict());
             }
             for (n, item) in items.iter().enumerate() {
                 let data = serde_json::to_string(item)?;
+                if !generated
+                    && (matches!(item.operation, PatchOperation::Pause { .. })
+                        || item.kind == "pause")
+                {
+                    return Err(invalid());
+                }
                 if !types["types"].as_array().unwrap().iter().any(|t| {
                     t["code"] == item.kind
                         && t["scope"] == "source"
@@ -213,11 +289,21 @@ impl Store {
                 }
                 doc.resolve_patch(&item.operation, total)?;
                 let (anchor, _, original) = locate(&doc, &item.operation)?;
+                if generated
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM edit_suggestions WHERE anchor=?1 AND item=?2)",
+                        params![anchor, data],
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    continue;
+                }
+                count += 1;
                 tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
             }
             tx.commit()?;
             return Ok(
-                json!({"batch":batch,"count":items.len(),"revision":revision,"change":change}),
+                json!({"batch":batch,"count":if generated{count}else{items.len()},"revision":revision,"change":change}),
             );
         }
         let mut rows = entries(&tx)?;

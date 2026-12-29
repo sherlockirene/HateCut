@@ -220,6 +220,13 @@ impl Store {
         apply_plan: Option<&str>,
         output: Option<&Path>,
     ) -> Result<serde_json::Value> {
+        if patch
+            .operations
+            .iter()
+            .any(|op| matches!(op, crate::manuscript::PatchOperation::Pause { .. }))
+        {
+            return Err(Error::new("INVALID_ARGUMENT", "停顿只能从精剪建议中应用。"));
+        }
         self.run_patch(patch, check, apply_plan, output, None)
     }
 
@@ -315,7 +322,9 @@ impl Store {
                 Err(err) => return Err(err),
             };
             if let timeline::EditCommand::DeleteRanges { ranges } = &mut edit.command {
-                super::text_regions::patch_ranges(&sequence, &transcript, ranges);
+                if !matches!(operation, crate::manuscript::PatchOperation::Pause { .. }) {
+                    super::text_regions::patch_ranges(&sequence, &transcript, ranges);
+                }
                 if let Some(first) = ranges.first() {
                     edit.before_frame = first.start;
                     edit.after_frame = first.start;

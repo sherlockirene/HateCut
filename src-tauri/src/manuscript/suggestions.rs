@@ -18,7 +18,9 @@ impl PatchOperation {
     pub(crate) fn unscoped(&self) -> Self {
         let mut operation = self.clone();
         match &mut operation {
-            Self::Delete { at, .. } | Self::Replace { at, .. } => at.clear_paragraph(),
+            Self::Pause { at, .. } | Self::Delete { at, .. } | Self::Replace { at, .. } => {
+                at.clear_paragraph()
+            }
             Self::Move { at, before, .. } => {
                 at.clear_paragraph();
                 if let Some(to) = before {

@@ -1,3 +1,4 @@
+mod fine_edit;
 mod suggestions;
 use crate::{
     editing::manuscript_projection::{Heading, Projection, Word},
@@ -549,6 +550,12 @@ pub struct Patch {
 #[derive(Clone, serde::Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PatchOperation {
+    Pause {
+        at: Quote,
+        gap: u64,
+        keep: u64,
+        reason: Option<String>,
+    },
     Delete {
         at: Quote,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -587,7 +594,8 @@ impl Quote {
 impl PatchOperation {
     pub(crate) fn reason(&self) -> Option<&str> {
         match self {
-            Self::Delete { reason, .. }
+            Self::Pause { reason, .. }
+            | Self::Delete { reason, .. }
             | Self::Replace { reason, .. }
             | Self::Move { reason, .. } => reason
                 .as_deref()
@@ -598,7 +606,9 @@ impl PatchOperation {
 
     pub(crate) fn scoped(&self) -> bool {
         match self {
-            Self::Delete { at, .. } | Self::Replace { at, .. } => at.scoped(),
+            Self::Pause { at, .. } | Self::Delete { at, .. } | Self::Replace { at, .. } => {
+                at.scoped()
+            }
             Self::Move { at, before, .. } => {
                 at.scoped() || before.as_ref().is_some_and(Quote::scoped)
             }
@@ -810,6 +820,9 @@ impl Manuscript {
     ) -> Result<ResolvedPatch> {
         use crate::wave::Range;
         let at = match operation {
+            PatchOperation::Pause { at, gap, keep, .. } => {
+                return self.pause_patch(at, *gap, *keep);
+            }
             PatchOperation::Delete { at, .. }
             | PatchOperation::Replace { at, .. }
             | PatchOperation::Move { at, .. } => at,
