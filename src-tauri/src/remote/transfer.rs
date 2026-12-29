@@ -308,7 +308,15 @@ pub(super) async fn run_speech(new: Shared, mut prepare: bool) {
                     store.speech_handoff_models()?;
                     store.speech_prepare()?;
                 }
-                store.speech_run()
+                store.speech_run_remote(&|save| {
+                    let mut lease = worker.lease.lock().unwrap();
+                    if !lease.available("desktop") {
+                        return Err(Error::new("EDIT_BUSY", "其他设备正在编辑。"));
+                    }
+                    let value = save()?;
+                    worker.changed.store(true, Ordering::Release);
+                    Ok(value)
+                })
             };
             match run() {
                 Ok(()) => "done",

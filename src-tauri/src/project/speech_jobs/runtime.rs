@@ -1,6 +1,6 @@
 //! Claiming and scheduling. Preserve the project-wide lock and generation
 //! fences; each request delegates model work and writeback to the stages.
-use super::super::background;
+use super::super::{background, processing::Gate};
 use super::{
     ASR_BLOCKED, AlignmentRequest, Chunk, Connection, Cues, Error, JOINT_ALIGNMENT_MAX_US,
     OptionalExtension, Profiles, Result, SpeechEvent, Store, initialize, instance, params,
@@ -131,7 +131,7 @@ impl Store {
             }
         } else {
             while still_pending(&db, &ids)? {
-                self.run_speech_queue(Some(&ids), false, &|_| {}, None, None)?;
+                self.run_speech_queue(Some(&ids), false, &|_| {}, None, None, None)?;
                 if still_pending(&db, &ids)? {
                     std::thread::sleep(Duration::from_millis(120));
                 }
@@ -162,15 +162,15 @@ impl Store {
     }
 
     pub fn speech_run(&self) -> Result<()> {
-        self.run_speech_queue(None, false, &|_| {}, None, None)
+        self.run_speech_queue(None, false, &|_| {}, None, None, None)
     }
 
     pub(crate) fn speech_run_measured(&self, emit: impl Fn(SpeechEvent)) -> Result<()> {
-        self.run_speech_queue(None, false, &emit, None, None)
+        self.run_speech_queue(None, false, &emit, None, None, None)
     }
 
     pub fn speech_run_desktop(&self) -> Result<()> {
-        self.run_speech_queue(None, true, &|_| {}, None, None)
+        self.run_speech_queue(None, true, &|_| {}, None, None, None)
     }
 
     pub(crate) fn speech_pending(&self) -> Result<bool> {
@@ -211,9 +211,20 @@ impl Store {
         Ok(pending)
     }
 
+    pub(crate) fn speech_run_remote(&self, gate: &Gate<'_>) -> Result<()> {
+        self.run_speech_queue(None, false, &|_| {}, None, None, Some(gate))
+    }
     pub(crate) fn speech_run_with_events(
         &self,
         work: &background::Work,
+        emit: impl Fn(SpeechEvent) + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.speech_run_guarded(work, None, emit)
+    }
+    pub(crate) fn speech_run_guarded(
+        &self,
+        work: &background::Work,
+        gate: Option<&Gate<'_>>,
         emit: impl Fn(SpeechEvent) + Send + Sync + 'static,
     ) -> Result<()> {
         let feedback: pipeline::Feedback = std::sync::Arc::new(emit);
@@ -223,6 +234,7 @@ impl Store {
             feedback.as_ref(),
             Some(feedback.clone()),
             Some(work),
+            gate,
         )
     }
 
@@ -233,6 +245,7 @@ impl Store {
         emit: &dyn Fn(SpeechEvent),
         feedback: Option<pipeline::Feedback>,
         desktop: Option<&background::Work>,
+        gate: Option<&Gate<'_>>,
     ) -> Result<()> {
         let _windows = pcm_windows::scope();
         let mut window_generation = None;
@@ -275,7 +288,7 @@ impl Store {
         let queued: bool = db.query_row(&runnable_sql(), [], |row| row.get(0))?;
         let plan = super::super::processing::read(&db)?;
         if !queued && until.is_none() && !seam_repair::pending(&db)? {
-            if let Some((revision, change)) = self.finish_import(&db)? {
+            if let Some((revision, change)) = self.finish_import(&db, gate)? {
                 emit(SpeechEvent::TranscriptSaved { revision, change });
             }
             if plan.is_some_and(|p| !p.transcribe) {
@@ -402,7 +415,7 @@ impl Store {
                 }
                 if !queued && !drained && until.is_none() && !seam_repair::pending(&db)? {
                     drained = true;
-                    if let Some((revision, change)) = self.finish_import(&db)? {
+                    if let Some((revision, change)) = self.finish_import(&db, gate)? {
                         emit(SpeechEvent::TranscriptSaved { revision, change });
                     }
                 }

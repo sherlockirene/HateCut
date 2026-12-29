@@ -135,10 +135,11 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   const stage = job ? nextStage(job) : "transcribe";
   const counts = job && stageProgress(job, stage);
   const growing = Boolean(job && pendingTranscription(job) > 0 && (stage === "align" || stage === "punctuate"));
+  const cancelled = Boolean(job?.cancelled && !active);
   const failed = Boolean(job?.failed);
   const review = Boolean(job?.review);
   const blocked = !paused && Boolean(error);
-  if (!timingPath && !retryReview && !active && !paused && !blocked && !failed && inlineReview && !((issues || onRepair || openReview) && review)) return null;
+  if (!timingPath && !retryReview && !active && !paused && !blocked && !failed && !cancelled && inlineReview && !((issues || onRepair || openReview) && review)) return null;
   if (!timingPath && !retryReview && !job && !loading && !blocked && hasText) return null;
 
   const tone = blocked ? "blocked" : paused ? "paused" : active ? "running" : failed || review ? "warning" : "idle";
@@ -148,6 +149,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   else if (blocked) headline = "语音处理未能启动";
   else if (pausing) headline = "正在暂停";
   else if (paused && manual) headline = job?.manualRunning ? "正在对齐选中内容" : "选中内容等待对齐";
+  else if (cancelled) headline = "已取消剩余处理";
   else if (paused) headline = "已暂停";
   else if (active) headline = job?.running ? stages[stage].running : `等待${stages[stage].label}`;
   else if (failed) headline = "部分片段处理失败";
@@ -156,7 +158,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   else if (!job) headline = hasText ? "任务概览" : "还没有生成文稿";
 
   let primary: { op: SpeechAction; label: string; icon: typeof Pause } | undefined;
-  if (paused) primary = { op: "resume", label: "继续处理", icon: Play };
+  if (paused || cancelled) primary = { op: "resume", label: "继续处理", icon: Play };
   else if (blocked) primary = failed
     ? { op: "retry_failed", label: "重试失败片段", icon: RotateCcw }
     : { op: "enqueue", label: "重试启动", icon: RotateCcw };
@@ -265,6 +267,8 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         {blocked && <p>{error}</p>}
         {failed && paused && !blocked && <p>重试失败片段后，继续处理时才会执行。</p>}
         <div className="speech-panel-actions">
+          {job && onControl && (active || paused) && !cancelled && !manual &&
+            <button type="button" disabled={!!busy} onClick={() => void run("cancel")}>取消本轨剩余处理</button>}
           {!openReview && failed && onControl && primary?.op !== "retry_failed" &&
             <button type="button" disabled={!!busy} onClick={() => void run("retry_failed")}>重试失败片段</button>}
         </div>

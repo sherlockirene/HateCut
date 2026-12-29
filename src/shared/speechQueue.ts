@@ -9,7 +9,7 @@ export type SpeechCounts = {
 
 export type SpeechStage = "transcribe" | "align" | "annotate" | "punctuate";
 
-export type SpeechAction = "enqueue" | "pause" | "resume" | "retry_failed" | "annotate" | "punctuate";
+export type SpeechAction = "enqueue" | "cancel" | "pause" | "resume" | "retry_failed" | "annotate" | "punctuate";
 
 export type SpeechJob = SpeechCounts & {
   assetId: string;

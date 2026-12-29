@@ -672,6 +672,14 @@ async function browserTest(url) {
     await page.getByText("连接中断，正在重连…").waitFor({ state: "detached" });
     await page.getByLabel("返回首页").tap();
     await page.locator("input[type=file]").first().setInputFiles(join(folder,"test.wav"));
+    const options = page.getByRole("dialog", { name: "导入录音" });
+    assert.equal(await options.locator('[role="switch"][aria-checked="true"]').count(), 7);
+    await options.getByRole("switch", { name: "语音转写" }).tap();
+    assert.equal(await options.locator('[role="switch"][aria-checked="true"]').count(), 0);
+    await options.getByRole("switch", { name: "缩短停顿" }).tap();
+    assert.equal(await options.locator('[role="switch"][aria-checked="true"]').count(), 3);
+    await options.getByRole("switch", { name: "语音转写" }).tap();
+    await options.getByRole("button", { name: "上传并创建" }).tap();
     await page.getByLabel("返回首页").tap();
     await page.waitForFunction(() => document.querySelectorAll(".project-name").length === 2);
     assert.deepEqual(errors, []);

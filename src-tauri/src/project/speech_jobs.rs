@@ -306,17 +306,21 @@ pub(super) fn supersede_transcription(tx: &Connection, asset: &str, stream: usiz
 
 impl Store {
     pub(crate) fn speech_handoff_models(&self) -> Result<()> {
-        let profiles = Profiles::load()?;
         let plan = super::processing::read(&self.connect(false)?)?;
         if plan.is_some_and(|p| !p.transcribe) {
             return Ok(());
         }
+        let profiles = Profiles::load()?;
         if profiles.transcribe.missing
             || (profiles.align.missing && !profiles.asr_only && plan.is_none_or(|p| p.align))
         {
             return Err(Error::new(
                 "SPEECH_MODELS_MISSING",
-                "请先安装转写和字级对齐模型。",
+                if plan.is_some_and(|p| !p.align) {
+                    "请先安装转写模型。"
+                } else {
+                    "请先安装转写和字级对齐模型。"
+                },
             ));
         }
         Ok(())

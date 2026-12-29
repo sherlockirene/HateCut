@@ -20,16 +20,22 @@ struct Job {
     db: Connection,
     ticket: String,
     last: Cell<Option<Instant>>,
+    import: bool,
 }
 impl Job {
-    fn start(db: Connection) -> Result<Self> {
+    fn start(db: Connection, import: bool) -> Result<Self> {
         db.execute_batch("CREATE TABLE IF NOT EXISTS fine_task(slot INTEGER PRIMARY KEY, ticket TEXT NOT NULL, active INTEGER NOT NULL, touched INTEGER NOT NULL, data TEXT NOT NULL)")?;
         let ticket: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
         let claimed = db.execute(
             "INSERT INTO fine_task VALUES(1,?1,1,unixepoch(),?2)
              ON CONFLICT(slot) DO UPDATE SET ticket=?1,active=1,touched=unixepoch(),data=?2
-             WHERE active=0 OR touched<unixepoch()-600",
-            params![ticket, json!({"phase":"prepare"}).to_string()],
+             WHERE active=0 OR touched<unixepoch()-600
+             OR (?3 AND json_extract(data,'$.import')=1)",
+            params![
+                ticket,
+                json!({"phase":"prepare","import":import}).to_string(),
+                import
+            ],
         )?;
         if claimed != 1 {
             return Err(Error::new("FINE_BUSY", "此工程已有精剪任务。"));
@@ -38,6 +44,7 @@ impl Job {
             db,
             ticket,
             last: Cell::new(None),
+            import,
         })
     }
     fn set(&self, db: &Connection, data: Value, active: bool) -> Result<()> {
@@ -64,7 +71,7 @@ impl Job {
         self.last.set(Some(Instant::now()));
         self.set(
             &self.db,
-            json!({"phase":phase,"processed":processed,"total":total,"count":count}),
+            json!({"phase":phase,"import":self.import,"processed":processed,"total":total,"count":count}),
             true,
         )
     }
@@ -133,7 +140,8 @@ impl Store {
         let tx = db.transaction()?;
         let snapshot = Self::read(&tx)?.current.with_routes();
         check_manuscript_version(&snapshot, revision, change)?;
-        let job = Job::start(self.connect(false)?)?;
+        // Only the holder of speech.lock may reclaim a crashed import task.
+        let job = Job::start(self.connect(false)?, import)?;
         let doc = Self::manuscript_from(&tx, &snapshot)?;
         tx.commit()?;
         let mut sequence = snapshot
@@ -291,13 +299,28 @@ impl Store {
 mod tests {
     use super::*;
     #[test]
+    fn restarted_import_reclaims_only_automatic_work() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("task.sqlite");
+        let start = |auto| Job::start(Connection::open(&path).unwrap(), auto);
+        let old = start(true).unwrap();
+        old.progress("scan", 1, 2, 0).unwrap();
+        assert!(start(false).is_err());
+        let next = start(true).unwrap();
+        assert_ne!(old.ticket, next.ticket);
+        assert!(old.set(&old.db, json!({}), false).is_err());
+        drop(next);
+        let _manual = start(false).unwrap();
+        assert!(start(true).is_err());
+    }
+    #[test]
     fn stop_invalidates_only_the_current_ticket() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("task.sqlite");
         let open = || Connection::open(&path).unwrap();
-        let job = Job::start(open()).unwrap();
+        let job = Job::start(open(), false).unwrap();
         assert!(matches!(
-            Job::start(open()),
+            Job::start(open(), false),
             Err(Error {
                 code: "FINE_BUSY",
                 ..
@@ -309,7 +332,7 @@ mod tests {
         assert_eq!(read()["processed"], 128);
         let stop = json!({"op":"fine_stop","ticket":job.ticket});
         assert_eq!(store.fine_status(&stop).unwrap()["phase"], "stopped");
-        let next = Job::start(open()).unwrap();
+        let next = Job::start(open(), false).unwrap();
         assert!(store.fine_status(&stop).is_err());
         assert!(job.set(&open(), json!({"phase":"done"}), false).is_err());
         drop(job);

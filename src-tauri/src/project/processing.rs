@@ -44,6 +44,9 @@ pub(super) fn read(db: &Connection) -> Result<Option<Plan>> {
         Error::new("INVALID_ARGUMENT", "无法读取处理计划。")
     })?))
 }
+// A host may serialize just the final edit against its active device lease.
+pub(crate) type Save<'a> = Box<dyn FnOnce() -> Result<Value> + 'a>;
+pub(crate) type Gate<'a> = dyn for<'b> Fn(Save<'b>) -> Result<Value> + 'a;
 impl Store {
     pub fn validate_processing(input: Value) -> Result<bool> {
         Ok(Plan::parse(input)?.transcribe)
@@ -67,6 +70,13 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+    pub(crate) fn peek_processing(path: &std::path::Path) -> Result<Value> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        if !snapshots::exists(&db, "import_plan")? {
+            return Ok(json!({"phase":"legacy"}));
+        }
+        Self(path.to_owned()).processing_status()
     }
     pub fn processing_status(&self) -> Result<Value> {
         let db = self.connect(false)?;
@@ -95,7 +105,11 @@ impl Store {
             Ok(changed)
         })
     }
-    pub(super) fn finish_import(&self, db: &Connection) -> Result<Option<(u64, u64)>> {
+    pub(super) fn finish_import(
+        &self,
+        db: &Connection,
+        gate: Option<&Gate<'_>>,
+    ) -> Result<Option<(u64, u64)>> {
         let Some(plan) = read(db)? else {
             return Ok(None);
         };
@@ -103,7 +117,18 @@ impl Store {
             db.query_row("SELECT phase,expected FROM import_plan", [], |r| {
                 Ok((r.get(0)?, r.get::<_, i64>(1)? as u64))
             })?;
-        if phase!="speech" || db.query_row("SELECT EXISTS(SELECT 1 FROM speech_pauses) OR EXISTS(SELECT 1 FROM speech_chunks WHERE status IN ('queued','running','failed','cancelled'))",[],|r|r.get::<_,bool>(0))?{return Ok(None)}
+        if phase != "speech" {
+            return Ok(None);
+        }
+        let blocked:bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM speech_pauses) OR EXISTS(
+                SELECT 1 FROM speech_chunks WHERE status IN ('queued','running','failed','cancelled'))",
+            [],
+            |row| row.get(0),
+        )?;
+        if blocked {
+            return Ok(None);
+        }
         let state = self.snapshot()?;
         let reason = if !plan.fine() {
             "done"
@@ -129,8 +154,16 @@ impl Store {
             )?;
             return Ok(None);
         }
-        let input = json!({"op":"fine","revision":state.revision,"change":expected,"fillers":plan.fillers,"repeats":plan.repeats,"pauses":plan.pauses,"enhance":plan.enhance,"cleanup":"balanced"});
-        let result = self.prepare_import_fine(input).and_then(|commit| commit());
+        let input = json!({
+            "op":"fine","revision":state.revision,"change":expected,"fillers":plan.fillers,
+            "repeats":plan.repeats,"pauses":plan.pauses,"enhance":plan.enhance,"cleanup":"balanced"
+        });
+        let result = self
+            .prepare_import_fine(input)
+            .and_then(|commit| match gate {
+                Some(run) => run(Box::new(commit)),
+                None => commit(),
+            });
         match result {
             Ok(result) => Ok(Some((
                 result["revision"].as_u64().unwrap_or(state.revision),
@@ -139,7 +172,7 @@ impl Store {
             Err(e) => {
                 let phase = match e.code {
                     "FINE_STOPPED" => "stopped",
-                    "VERSION_CONFLICT" => "edited",
+                    "VERSION_CONFLICT" | "EDIT_BUSY" => "edited",
                     "FINE_BUSY" => return Ok(None),
                     _ => "failed",
                 };
@@ -164,5 +197,39 @@ mod tests {
         assert!(Plan::parse(p.clone()).is_ok());
         p["repeats"] = true.into();
         assert!(Plan::parse(p).is_err());
+    }
+    #[test]
+    fn import_only_follows_own_writes_and_respects_pause_and_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("processing.podedit");
+        let store = Store::create_empty(&path).unwrap();
+        assert_eq!(store.processing_status().unwrap()["phase"], "legacy");
+        store.install_processing(json!({"transcribe":true,"align":true,"punctuate":true,"fillers":true,"pauses":true,"enhance":false,"repeats":true})).unwrap();
+        let db = store.connect(false).unwrap();
+        super::super::speech_jobs::initialize(&db).unwrap();
+        let expected = || {
+            db.query_row("SELECT expected FROM import_plan", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        let before = expected();
+        store.publish_speech(|_, _| Ok(true)).unwrap();
+        assert_eq!(expected(), before + 1);
+        store.write_transaction(|_, _| Ok(true)).unwrap();
+        store.publish_speech(|_, _| Ok(true)).unwrap();
+        assert_eq!(expected(), before + 1);
+        let reopened = Store::open(&path).unwrap();
+        db.execute("INSERT INTO speech_pauses VALUES('a',0)", [])
+            .unwrap();
+        reopened.finish_import(&db, None).unwrap();
+        assert_eq!(reopened.processing_status().unwrap()["phase"], "speech");
+        db.execute("DELETE FROM speech_pauses", []).unwrap();
+        reopened.finish_import(&db, None).unwrap();
+        assert_eq!(reopened.processing_status().unwrap()["phase"], "edited");
+        assert_eq!(
+            reopened.processing_status().unwrap()["fine"]["phase"],
+            "idle"
+        );
     }
 }

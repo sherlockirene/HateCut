@@ -35,7 +35,7 @@ pub(super) async fn action(
         if lease.as_mut().is_some_and(|lock| !lock.available(&client)) {
             return Err(StatusCode::LOCKED.into());
         }
-        let wake = write && !matches!(action, Action::Pause { .. });
+        let wake = write && !matches!(action, Action::Pause { .. } | Action::Cancel { .. });
         let mut result = apply_action(&s.store()?, &s.path, action)?;
         redact(&mut result);
         if let Some(mut lock) = lease {

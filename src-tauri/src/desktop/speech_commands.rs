@@ -52,6 +52,10 @@ pub enum Action {
         stream: usize,
         at_us: u64,
     },
+    Cancel {
+        asset_id: String,
+        stream: usize,
+    },
     Pause {
         asset_id: String,
         stream: usize,
@@ -82,6 +86,7 @@ impl Action {
             self,
             Self::ResolveReview { .. }
                 | Self::Pause { .. }
+                | Self::Cancel { .. }
                 | Self::Resume { .. }
                 | Self::RepairReview { .. }
                 | Self::RetryFailed { .. }
@@ -98,6 +103,10 @@ pub(crate) fn desktop_action(
     path: &std::path::Path,
     action: Action,
 ) -> Result<Value> {
+    // Listing recents must never trigger migration of an unopened older project.
+    if matches!(action, Action::Plan) {
+        return Store::peek_processing(path);
+    }
     let write = action.needs_edit_lease();
     let run = || apply_action(&Store::open(path)?, path, action);
     if write {
@@ -167,6 +176,7 @@ pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action
             store.speech_focus(&asset_id, stream, at_us)?;
             return Ok(Value::Null);
         }
+        Action::Cancel { asset_id, stream } => store.speech_cancel(&asset_id, stream)?,
         Action::Pause { asset_id, stream } => store.speech_pause(&asset_id, stream)?,
         Action::Resume { asset_id, stream } => store.speech_resume(&asset_id, stream)?,
         Action::RepairReview {
@@ -193,25 +203,36 @@ pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action
 #[tauri::command]
 pub(crate) async fn speech_run(
     window: tauri::Window,
+    sharing: tauri::State<'_, crate::remote::Sharing>,
     path: PathBuf,
     session: u64,
     speech_events: Channel<SpeechEvent>,
 ) -> Result<()> {
+    let sharing = sharing.inner().clone();
     let work = crate::project::background::acquire(&path, window.label(), session)?;
     tauri::async_runtime::spawn_blocking(move || {
         let journal = work.clone();
-        Store::open(&path)?.speech_run_with_events(&work, move |event| {
-            let event = match event {
-                SpeechEvent::AlignmentSaved { change, revision } => {
-                    SpeechEvent::TranscriptSaved { change, revision }
+        Store::open(&path)?.speech_run_guarded(
+            &work,
+            Some(&|save| {
+                if work.stopped() {
+                    return Err(Error::new("FINE_STOPPED", "处理已停止。"));
                 }
-                other => other,
-            };
-            if let SpeechEvent::TranscriptSaved { change, .. } = &event {
-                journal.published(*change);
-            }
-            let _ = speech_events.send(event);
-        })
+                sharing.desktop_edit(&path, |_| save())
+            }),
+            move |event| {
+                let event = match event {
+                    SpeechEvent::AlignmentSaved { change, revision } => {
+                        SpeechEvent::TranscriptSaved { change, revision }
+                    }
+                    other => other,
+                };
+                if let SpeechEvent::TranscriptSaved { change, .. } = &event {
+                    journal.published(*change);
+                }
+                let _ = speech_events.send(event);
+            },
+        )
     })
     .await
     .map_err(|error| Error::new("SPEECH_WORKER", error.to_string()))?
