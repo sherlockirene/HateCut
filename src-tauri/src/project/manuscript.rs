@@ -329,6 +329,9 @@ impl Store {
             };
             if let timeline::EditCommand::DeleteRanges { ranges } = &mut edit.command {
                 if !matches!(operation, crate::manuscript::PatchOperation::Pause { .. }) {
+                    if let Some(rows) = review {
+                        rows[index].extend_filler(&transcript, operation, ranges)?;
+                    }
                     super::text_regions::patch_ranges(&sequence, &transcript, ranges);
                 }
                 if let Some(first) = ranges.first() {

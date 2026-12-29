@@ -36,6 +36,8 @@ struct Request {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Item {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tail: Option<(u64, String)>,
     kind: String,
     operation: PatchOperation,
 }
@@ -99,6 +101,29 @@ fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(Vec<u8>, u64, String
 }
 
 impl Entry {
+    pub(super) fn extend_filler(
+        &self,
+        doc: &Manuscript,
+        op: &PatchOperation,
+        ranges: &mut [crate::wave::Range],
+    ) -> Result<()> {
+        let Some((tail, id)) = &self.item.tail else {
+            return Ok(());
+        };
+        let stale = || Error::new("STALE_TEXT_RANGE", "犹豫音附近已变化，请重新分析。");
+        let (word, next) = doc.filler_pair(op).ok_or_else(stale)?;
+        let [range] = ranges else { return Err(stale()) };
+        if !self.generated
+            || self.item.kind != "filler"
+            || &next.id != id
+            || range.end != word.end_frame
+            || *tail >= next.start_frame - range.end
+        {
+            return Err(stale());
+        }
+        range.end += tail;
+        Ok(())
+    }
     // Record only targets resolved against the unedited batch. Never use this
     // fallback on list/refresh, or to repair a stale target from another editor.
     pub(super) fn batch_target(&self, doc: &Manuscript) -> Result<Option<(String, usize)>> {
@@ -270,6 +295,15 @@ impl Store {
         let items: Vec<_> = candidates
             .into_iter()
             .map(|(kind, operation)| Item {
+                tail: (enhancement == "active" && kind == "filler" && sequence.mutes.is_empty())
+                    .then(|| {
+                        let (word, next) = doc.filler_pair(&operation)?;
+                        let asset = snapshot.assets.iter().find(|a| a.id == word.source_id)?;
+                        let tail =
+                            super::speech_jobs::quiet::filler_tail(&cache, asset, word, next)?;
+                        Some((tail, next.id.clone()))
+                    })
+                    .flatten(),
                 kind: kind.into(),
                 operation,
             })
@@ -279,10 +313,12 @@ impl Store {
             "fine-{revision}-{change}-{:x}",
             u128::from_le_bytes(digest[..16].try_into().unwrap())
         ));
+        let calibrated = items.iter().filter(|i| i.tail.is_some()).count();
         req.items = Some(items);
 
         Ok(move || {
             let mut result = self.review_request(req, None, Some(vad_ready))?;
+            result["calibratedFillers"] = calibrated.into();
             result["enhancement"] = enhancement.into();
             result["vadReady"] = vad_ready.into();
             result["alignmentChecks"] = checks.into();
@@ -389,7 +425,8 @@ impl Store {
             for (n, item) in items.iter().enumerate() {
                 let data = serde_json::to_string(item)?;
                 if !generated
-                    && (matches!(item.operation, PatchOperation::Pause { .. })
+                    && (item.tail.is_some()
+                        || matches!(item.operation, PatchOperation::Pause { .. })
                         || item.kind == "pause")
                 {
                     return Err(invalid());
@@ -578,5 +615,9 @@ pub(super) fn bind_review(hash: &mut Sha256, rows: &[Entry]) {
     for row in rows {
         hash.update(row.id.to_le_bytes());
         hash.update(&row.anchor);
+        if let Some((n, id)) = &row.item.tail {
+            hash.update(n.to_le_bytes());
+            hash.update(id.as_bytes());
+        }
     }
 }

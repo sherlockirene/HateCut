@@ -177,3 +177,109 @@ fn guarded_keep(gap: u64, initial: u64, left: u64, right: u64) -> Option<u64> {
     let keep = initial.max(2 * (left.max(right) + 125 * 48));
     (keep + 200 * 48 <= gap).then_some(keep)
 }
+
+#[test]
+fn isolated_delayed_filler_only() {
+    let mut b = vec![0u8; 60 * 480 * 8];
+    let voice = |s: &mut [u8]| {
+        for v in s.as_chunks_mut::<4>().0 {
+            v.copy_from_slice(&0.08f32.to_le_bytes())
+        }
+    };
+    assert_eq!(delayed_end(&b, 4800), None);
+    voice(&mut b[22 * 480 * 8..49 * 480 * 8]);
+    assert!(matches!(delayed_end(&b, 4800), Some(18720..=21600)));
+    let mut fade = b.clone();
+    voice(&mut fade[49 * 480 * 8..]);
+    assert_eq!(delayed_end(&fade, 4800), None);
+    for (block, level) in fade[56 * 480 * 8..]
+        .as_chunks_mut::<{ 480 * 8 }>()
+        .0
+        .iter_mut()
+        .zip([0.013f32, 0.013, 0.013, 0.011])
+    {
+        for sample in block.as_chunks_mut::<4>().0 {
+            *sample = level.to_le_bytes();
+        }
+    }
+    assert_eq!(delayed_end(&fade, 4800), Some(49 * 480));
+    voice(&mut b[53 * 480 * 8..]);
+    assert_eq!(delayed_end(&b, 4800), None);
+    voice(&mut b[..480 * 8]);
+    assert_eq!(delayed_end(&b, 4800), None);
+}
+
+// Only a single delayed energy island with a clear onset and falling edge.
+// Return a relative offset, never rewrite the underlying word timestamps.
+fn delayed_end(bytes: &[u8], frames: usize) -> Option<u64> {
+    let (original, gap) = bytes.split_at_checked(frames * 8)?;
+    if !quiet_pcm(original) {
+        return None;
+    }
+    let energy: Vec<f32> = gap
+        .as_chunks::<{ 480 * 8 }>()
+        .0
+        .iter()
+        .map(|b| {
+            (b.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|v| f32::from_le_bytes(*v).powi(2))
+                .sum::<f32>()
+                / 960.)
+                .sqrt()
+        })
+        .collect();
+    if energy.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let first = energy.iter().position(|&v| v >= 0.02)?;
+    let last = energy.iter().rposition(|&v| v >= 0.02)?;
+    if first < 6
+        || !(10..=65).contains(&(last + 1 - first))
+        || last + 1 >= energy.len()
+        || energy[first..=last]
+            .windows(4)
+            .any(|w| w.iter().all(|&v| v < 0.012))
+    {
+        return None;
+    }
+    let peak = energy[first..=last].iter().copied().fold(0., f32::max);
+    // A vowel can fade into the next onset without two silent windows.
+    // Require a sustained drop and still leave the final 10ms intact.
+    let tail = &energy[energy.len() - 4..];
+    if last + 6 >= energy.len()
+        && tail.iter().all(|&v| v < peak * 0.20 && v < 0.026)
+        && tail[3] < 0.020
+    {
+        return Some((energy.len() - 1) as u64 * 480);
+    }
+    let stop = (last + 1..(last + 6).min(energy.len() - 1))
+        .find(|&i| energy[i] < peak * 0.20 && energy[i] < 0.016)?;
+    Some((stop + 1) as u64 * 480)
+}
+pub(in crate::project) fn filler_tail(
+    root: &Path,
+    asset: &Asset,
+    w: &Word,
+    next: &Word,
+) -> Option<u64> {
+    if asset.media.tracks.len() != 1 {
+        return None;
+    }
+    let start = w.source_start_frame;
+    let count = next.source_start_frame.checked_sub(start)?;
+    if count > 48 * 2000 {
+        return None;
+    }
+    let pcm = pcm_windows::read(
+        root,
+        asset,
+        asset.media.primary_stream_index,
+        start,
+        count as usize,
+        || false,
+    )
+    .ok()?;
+    delayed_end(pcm.bytes(), w.source_end_frame.checked_sub(start)? as usize)
+}

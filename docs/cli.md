@@ -682,7 +682,7 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 
 ### 一键精剪
 
-使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型，install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。
+使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型，install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。calibratedFillers 为增强模式下对原定位为静音的孤立“呃”补充尾部范围的候选数。
 
 `document suggestions --input request.json` 复用分析入口。
 

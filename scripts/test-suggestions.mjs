@@ -29,6 +29,8 @@ try {
   const {revision, change} = list();
   const submit = {op:"submit", revision, change, batch:"first", items:[..."甲乙丙丁乙"].map(quote =>
     ({kind:"filler",operation:{op:"delete",at:{quote},reason:"测试建议"}}))};
+  assert.throws(()=>review({...submit,items:[{...submit.items[0],tail:[480,"forged"]}]}));
+  assert.equal(list().items.length,0);
   review(submit);
   review(submit);
   const rows = list().items;

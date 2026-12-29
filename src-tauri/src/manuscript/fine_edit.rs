@@ -16,6 +16,25 @@ pub(super) fn continuous(left: &Word, right: &Word) -> bool {
 }
 
 impl Manuscript {
+    pub(crate) fn filler_pair(&self, op: &PatchOperation) -> Option<(&Word, &Word)> {
+        let PatchOperation::Delete { at, .. } = op else {
+            return None;
+        };
+        let [word] = self.suggestion_words(at).ok()? else {
+            return None;
+        };
+        if word.text.trim_matches(|c: char| !c.is_alphanumeric()) != "呃" || !word.character_timed
+        {
+            return None;
+        }
+        let next = self
+            .words
+            .get(self.words.iter().position(|v| v.id == word.id)? + 1)?;
+        (next.character_timed
+            && continuous(word, next)
+            && (250 * 48..=900 * 48).contains(&(next.start_frame - word.end_frame)))
+        .then_some((word, next))
+    }
     pub(crate) fn pause_patch(&self, at: &Quote, gap: u64, keep: u64) -> Result<ResolvedPatch> {
         let invalid = || Error::new("STALE_TEXT_RANGE", "停顿两侧的原话或时长已变化。");
         let [left, right] = self.suggestion_words(at)? else {
