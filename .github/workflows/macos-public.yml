@@ -80,12 +80,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - name: Cache compressed Cargo dependencies only
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ~/.cargo/registry/cache
-          key: macos-crates-v1-${{ hashFiles('src-tauri/Cargo.lock') }}
+          package-manager-cache: false
       - name: Check native host and resolve temporary folder
         env:
           HOST: ${{ matrix.host }}
@@ -183,6 +178,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.23.0'
+          package-manager-cache: false
       - name: Verify exact arm64 archive and pinned signing CLI without the secret
         env:
           GH_TOKEN: ${{ github.token }}
@@ -277,6 +273,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Compare verified archives, verify signatures and promote only a complete draft
         env:
           GH_TOKEN: ${{ github.token }}

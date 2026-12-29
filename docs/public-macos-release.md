@@ -38,8 +38,8 @@ verify、sign、publish 使用独立 Ubuntu x64 运行器。verify 检查产物�
 
 ### 缓存和构建耗时
 
-正式 Mac 矩阵必需两端通过，前端全量测试由 arm64 执行一次，原生回归、打包与应用验收仍覆盖两个架构。步骤摘要分别记录耗时。贡献者和正式 Mac 构建共用按 Cargo.lock 区分的压缩 crate 缓存键，实际命中取决于 GitHub 引用作用域。不会上传 target、安装包或密钥到此缓存。正式发布只消费 GitHub Actions 产物。
+正式 Mac 矩阵必需两端通过，前端全量测试由 arm64 执行一次，原生回归、打包与应用验收仍覆盖两个架构。步骤摘要分别记录耗时。每次构建按锁文件安装依赖并编译，不读写 GitHub Actions 缓存。Windows 在同一运行中通过 windows-media 产物传递 FFmpeg，内测安装器验收失败后重新构建。正式发布继续复用同一运行、同一提交下已验证的构建和签名产物。分支推送和 PR 执行前端检查，正式标签由发布矩阵验收。
 
-本地执行 `node scripts/release-cache.mjs` 预览。需要清理时执行 `node scripts/release-cache.mjs --apply vX.Y.Z`，参数必须是当前最新正式版本。只按 ID 删除旧正式标签的编译缓存，排除运行中的标签和普通分支。不删除 Actions 产物或 Release 附件。
+如需检查旧工作流遗留的标签缓存，本地执行 `node scripts/release-cache.mjs` 预览。需要清理时执行 `node scripts/release-cache.mjs --apply vX.Y.Z`，参数必须是当前最新正式版本。只按 ID 删除旧正式标签的编译缓存，排除运行中的标签和普通分支。不删除 Actions 产物或 Release 附件。
 
 发布后可在对应标签目录运行 `HATECUT_RELEASE_CHANNEL=public HATECUT_UPDATER_PUBLIC_KEY="$(gh variable get HATECUT_UPDATER_PUBLIC_KEY)" python3 -B scripts/verify_public_updates.py`。gh 只读取仓库公钥，版本列表与三个平台的更新文件通过匿名 HTTPS 获取。脚本验证公开摘要、归档布局和 Tauri 签名，不安装软件。

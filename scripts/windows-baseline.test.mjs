@@ -57,8 +57,8 @@ test("Windows 验证分发隔离与无模型任务恢复", () => {
 test("内测包使用独立媒体构建，安装验证通过后才上传", () => {
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   const workflow = read("../.github/workflows/windows-baseline.yml");
-  expect(workflow).toContain("Swatinem/rust-cache@");
-  expect(workflow).toContain("cache: pnpm");
+  expect(workflow).not.toContain("Swatinem/rust-cache@");
+  expect(workflow).not.toContain("cache: pnpm");
   expect(workflow).toContain("build-media-windows.sh");
   const release = workflow.split("\n  installer:")[1];
   expect(release).not.toContain("GyanD");
@@ -87,7 +87,7 @@ test("Windows 安装后使用独立配置的真实 CPU 模型转写示例", () =
   for (const file of ["worker.mm", "windows-worker.cpp"]) {
     expect(read("./native-speech/" + file)).toContain('#include "sensevoice.h"');
   }
-  expect(workflow).toContain("native-speech/inputs.lock.json");
+  expect(read("./native-speech/build-windows-speech.ps1")).toContain("$PSScriptRoot/inputs.lock.json");
   expect(read("./test-windows-installer.ps1")).toContain("test_windows_asr.py");
 });
 
@@ -195,18 +195,14 @@ test("冷启动输出须关闭，热交接复用同一桌面进程", () => {
   expect(smoke).toMatch(/hot delivery[^]*?\$instances\.Count -ne 1[^]*?\$instances\[0\]\.Id -ne \$desktop\.Id/);
 });
 
-test("安装验收失败时保存内测包，仅精确命中才跳过重新打包", () => {
+test("Windows 从头构建媒体和安装器，继续复用本次媒体产物并执行安装验收", () => {
   const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
-  const release = workflow.split("\n  installer:")[1];
-  expect(release).toContain("actions/cache/restore@");
-  expect(release).toContain("failure() && steps.bundle.outcome == 'success'");
-  expect(release).toContain("actions/cache/save@");
-  expect(release).not.toContain("restore-keys:");
-  expect(release).toMatch(/cache-hit != 'true'\s+run: \|\s+\$timer/);
+  const [media, release] = workflow.split("\n  installer:");
+  expect(media).toMatch(/Cross-compile the redistributable audio tools\s+run:[^]*build-media-windows.sh[^]*upload-artifact@[^]*name: windows-media/);
+  expect(release).toMatch(/download-artifact@[^]*name: windows-media[^]*build-windows-speech.ps1[^]*tauri bundle/);
+  expect(release).not.toMatch(/steps.retry|nsis-retry|cache-hit|actions\/cache/);
+  expect(release).toMatch(/Compile release binaries\s+run: \|\s+\$timer/);
   expect(release).toMatch(/name: Install, exercise packaged binaries and uninstall\s+timeout-minutes:/);
-  const excluded = [...release.matchAll(/:\(exclude\)([^'"]+)/g)].map(match => match[1]);
-  expect(excluded.sort()).toEqual(["scripts/test-windows-installer.ps1", "scripts/test-windows-step.ps1",
-    "scripts/test_windows_asr.py", "scripts/test_windows_edit.py", "scripts/windows-step.ps1"].sort());
 });
 
 test("Windows 安装包验证重复安装、断点确认清理和卸载后用户数据", () => {

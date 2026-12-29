@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vitest";
 import { obsolete } from "./release-cache.mjs";
 
@@ -12,13 +13,30 @@ test("仅选择早于最新公开版本的正式标签缓存，排除分支和�
   }
 });
 
-test("macOS 仅共享 Cargo 压缩依赖，同一锁文件跨架构使用同一个缓存键", async () => {
-  const { readFileSync } = await import("node:fs");
-  const workflows = ["macos-public", "contributor"].map(name =>
-    readFileSync(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8"));
-  for (const workflow of workflows) {
-    expect(workflow).toContain("path: ~/.cargo/registry/cache");
-    expect(workflow).toContain("key: macos-crates-v1-" + "$" + "{{ hashFiles('src-tauri/Cargo.lock') }}");
-    expect(workflow).not.toMatch(/path: .*target\/(debug|release)/);
+const workflows = new URL("../.github/workflows/", import.meta.url);
+const read = name => readFileSync(new URL(name, workflows), "utf8");
+
+test("所有工作流禁用 Actions 缓存，不跳过干净构建", () => {
+  for (const name of readdirSync(workflows).filter(file => /\.ya?ml$/.test(file))) {
+    const source = read(name);
+    expect(source, name).not.toMatch(/actions\/cache[\/@]|Swatinem\/rust-cache|cache-hit|macos-crates-|^\s*cache:|gh cache /im);
+    for (const step of source.split(/^      - /m).filter(s => /^uses: actions\/setup-node@.*# v7/.test(s))) {
+      expect(step, name).toContain("package-manager-cache: false");
+    }
   }
+});
+
+test("分支与 PR 检查前端，标签走独立发布，Ubuntu 发布和自动重试仍在", () => {
+  const frontend = read("frontend.yml");
+  expect(frontend).toContain("branches: ['**']");
+  expect(frontend).toContain("pull_request:");
+  expect(frontend).not.toContain("tags:");
+  const release = read("macos-public.yml");
+  for (const job of ["verify", "sign", "publish"]) {
+    const block = release.split("\n  " + job + ":")[1].split(/\n  \w+:/)[0];
+    expect(block).toContain("runs-on: ubuntu-24.04");
+  }
+  expect(release).toContain("HATECUT_SHARED_FRONTEND_CHECKS: arm64");
+  expect(release).toContain("retention-days: 7");
+  expect(read("release-retry.yml")).toContain("python3 -B scripts/ci_release_watchdog.py");
 });
