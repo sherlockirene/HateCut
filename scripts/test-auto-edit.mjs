@@ -23,7 +23,37 @@ const wav=name=>{
 };
 try {
   const input=join(dir,"test.wav"),subtitle=join(dir,"test.srt");
-  if(process.env.HATECUT_TEST_EDGE){
+  if(process.env.HATECUT_TEST_CLEANUP){
+    const source=process.env.HATECUT_TEST_CLEANUP;
+    execFileSync("ffmpeg",["-loglevel","error","-i",source,"-map","0:a:0","-ar","48000",input]);
+    writeFileSync(file,JSON.stringify([{input}]));
+    run("project","create");
+    run("project","ingest","--apply","--input",file);
+    run("speech","run");
+    const before=doc(),raw=wav("original");
+    const words=new Map(before.words.map(w=>[w.id,w]));
+    const stride=(raw.length-raw.indexOf("data")-8)/before.timeline.sampleCount;
+    assert(Number.isInteger(stride)&&stride>0);
+    const pcm=(b,w)=>b.subarray(b.indexOf("data")+8+w.startFrame*stride,b.indexOf("data")+8+w.endFrame*stride);
+    for(const cleanup of ["balanced","aggressive"]){
+      const {revision,change}=list();
+      const req={op:"analyze",automatic:true,cleanup,revision,change,fillers:true,repeats:true};
+      const result=act(req);
+      assert(result.appliedCount>0,JSON.stringify(result));
+      const after=doc(),edited=wav(cleanup);
+      assert(after.words.length>0&&after.words.length<before.words.length);
+      assert.throws(()=>act(req));
+      for(const w of after.words){
+        const prior=words.get(w.id);
+        for(const k of ["sourceStartFrame","sourceEndFrame","text","characterTimed"])assert.equal(w[k],prior[k]);
+        assert(pcm(edited,w).equals(pcm(raw,prior)),w.id);
+      }
+      run("edit","undo","--base-revision",String(result.revision));
+      assert.deepEqual(doc().words,before.words);
+      assert(wav(cleanup+"-undo").equals(raw));
+      console.log(cleanup,result.appliedCount,"处剪辑，保留字源位置、PCM 和撤销验证通过");
+    }
+  }else if(process.env.HATECUT_TEST_EDGE){
     // Delay the first tone's tail 400 ms beyond its transcript boundary.
     execFileSync("ffmpeg",["-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration=5:sample_rate=48000","-af","volume=0:enable='between(t,1.4,4)'",input]);
     writeFileSync(subtitle,"1\n00:00:00,000 --> 00:00:01,000\n我\n\n2\n00:00:04,000 --> 00:00:05,000\n好\n");
