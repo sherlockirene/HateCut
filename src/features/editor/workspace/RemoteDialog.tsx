@@ -110,7 +110,7 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
           </label>)}
           {!visible.length && query && <p>未找到匹配的项目</p>}
         </div>}
-        <p>{count ? "允许试听、编辑、导出及上传新录音。" : "未选项目，仅允许上传新录音并编辑新项目。"}每份最多 512 MiB，仅分享给可信设备。</p>
+        <p>{count ? "允许试听、编辑、导出及上传新录音。" : "未选项目，仅允许上传新录音并编辑新项目。"}{quick ? "上传大小还受 Cloudflare 限制" : "每份最多 512 MiB"}，仅分享给可信设备。</p>
         {lan ? <>
           {networkError && <p role="alert">未找到局域网地址，请检查网络后重新打开。</p>}
           <details><summary>高级设置</summary>

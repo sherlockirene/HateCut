@@ -498,8 +498,20 @@ pub async fn remote_start(
     Ok(link)
 }
 #[tauri::command]
-pub fn remote_stop(state: tauri::State<'_, Sharing>) {
-    state.0.lock().unwrap().stop();
+pub async fn remote_stop(state: tauri::State<'_, Sharing>) -> Result<()> {
+    let tunnel = {
+        let mut shared = state.0.lock().unwrap();
+        let tunnel = shared
+            .server
+            .as_mut()
+            .and_then(|server| server.tunnel.take());
+        shared.stop();
+        tunnel
+    };
+    if let Some(tunnel) = tunnel {
+        tunnel.stop().await;
+    }
+    Ok(())
 }
 #[tauri::command]
 pub fn remote_status(state: tauri::State<'_, Sharing>) -> Option<DesktopLink> {

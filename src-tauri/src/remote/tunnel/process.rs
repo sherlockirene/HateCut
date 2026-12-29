@@ -186,3 +186,17 @@ fn closing_the_control_pipe_reaps_connector() {
     }
     panic!("connector survived parent pipe");
 }
+
+#[test]
+#[cfg(unix)]
+fn exited_connector_is_detected_even_when_supervisor_is_waiting() {
+    let cmd = connector(Path::new("/usr/bin/false"));
+    let mut process = Process::spawn(cmd, tempfile::tempdir().unwrap()).unwrap();
+    for _ in 0..100 {
+        if !process.alive() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("connector exit was missed");
+}

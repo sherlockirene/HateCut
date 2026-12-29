@@ -53,7 +53,8 @@ fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Se
     if cancel.load(Ordering::Acquire) {
         return Err(failure("已取消连接。"));
     }
-    let process = Process::start(&exe, port)?;
+    let mut process = Process::start(&exe, port)?;
+    let mut misses = 0;
     let start = Instant::now();
     let mut address = None;
     let mut registered = false;
@@ -84,8 +85,25 @@ fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Se
                     },
                 ));
             }
+            misses += 1;
+            // Never replace a URL after delivering it. During initial setup only,
+            // try one fresh registration within the same deadline.
+            if misses == 3
+                && start.elapsed() < Duration::from_secs(35)
+                && !cancel.load(Ordering::Acquire)
+            {
+                drop(process);
+                address = None;
+                registered = false;
+                process = Process::start(&exe, port)?;
+            }
             next = Instant::now() + Duration::from_secs(2);
         }
+    }
+    if registered && address.is_some() {
+        return Err(failure(
+            "隧道已注册，但此电脑无法验证公网链接。请检查 trycloudflare.com 的网络和 HTTPS 连接，或切换到自定义隧道。",
+        ));
     }
     Err(failure("外网连接未建立，请检查网络或切换到自定义隧道。"))
 }
@@ -93,6 +111,12 @@ fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Se
 pub(super) struct Tunnel {
     task: tokio::task::JoinHandle<()>,
     pub(super) reconnecting: Arc<AtomicBool>,
+}
+impl Tunnel {
+    pub(super) async fn stop(mut self) {
+        self.task.abort();
+        let _ = (&mut self.task).await;
+    }
 }
 impl Drop for Tunnel {
     fn drop(&mut self) {
