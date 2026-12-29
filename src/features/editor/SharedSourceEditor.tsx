@@ -1,6 +1,6 @@
 import { prefetchBrowserAudio } from "../../platform/browserPlayback";
 import { remote } from "../../platform/remoteSession";
-import SuggestionsDialog from "./suggestions/SuggestionsDialog";
+import FineEditDialog from "./suggestions/FineEditDialog";
 import { EditLease } from "./workspace/EditLease";
 import { RemoteDialog } from "./workspace/RemoteDialog";
 import { useEditorMediaImport } from "./media/useEditorMediaImport";
@@ -654,14 +654,16 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     waveformLoading={waveformLoading}
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
-    versionControl={<>
-      {mainMode && mainDocument && <SuggestionsDialog key={path} path={path} rate={mainDocument.timeline.sampleRate}
+    fineEdit={mainMode && mainDocument ? (host, reveal) =>
+      <FineEditDialog key={path} host={host} reveal={reveal} smooth={Boolean(mainDocument.smooth)}
+        undo={mainDocument.desktopCanUndo && !busy ? () => travelMain("undo") : undefined} path={path} rate={mainDocument.timeline.sampleRate}
         revision={mainDocument.revision} change={mainDocument.change} stop={stopForAudition} locate={seek}
         refresh={async result => {
           stop();
           setRange(undefined);
           await refreshMainDocument(result.revision, result.change);
-        }} />}
+        }} /> : undefined}
+    versionControl={<>
       {remote ? <EditLease path={path} /> : mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();

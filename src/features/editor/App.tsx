@@ -58,6 +58,7 @@ type AppProps = {
   layoutStorage?: EditorLayoutStorage;
   waveformLoading?: boolean;
   projectTitle?: string;
+  fineEdit?: (host: HTMLElement | null, reveal: () => void) => ReactNode;
   versionControl?: ReactNode;
   demo?: Workspace;
   media?: ImportedMedia;
@@ -97,7 +98,7 @@ type AppProps = {
 };
 
 export default function App({
-  layoutStorage, waveformLoading, projectTitle, versionControl, demo = emptyWorkspace, media, active: isActive = true,
+  layoutStorage, waveformLoading, projectTitle, versionControl, fineEdit, demo = emptyWorkspace, media, active: isActive = true,
   liveSession, onHome, onCopyCodex, guideClips, debugTools, savedEdit, onSave, projectError, saveStatus, sourceTrack, waveActions,
   review, trackControl, startAtSource, initialSelection, onVisibleText, sourceMarks, onSourceMark, onCorrectText,
   onSourceStructure, sourceLibrary, sequenceTimeline, cueAlignment, onRetryAlignment,
@@ -181,6 +182,7 @@ export default function App({
     changeSelection(historySelection.map(s => s.id), historySelection[0].id, true, historySelection);
   }, [historySelection]);
   const pendingDeletes = waveActions?.pendingDeletes;
+  const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
   const progress = sourceLibrary;
   const scopedSpeech = sourceLibrary?.selected
     ? sourceLibrary.speechJobs?.filter((job) => job.assetId === sourceLibrary.selected && job.stream === sourceTrack?.track)
@@ -315,7 +317,11 @@ export default function App({
     <div data-touch-editor={layout.touch ? "" : undefined} className="desktop editing-workspace" onKeyDown={handleKeys} onDragEnd={() => { move.finishDrag(); setDraggedAsset(undefined); }}
       onDragOver={move.clearOutside}>
       <EditorToolbar saved={saved ? status : undefined} layout={layout} title={title} subtitle={sourceTrack?.sequenceOnly && projectTitle ? sourceTrack.name : undefined}
-        onHome={onHome} versionControl={versionControl} onCopyCodex={onCopyCodex} setCodexFeedback={setCodexFeedback}
+        onHome={onHome} versionControl={<>{fineEdit?.(statusHost, () => {
+          closeInlineReview();
+          layout.selectReview("traces");
+          if (!showReview) layout.toggleReview();
+        })}{versionControl}</>} onCopyCodex={onCopyCodex} setCodexFeedback={setCodexFeedback}
         sourceTrack={sourceTrack} waveActions={waveActions} speechReview={Boolean(sourceLibrary?.speechIssues)}
         playback={playback} view={view} changeView={changeView} guide={guide}
         history={{
@@ -460,7 +466,7 @@ export default function App({
         {reviewPopover}
       </EditorWorkspace>
 
-      <footer className="editor-status" aria-label="剪辑状态">
+      <footer ref={setStatusHost} className="editor-status" aria-label="剪辑状态">
         {(!layout.touch || handleStatus && !saved && !preparing) &&
           <span role="status" title={versionStatus ? status : undefined}>{handleStatus ?? ""}</span>}
         {layout.touch && sourceTrack?.retryPlayback && <button type="button" onClick={sourceTrack.retryPlayback}>重试试听</button>}

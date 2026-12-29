@@ -1,8 +1,8 @@
-import { ListChecks, X, RefreshCw } from "lucide-react";
+import { X, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import FineEditView from "./FineEditView";
-import { analyzeFineEdit, smoothJoins, type FineSettings, decideSuggestions, listSuggestions, previewSuggestions, suggestionAudio,
+
+
+import { decideSuggestions, listSuggestions, previewSuggestions, suggestionAudio,
   type Batch, type Collection, type Preview, type Suggestion, type Version } from "../../../platform/suggestions";
 import { onRemoteResume } from "../../../platform/remoteSession";
 import { taxonomy } from "../../manuscript/annotations/marks";
@@ -21,16 +21,7 @@ function action({ operation: op }: Suggestion) {
   return op.before ? "移至「" + (op.before.quote ?? op.before.from?.quote) + "」之前" : "移至末尾";
 }
 
-export default function SuggestionsDialog(props: Props) {
-  const [open, show] = useState(false);
-  return <>
-    <button type="button" className="editor-icon" title="剪辑建议" aria-label="剪辑建议"
-      onClick={() => { props.stop(); show(true); }}><ListChecks size={18} /></button>
-    {open && createPortal(<Review {...props} close={() => show(false)} />, document.body)}
-  </>;
-}
-
-function Review({ path, rate, revision, change, locate, refresh, close }: Props & { close: () => void }) {
+export default function SuggestionsDialog({ path, rate, revision, change, locate, refresh, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const audio = useRef(new AudioSession());
   const pending = useRef<AbortController | null>(null);
@@ -42,11 +33,10 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   const [checked, preview] = useState<{ batch: Batch; result: Preview }>();
   const [error, fail] = useState("");
   const [offline, disconnected] = useState(false);
-  const [notice, inform] = useState("");
+
   const [busy, wait] = useState(false);
   const generation = useRef(0);
   const lock = useRef(false);
-  const reading = useRef(false);
   const last = useRef("");
   const stop = useCallback(() => {
     pending.current?.abort();
@@ -55,7 +45,6 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   }, []);
   const load = useCallback(async () => {
     if (lock.current) return;
-    reading.current = true;
     const id = ++generation.current;
     try {
       const result = await listSuggestions(path);
@@ -75,8 +64,6 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
         preview(undefined);
         disconnected(true);
       }
-    } finally {
-      if (generation.current === id) reading.current = false;
     }
   }, [path, stop]);
 
@@ -85,10 +72,9 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     modal.showModal();
     const session = audio.current;
     const resume = onRemoteResume(load);
-    const timer = setInterval(() => { if (!document.hidden && !reading.current) void load(); }, 5000);
     return () => {
       generation.current++;
-      clearInterval(timer);
+
       resume();
       pending.current?.abort();
       session.close();
@@ -118,33 +104,16 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     }
   }
 
-  async function run(op: "preview" | "apply" | "dismiss" | "smooth" | "analyze", selected: number[], settings?: FineSettings) {
+  async function run(op: "preview" | "apply" | "dismiss", selected: number[]) {
     if (lock.current || !data || offline) return;
     lock.current = true;
     generation.current++;
     stop();
     wait(true);
-    inform(op === "analyze" ? "正在检查文稿和停顿…" : "");
     fail("");
     try {
       const request = batch(selected);
-      const version = { revision: data.revision, change: data.change };
-      if (op === "analyze" && settings) {
-        const result = await analyzeFineEdit(path, version, settings);
-        const model = result.enhancement === "unavailable" ? "口癖模型不可用，已使用规则。" :
-          result.enhancement === "active" ? "已使用口癖模型。" : "";
-        filter("");
-        if (result.appliedCount) {
-          await refresh(result);
-          inform(model + `已精剪 ${result.appliedCount} 处，缩短 ${(result.savedMs / 1000).toFixed(2)} 秒。可在编辑器整批撤销。`);
-        } else if (settings.automatic) {
-          inform(model + (result.vadReady ? "没有可自动处理的片段，音频未改动。" : "未启用原生语音检测，仅生成建议，音频未改动。"));
-        } else {
-          inform(model + (result.count ? "新增 " + result.count + " 条待审建议" : "未发现新的可处理建议"));
-        }
-      } else if (op === "smooth") {
-        await refresh(await smoothJoins(path, version, !data.smooth));
-      } else if (op === "preview") {
+      if (op === "preview") {
         const result = await previewSuggestions(path, request);
         select(selected);
         preview({ batch: request, result });
@@ -157,7 +126,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
       }
     } catch (e) {
       preview(undefined);
-      inform("");
+
       fail(projectError(e) + " 请核对最新建议和处理记录。");
     } finally {
       lock.current = false;
@@ -175,9 +144,9 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     fail("");
   }
 
-  return <dialog ref={dialog} className="suggestion-center" aria-label="剪辑建议"
+  return <dialog ref={dialog} className="suggestion-center" aria-label="核对外部建议"
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <header><h2>剪辑建议</h2>
+    <header><h2>核对外部建议</h2>
       <button aria-label="刷新建议" disabled={busy} onClick={() => { fail(""); void load(); }}><RefreshCw size={16} /></button>
       <button aria-label="关闭建议" disabled={busy} onClick={close}><X size={18} /></button>
     </header>
@@ -190,13 +159,11 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
           <option key={t.code} value={t.code}>{t.label}</option>)}
       </select>
     </nav>
-    {data && <div hidden={history || !!checked} className="fine-panel"><FineEditView disabled={disabled} smooth={data.smooth}
-      analyze={settings => void run("analyze", [], settings)} toggle={() => void run("smooth", [])} /></div>}
-    {notice && <p role="status">{notice}</p>}
+
     {(offline || error) && <p role="alert">{offline ? "暂时无法读取建议，恢复连接后将自动刷新。" : error}</p>}
     <section>
       {!data && !offline && <p>正在读取建议…</p>}
-      {data && !rows.length && <p>{history ? "还没有处理记录" : "暂无待处理建议。可展开上方的自动精剪，或在 Codex 中说「找出重复起句，提交到剪辑建议中心，先别改音频」。"}</p>}
+      {data && !rows.length && <p>{history ? "还没有处理记录" : "暂时没有待处理的外部建议。"}</p>}
       {rows.map(row => <article key={row.id} data-selected={ids.includes(row.id)}>
         <label>
           {row.status === "pending" && <input type="checkbox" disabled={disabled || !!checked || (ids.length >= 100 && !ids.includes(row.id))} checked={ids.includes(row.id)}

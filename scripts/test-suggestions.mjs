@@ -58,6 +58,8 @@ try {
   }
   const apply={...preview,op:"apply",plan};
   await send("lease","take","second");
+  assert.equal((await send("suggestions",{op:"fine",revision,change,fillers:true})).status,423);
+  assert.equal((await remote({op:"fine_status"})).phase,"idle");
   assert.equal((await send("suggestions",apply)).status,423);
   await send("lease","take");
   assert.equal((await send("suggestions",{...apply,ids:[ids[1]]})).status,409);
@@ -128,8 +130,9 @@ async function mobile(url) {
     await page.goto(url);
     await page.locator(".project-name").first().tap();
     const button = (name, parent = page) => parent.getByRole("button",{name,exact:true});
-    await button("剪辑建议").tap();
-    const dialog = page.getByRole("dialog",{name:"剪辑建议"});
+    await button("自动精剪").tap();
+    await button("核对外部建议").tap();
+    const dialog = page.getByRole("dialog",{name:"核对外部建议"});
     const rows = dialog.locator("article");
     await rows.nth(4).waitFor();
     for (const [width,height] of [[375,740],[740,375],[1200,800]]) {

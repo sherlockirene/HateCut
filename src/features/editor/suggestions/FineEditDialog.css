@@ -1,0 +1,75 @@
+.direct-fine {
+  width: min(408px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 18px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  box-shadow: 0 16px 60px var(--shadow);
+  font: inherit;
+  font-size: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.direct-fine::backdrop { background: var(--scrim); }
+.direct-fine :is(header, footer, label, .fine-level, .fine-actions) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.direct-fine h2 { font-size: 18px; margin: 0; }
+.direct-fine header { margin-bottom: 14px; }
+.direct-fine :is(button, select, input, summary), .fine-status {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  min-height: 34px;
+}
+.direct-fine :is(select, input[type="number"]) {
+  background: var(--surface-hover);
+  max-width: 70%;
+  padding: 4px 8px;
+}
+.direct-fine label { min-height: 42px; cursor: pointer; }
+.direct-fine input[type="checkbox"] {
+  accent-color: var(--accent-fill);
+  width: 18px;
+  margin: 0 5px;
+}
+.direct-fine button { padding: 6px 11px; }
+.direct-fine button:hover:enabled, .fine-status:hover { background: var(--surface-hover); }
+.direct-fine :is(button,input,summary,select):focus-visible, .fine-status:focus-visible { outline: 2px solid var(--text-muted); outline-offset: 2px; }
+.direct-fine :disabled { cursor: default; opacity: .55; }
+.direct-fine .fine-level { padding: 3px; background: var(--surface-hover); border-radius: 11px; gap: 2px; }
+.direct-fine .fine-level button { flex: 1; }
+.direct-fine .fine-level [aria-pressed="true"], .direct-fine .fine-level [aria-pressed="true"]:hover:enabled {
+  background: var(--surface-document);
+  box-shadow: 0 1px 4px var(--shadow);
+  font-weight: 600;
+}
+.direct-fine :is(p,small,.fine-external) { font-size: 13px; color: var(--text-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.direct-fine [role="alert"] { color: var(--error-text); }
+.direct-fine details { border-top: 1px solid var(--border-subtle); padding: 6px 0; }
+.direct-fine summary { line-height: 34px; font-weight: 550; }
+.direct-fine footer { margin-block: 10px 16px; }
+.direct-fine .fine-primary, .direct-fine .fine-primary:hover:enabled {
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+  white-space: nowrap;
+  font-weight: 600;
+  padding-inline: 16px;
+}
+.direct-fine progress, .fine-status progress { accent-color: var(--accent-fill); width: 100%; height: 8px; }
+.fine-status { display: inline-flex; gap: 6px; min-height: 22px; align-items: center; color: var(--accent-text); }
+.fine-status progress { width: 54px; }
+@media (pointer: coarse), (max-width: 540px) {
+  .direct-fine { padding: 12px 16px; }
+  .direct-fine :is(button, label, summary) { min-height: 44px; }
+  .direct-fine summary { line-height: 44px; }
+}

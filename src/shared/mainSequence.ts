@@ -45,6 +45,7 @@ export type MainSequenceDocument = {
   change?: number;
   canUndo: boolean;
   canRedo: boolean;
+  smooth?: boolean;
   desktopCanUndo?: boolean;
   desktopCanRedo?: boolean;
   words: MainSequenceWord[];

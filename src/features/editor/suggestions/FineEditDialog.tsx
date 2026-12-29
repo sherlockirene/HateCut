@@ -1,0 +1,154 @@
+import { Scissors, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { directFine, fineStatus, smoothJoins, stopFine, type FineTask, type FineSettings, type Version } from "../../../platform/suggestions";
+import { onRemoteResume } from "../../../platform/remoteSession";
+import { projectError } from "../../projects/projectError";
+import SuggestionsDialog from "./SuggestionsDialog";
+import FineEditView from "./FineEditView";
+import "./FineEditDialog.css";
+
+const phases: Record<string,string> = {
+  prepare: "准备文稿", models: "检查语音组件", model: "识别口癖", scan: "检查原文和音频",
+  traces: "生成剪辑痕迹", saving: "保存剪辑和快照",
+};
+function message(job: FineTask) {
+  if (job.phase === "stopped") return "已停止，音频未改变。";
+  if (job.phase === "interrupted") return "任务中断，请重新开始。";
+  if (job.phase === "failed") return "精剪未提交，请核对工程版本后重试。";
+  if (!job.vadReady) return "未启用原生语音检测，音频未改变。请在主机安装推荐组件。";
+  if (job.muted) return "工程包含静音区，已跳过精剪。";
+  const model = job.enhancement === "unavailable" ? "口癖模型不可用，已使用基础规则。" :
+    job.enhancement === "active" ? "已使用口癖模型。" : "";
+  return model + (job.appliedCount ? "已处理 " + job.appliedCount + " 处，缩短 " + ((job.savedMs ?? 0) / 1000).toFixed(2) + " 秒。" :
+    "没有可直接处理的片段。多轨、必留或缺少字级定位的内容会跳过。");
+}
+type Props = {
+  path: string; revision: number; change?: number; smooth: boolean; rate: number;
+  host: HTMLElement | null; stop(): void; locate(seconds: number): void; reveal(): void;
+  refresh(version: Version): Promise<void>; undo?: () => void;
+};
+
+export default function FineEditDialog(props: Props) {
+  const { path, revision, change = 0, smooth, host, refresh } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [review, external] = useState(false);
+  const [job, update] = useState<FineTask>({phase:"idle"});
+  const [error, fail] = useState("");
+  const [offline, disconnect] = useState(false);
+  const [saving, wait] = useState(false);
+  const [hidden, hide] = useState<string>();
+  const live = useRef(true);
+  const generation = useRef(0);
+  const pending = useRef(false);
+  const known = useRef("");
+  const active = !!phases[job.phase];
+  const finished = !active && job.phase !== "idle" && (job.ticket ?? job.phase) !== hidden;
+  const current = job.revision === revision && job.change === change;
+  const percent = job.total ? Math.floor(100 * (job.processed ?? 0) / job.total) : undefined;
+  const read = useCallback(async () => {
+    const seq = ++generation.current;
+    try {
+      const result = await fineStatus(path);
+      if (!live.current || seq !== generation.current || !result) return;
+      disconnect(false);
+      if (pending.current && !phases[result.phase] && (!result.ticket || result.ticket === known.current)) return;
+      if (!known.current && !pending.current && !phases[result.phase]) hide(result.ticket ?? result.phase);
+      known.current = result.ticket ?? "idle";
+      update(result);
+    } catch {
+      if (live.current && seq === generation.current) disconnect(true);
+    }
+  }, [path]);
+  useEffect(() => {
+    live.current = true;
+    const resume = onRemoteResume(read);
+    void read();
+    return () => { live.current = false; generation.current++; resume(); };
+  }, [read]);
+  useEffect(() => {
+    let alive = true;
+    let timer: number;
+    const run = async () => {
+      if (!document.hidden) await read();
+      if (alive) schedule();
+    };
+    const schedule = () => { timer = window.setTimeout(run, active ? 850 : 12000); };
+    schedule();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [active, read]);
+  function show() {
+    props.stop();
+    dialog.current?.showModal();
+    void read();
+  }
+  async function start(settings: FineSettings) {
+    if (active || pending.current) return;
+    pending.current = true;
+    generation.current++;
+    fail(""); hide(undefined);
+    update({phase:"prepare"});
+    try {
+      const result = await directFine(path, {revision,change}, settings);
+      if (!live.current) return;
+      generation.current++;
+      known.current = result.ticket ?? "";
+      update(result);
+      if (result.appliedCount && result.revision !== undefined && result.change !== undefined) {
+        await refresh({revision:result.revision,change:result.change});
+      }
+    } catch (e) {
+      if (!live.current) return;
+      pending.current = false;
+      fail(projectError(e));
+      await read();
+    } finally { pending.current = false; }
+  }
+  async function toggle() {
+    wait(true); fail("");
+    try { await refresh(await smoothJoins(path,{revision,change},!smooth)); }
+    catch (e) { fail(projectError(e)); }
+    finally { wait(false); }
+  }
+  const close = () => dialog.current?.close();
+  function reset() { hide(job.ticket ?? job.phase); fail(""); }
+  const label = active ? phases[job.phase] + (percent === undefined ? "…" : " " + percent + "%") :
+    job.phase === "done" ? (job.appliedCount ? "精剪完成" : "精剪未改动") : "查看精剪结果";
+  return <>
+    <button className="editor-icon" title="自动精剪" aria-label="自动精剪" onClick={show}><Scissors size={18}/></button>
+    {host && (active || finished) && createPortal(<button className="fine-status" onClick={show}>
+      <Scissors size={13}/>{offline ? "精剪 · 重连中" : label}
+      {active && <progress aria-label="精剪阶段进度" max={100} value={percent}/>}
+    </button>,host)}
+    {createPortal(<dialog className="direct-fine" ref={dialog} aria-label="自动精剪">
+      <header><h2>自动精剪</h2><button aria-label="关闭精剪" onClick={close}><X size={18}/></button></header>
+      {offline && <p role="alert">无法读取主机状态，正在重连。请勿重复提交。</p>}
+      {error && job.phase !== "stopped" && <p role="alert">{error}</p>}
+      {active && <section>
+        <strong role="status">{label}</strong>
+        <progress aria-label="当前阶段进度" max={100} value={percent}/>
+        <p>{!!job.total && <>{job.processed} / {job.total}　</>}{job.count ? "已找到 " + job.count + " 处" : "完成后统一应用，可整批撤销。"}</p>
+        <footer><button disabled={!job.ticket || job.phase === "saving" || offline}
+          onClick={() => job.ticket && void stopFine(path,job.ticket).then(update).catch(e => fail(projectError(e)))}>停止精剪</button>
+          <button className="fine-primary" onClick={close}>收起到状态栏</button></footer>
+      </section>}
+      {finished && <section>
+        <strong>{label}</strong><p role="status">{message(job)}</p>
+        {!!job.appliedCount && <div className="fine-actions">
+          <button onClick={() => { close(); props.reveal(); }}>查看剪辑痕迹</button>
+          {current && props.undo && <button onClick={() => { reset(); close(); props.undo?.(); }}>撤销本次精剪</button>}
+        </div>}
+        <footer><button onClick={reset}>调整后再剪</button><button className="fine-primary" onClick={() => {reset(); close();}}>完成</button></footer>
+      </section>}
+      <div hidden={active || finished}>
+        <FineEditView disabled={offline || saving} analyze={settings => void start(settings)} />
+        <details><summary>工程音频</summary>
+          <label>剪口平滑<input name="smooth" type="checkbox" disabled={saving || offline} checked={smooth} onChange={() => void toggle()}/></label>
+          <small>立即应用于试听和导出。剪口两侧各淡化 3 毫秒，可撤销。</small>
+        </details>
+        <button className="fine-external" onClick={() => { close(); external(true); }}>核对外部建议</button>
+      </div>
+    </dialog>,document.body)}
+    {review && createPortal(<SuggestionsDialog {...props} close={() => external(false)}/>,document.body)}
+  </>;
+}

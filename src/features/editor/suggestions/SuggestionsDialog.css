@@ -59,25 +59,3 @@
 @media (max-height: 480px) {
   .suggestion-center[open] { display: block; overflow: auto; }
 }
-
-.suggestion-center .fine-panel { flex: none; }
-.suggestion-center .fine-edit {
-  background: var(--surface-panel);
-  border-radius: 12px;
-  padding: 8px 12px;
-  margin: 0 12px 4px;
-  overflow: auto;
-  max-height: 38dvh;
-  flex: none;
-}
-.fine-edit summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
-.fine-edit > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.suggestion-center .fine-edit select { max-width: 100%; margin: 0; background: var(--surface-control); }
-.suggestion-center .fine-edit input[type="number"] {
-  min-width: 68px;
-  height: 34px;
-  border: 1px solid var(--border-control);
-  background: var(--surface-control);
-  color: inherit;
-  border-radius: 6px;
-}
