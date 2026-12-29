@@ -31,3 +31,7 @@
 目前 publish 会在 restore 中重新挂载两个 DMG，用 hdiutil、codesign、plutil 检查应用并重建压缩包，再与签名输入逐字节核对。直接切换运行器会失败。建议保留 macOS 的 verify 和隔离签名，将重复挂载及重建比对放在 verify，记录同次运行、提交、架构和各 DMG、更新包、Windows 安装包的 SHA-256 与产物 ID。通过可信的 verify 输出绑定清单摘要。
 
 Ubuntu 上的 publish 只下载对应产物，检查清单来源、摘要、三端 Tauri 签名和 FFmpeg 源码，复用现有 ZIP 组装、草稿上传、附件验证和正式发布。跨次重跑须从原成功的 verify 取回对应记录，禁止混用。切换前先在 Ubuntu 离线比较两套输出的十个文件名及逐文件摘要，覆盖错配、篡改、过期和缺失签名，全程不写 Release。
+
+### 从已签名的运行恢复
+
+适用于已包含恢复脚本的正式版本。在该标签的干净检出中，仓库所有者用 GitHub CLI 登录，准备 Node、Python 和 gh。先用 `python3 -B scripts/recover_release.py RUN_ID ATTEMPT` 只读验证原运行的提交、成功任务、产物、目录和更新签名。确认后追加 `--publish`，复用原签名，仅上传缺失附件。选取已完成签名的尝试编号，不能填已跳过的尝试。已有公开版本、同名冲突附件、说明变化或当前 main 已移动均会阻止发布。工具不读取签名密钥，不重签，不发起 Actions。

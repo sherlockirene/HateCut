@@ -261,7 +261,15 @@ def check_catalogs():
         release_catalog.main(arch, shared)
 
 
-def upload_complete_draft(v, commit, folder, files, source_check=None):
+def resume_assets(rel, tag, name, body, files):
+    require(rel['draft'] and not rel['prerelease'] and rel['tag_name'] == tag
+            and rel['name'] == name and rel['body'] == body, 'matching release draft')
+    uploaded = {a['name']:files[a['name']] for a in rel['assets'] if a['name'] in files}
+    package.verify_assets(rel['assets'], uploaded)
+    return uploaded
+
+
+def upload_complete_draft(v, commit, folder, files, source_check=None, *, resume=False):
     source_check = source_check or exact_commit
     tag = app_tag(v)
     reference = channel.reference()
@@ -279,25 +287,36 @@ def upload_complete_draft(v, commit, folder, files, source_check=None):
         isinstance(line, str) and 0 < len(line) <= 220 and '\n' not in line for line in notes),
         'release notes for exact release tag')
     require(source_check(v) == commit, 'unchanged source before draft')
-    fresh(v, releases())
-    rel = package.gh('/releases', 'POST', dict(tag_name=tag,
-        name=f'{package.PRODUCT if reference else identity()[0]} {v}（{platforms}）',
-        body='\n'.join('- '+line for line in notes), draft=True, prerelease=reference))
+    rows = releases()
+    name = f'{package.PRODUCT if reference else identity()[0]} {v}（{platforms}）'
+    body = '\n'.join('- '+line for line in notes)
+    existing = [r for r in rows if r['tag_name'] == tag]
+    if existing and resume and not reference:
+        require(len(existing) == 1, 'unique draft to resume')
+        rel = existing[0]
+        fresh(v, [r for r in rows if r['id'] != rel['id']])
+        uploaded = resume_assets(rel, tag, name, body, files)
+    else:
+        fresh(v, rows)
+        rel = package.gh('/releases', 'POST', dict(tag_name=tag, name=name,
+            body=body, draft=True, prerelease=reference))
+        uploaded = {}
     url = f'/releases/{rel["id"]}'
 
     def draft():
         seen = package.gh(url)
         require(seen['draft'] and seen['prerelease'] == reference and seen['tag_name'] == tag
                 and seen['id'] == rel['id'], 'same incomplete draft')
+        if resume:
+            resume_assets(seen, tag, name, body, files)
         return seen['assets']
 
-    require(not draft(), 'empty new draft')
-    uploaded = {}
-    for name in sorted(files, key=lambda n: (n.endswith('.zip'), n)):
-        path = folder/name
-        path.write_bytes(files[name])
+    package.verify_assets(draft(), uploaded)
+    for asset in sorted(files.keys() - uploaded.keys(), key=lambda n: (n.endswith('.zip'), n)):
+        path = folder/asset
+        path.write_bytes(files[asset])
         subprocess.run(['gh','release','upload',tag,'--repo',channel.repository(),str(path)], check=True)
-        uploaded[name] = files[name]
+        uploaded[asset] = files[asset]
         package.verify_assets(draft(), uploaded)
     require(source_check(v) == commit, 'unchanged source before publication')
     fresh(v, [r for r in releases() if r['id'] != rel['id']])
