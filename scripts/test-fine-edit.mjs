@@ -40,6 +40,11 @@ try {
       await page.locator(".project-name").first().tap();
       await page.getByRole("button",{name:"剪辑建议",exact:true}).tap();
       await page.locator(".fine-edit summary").tap();
+      const cleanup=page.getByLabel("口语清理强度");
+      assert.equal(await cleanup.inputValue(),"balanced");
+      assert(await page.getByLabel("语气词与口癖").isChecked());
+      assert(await page.getByLabel("结巴与重录").isChecked());
+      await cleanup.selectOption("aggressive");
       const style=page.getByLabel("精剪风格");
       const start=page.getByRole("button",{name:"开始分析"});
       await page.getByRole("button",{name:"一键精剪",exact:true}).tap();
@@ -49,6 +54,7 @@ try {
       await page.locator(".fine-edit input[type=number]").first().fill("200");
       assert(await start.isDisabled());
       await style.selectOption("natural");
+      assert.equal(await cleanup.inputValue(),"aggressive");
       await start.tap();
       await page.locator(".suggestion-center article").nth(2).waitFor();
       assert.equal(list().items.length,3);

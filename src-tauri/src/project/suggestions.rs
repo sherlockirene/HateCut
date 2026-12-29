@@ -40,6 +40,7 @@ struct Item {
 }
 
 pub(super) struct Entry {
+    generated: bool,
     original: String,
     id: i64,
     anchor: Vec<u8>,
@@ -140,11 +141,23 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
     if !snapshots::exists(db, "edit_suggestions")? {
         return Ok(vec![]);
     }
-    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original FROM edit_suggestions WHERE status!='superseded' ORDER BY id")?;
+    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original,batch FROM edit_suggestions WHERE status!='superseded' ORDER BY id")?;
     let mut cursor = stmt.query([])?;
     let mut result = Vec::new();
     while let Some(r) = cursor.next()? {
         result.push(Entry {
+            generated: r
+                .get::<_, String>(7)?
+                .strip_prefix("fine-")
+                .is_some_and(|suffix| {
+                    let mut parts = suffix.split('-');
+                    parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+                        && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+                        && parts.next().is_some_and(|p| {
+                            p.len() == 32 && p.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                        && parts.next().is_none()
+                }),
             original: r.get(6)?,
             id: r.get(0)?,
             anchor: r.get(1)?,
@@ -310,17 +323,18 @@ impl Store {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(stmt);
             if generated {
-                // Replace obsolete pause settings without changing existing IDs or
+                // Replace obsolete generated candidates without changing existing IDs or
                 // making a concurrent approval refer to different audio.
-                let pauses: HashSet<String> = items
+                let current: HashSet<String> = items
                     .iter()
-                    .filter(|i| i.kind == "pause")
                     .map(serde_json::to_string)
                     .collect::<serde_json::Result<_>>()?;
                 for row in entries(&tx)? {
                     if row.status == "pending"
-                        && row.item.kind == "pause"
-                        && !pauses.contains(&serde_json::to_string(&row.item)?)
+                        && row.generated
+                        && row.revision == revision
+                        && row.change == change
+                        && !current.contains(&serde_json::to_string(&row.item)?)
                     {
                         update(&tx, &[row], "superseded")?;
                     }
