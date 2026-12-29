@@ -231,3 +231,7 @@ Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验�
 `src/main.tsx` 按宿主挂载 AppShell 或 RemoteSession。两者都使用 ProjectHome、SharedSourceEditor、SpeechProgress 和相同的编辑 Hook。桌面通过 nativeRemote 控制共享，网页通过 remoteSession 和 editorTransport 访问限定工程的 HTTP 接口。browserPlayback 只适配 Web Audio 输出。不要在 Rust 资源目录、网页入口或平台适配器中实现另一套编辑器或时间线规则。
 
 [一键精剪](spec/2026-12-30-auto-edit-spec.md) 同样走 document suggestions。模型调用与静音判定在 `project/speech_jobs/quiet.rs`，候选定位在 `manuscript/fine_edit.rs`，自动选择和整批提交在 `project/suggestions.rs`。桌面与网页共享 FineEditView。单次扫描覆盖完整文稿，手动审阅按批操作。
+
+### 导入处理计划
+
+新建素材的选项见 `src/features/projects/import/ProcessingOptions.tsx`。桌面创建、远程上传和 CLI 在 `src-tauri/src/project/files.rs` 发布工程前写入计划。语音分批写回通过 `project/processing.rs` 推进本次计划的预期版本。持有 speech.lock 的队列在所有已排工作结束后才可回收自己的中断分析，精剪写入使用原时间线、版本、设备租约与快照。旧工程没有 import_plan 表，打开和手动语音命令沿用已有路径。参见 [处理规格](spec/2026-12-30-import-processing-spec.md)。

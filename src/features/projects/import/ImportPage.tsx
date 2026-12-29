@@ -1,3 +1,4 @@
+import { ImportComponents } from "./ImportComponents";
 import { ProcessingOptions, useProcessingOptions } from "./ProcessingOptions";
 import { speechOnly, type ProcessingPlan } from "./processingPlan";
 import { productName } from "../../../shared/product";
@@ -233,6 +234,7 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
           <button type="button" disabled={locked} onClick={() => void choose()}>选择素材…</button>
         </div>}
         {inputs.length > 0 && place && <ProcessingOptions options={options} limited={limited} disabled={locked} />}
+        {inputs.length > 0 && place && <ImportComponents plan={limited ? speechOnly(options.value) : options.value} />}
       </section>
       <footer>
         {messages}
