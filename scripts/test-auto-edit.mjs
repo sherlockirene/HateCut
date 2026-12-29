@@ -37,8 +37,11 @@ try {
     const pcm=(b,w)=>b.subarray(b.indexOf("data")+8+w.startFrame*stride,b.indexOf("data")+8+w.endFrame*stride);
     for(const cleanup of ["balanced","aggressive"]){
       const {revision,change}=list();
-      const req={op:"analyze",automatic:true,cleanup,revision,change,fillers:true,repeats:true};
+      const enhance=process.env.HATECUT_TEST_ENHANCE==="1";
+      const req={op:"analyze",automatic:true,enhance,cleanup,revision,change,fillers:true,repeats:true};
       const result=act(req);
+      assert.equal(result.enhancement,enhance?"active":"off");
+      assert(Number.isInteger(result.calibratedFillers));
       assert(result.appliedCount>0,JSON.stringify(result));
       const after=doc(),edited=wav(cleanup);
       assert(after.words.length>0&&after.words.length<before.words.length);
