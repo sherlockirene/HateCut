@@ -11,8 +11,15 @@ pub async fn edit_suggestions(
     let sharing = sharing.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let store = Store::open(&path)?;
-        if matches!(input["op"].as_str(), Some("list" | "preview")) {
+        if matches!(
+            input["op"].as_str(),
+            Some("list" | "preview" | "fine_status")
+        ) {
             store.suggestions(input, None)
+        } else if input["op"] == "fine" {
+            sharing.desktop_edit(&path, |_| Ok(()))?;
+            let save = store.prepare_fine(input)?;
+            sharing.desktop_edit(&path, |_| save())
         } else if input["op"] == "analyze" {
             let save = store.prepare_analysis(input)?;
             sharing.desktop_edit(&path, |_| save())

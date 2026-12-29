@@ -784,6 +784,16 @@ impl Sequence {
         self.edit_traces.len()
     }
 
+    pub(crate) fn explain_cleanup(
+        &mut self,
+        from: usize,
+        reasons: &std::collections::BTreeMap<u64, &str>,
+    ) {
+        for trace in &mut self.edit_traces[from..] {
+            let reason = reasons.get(&trace.frame).copied().unwrap_or("口语清理");
+            trace.reason = Some(format!("自动精剪 · {reason}"));
+        }
+    }
     pub(crate) fn explain_traces(&mut self, from: usize, reason: &str) {
         for trace in &mut self.edit_traces[from..] {
             trace.reason = Some(reason.to_owned());

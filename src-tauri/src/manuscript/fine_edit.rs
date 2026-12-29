@@ -23,17 +23,8 @@ impl Manuscript {
         let [word] = self.suggestion_words(at).ok()? else {
             return None;
         };
-        if word.text.trim_matches(|c: char| !c.is_alphanumeric()) != "呃" || !word.character_timed
-        {
-            return None;
-        }
-        let next = self
-            .words
-            .get(self.words.iter().position(|v| v.id == word.id)? + 1)?;
-        (next.character_timed
-            && continuous(word, next)
-            && (250 * 48..=900 * 48).contains(&(next.start_frame - word.end_frame)))
-        .then_some((word, next))
+        let i = self.words.iter().position(|v| v.id == word.id)?;
+        Some((word, self.delayed_neighbor(i)?))
     }
     pub(crate) fn pause_patch(&self, at: &Quote, gap: u64, keep: u64) -> Result<ResolvedPatch> {
         let invalid = || Error::new("STALE_TEXT_RANGE", "停顿两侧的原话或时长已变化。");
@@ -87,6 +78,17 @@ impl Manuscript {
         None
     }
 
+    pub(crate) fn cleanup_scores_progress(
+        &self,
+        level: super::Strength,
+        profiles: Option<&crate::speech::Profiles>,
+        enabled: bool,
+        tick: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<(&'static str, Vec<f32>)> {
+        let scores =
+            super::cleanup_model::Scores::report(&self.words, level, profiles, enabled, tick)?;
+        Ok((scores.state, scores.keep))
+    }
     pub(crate) fn cleanup_scores(
         &self,
         level: super::Strength,
@@ -95,6 +97,77 @@ impl Manuscript {
     ) -> (&'static str, Vec<f32>) {
         let scores = super::cleanup_model::Scores::load(&self.words, level, profiles, enabled);
         (scores.state, scores.keep)
+    }
+
+    // Both review and direct edit use the same recognizer. A direct edit already
+    // owns a versioned projection and needs no text search to identify a word.
+    pub(crate) fn scan_cleanup(
+        &self,
+        min_ms: u64,
+        level: super::Strength,
+        scores: Vec<f32>,
+        mut tick: impl FnMut(usize, usize) -> Result<()>,
+        mut candidate: impl FnMut(&[Word], usize, &'static str, &'static str) -> Result<bool>,
+    ) -> Result<()> {
+        let mut engine = super::cleanup::Cleanup::new(&self.words, level);
+        engine.keep = scores;
+        let mut skip = 0;
+        for (i, w) in self.words.iter().enumerate() {
+            if i % 128 == 0 {
+                tick(i, self.words.len())?;
+            }
+            if w.partial || w.text.is_empty() || w.end_frame <= w.start_frame {
+                continue;
+            }
+            if i >= skip
+                && let Some(super::cleanup::Hit {
+                    len: n,
+                    kind,
+                    reason,
+                }) = engine.at(i)
+                && self.words[..i]
+                    .last()
+                    .is_none_or(|p| p.end_frame <= w.start_frame)
+                && self
+                    .words
+                    .get(i + n)
+                    .is_none_or(|p| p.start_frame >= self.words[i + n - 1].end_frame)
+                && candidate(&self.words[i..i + n], i, kind, reason)?
+            {
+                skip = i + n;
+                continue;
+            }
+            let Some(right) = self.words.get(i + 1) else {
+                continue;
+            };
+            let gap = right.start_frame.saturating_sub(w.end_frame);
+            if gap >= min_ms * 48
+                && gap <= 20 * RATE
+                && continuous(w, right)
+                && candidate(&self.words[i..i + 2], i, "pause", "缩短停顿")?
+            {
+                skip = i + 2
+            }
+        }
+        tick(self.words.len(), self.words.len())
+    }
+
+    pub(crate) fn protected_ids(&self) -> std::collections::HashSet<&str> {
+        self.marks
+            .iter()
+            .filter(|m| m.kind == "keep")
+            .flat_map(|m| m.anchor.ids.iter().map(String::as_str))
+            .collect()
+    }
+    pub(crate) fn delayed_neighbor(&self, i: usize) -> Option<&Word> {
+        let word = &self.words[i];
+        let next = self.words.get(i + 1)?;
+        (word.text.trim_matches(|c: char| !c.is_alphanumeric()) == "呃"
+            && word.character_timed
+            && next.character_timed
+            && continuous(word, next)
+            && (250 * 48..=900 * 48).contains(&(next.start_frame - word.end_frame)))
+        .then_some(next)
     }
 
     pub(crate) fn fine_edit(
@@ -106,55 +179,20 @@ impl Manuscript {
         mut quiet: impl FnMut(&Word, &Word, u64) -> Result<Option<u64>>,
     ) -> Result<Vec<(&'static str, PatchOperation)>> {
         let mut rows = Vec::new();
-
-        let mut engine = super::cleanup::Cleanup::new(&self.words, level);
-        engine.keep = keep_scores;
-        let mut skip = 0;
-        for (i, w) in self.words.iter().enumerate() {
-            if w.partial || w.text.is_empty() || w.end_frame <= w.start_frame {
-                continue;
-            }
-            let next = self.words.get(i + 1);
-            // A pause shares its right word with the next pause. Skip only
-            // overlapping text deletions, never the gap after that word.
-            if i >= skip
-                && let Some(super::cleanup::Hit {
-                    len: n,
-                    kind,
-                    reason,
-                }) = engine.at(i)
-                && let Some(at) = self.anchor_for(i, n)
-                && self.words[..i]
-                    .last()
-                    .is_none_or(|p| p.end_frame <= w.start_frame)
-                && self
-                    .words
-                    .get(i + n)
-                    .is_none_or(|p| p.start_frame >= self.words[i + n - 1].end_frame)
-            {
-                rows.push((
-                    kind,
-                    PatchOperation::Delete {
-                        at,
-                        reason: Some(reason.into()),
-                    },
-                ));
-                skip = i + n;
-                continue;
-            }
-            let Some(right) = next else { continue };
-            let gap = right.start_frame.saturating_sub(w.end_frame);
-            if gap < min_ms * 48 || gap > 20 * RATE || !continuous(w, right) {
-                continue;
-            }
-            let Some(at) = self.anchor_for(i, 2) else {
-                continue;
-            };
-            let keep = keep_ms * 48;
-
-            if let Some(keep) = quiet(w, right, keep)? {
-                rows.push((
-                    "pause",
+        self.scan_cleanup(
+            min_ms,
+            level,
+            keep_scores,
+            |_, _| Ok(()),
+            |words, i, kind, reason| {
+                let Some(at) = self.anchor_for(i, words.len()) else {
+                    return Ok(false);
+                };
+                let operation = if kind == "pause" {
+                    let gap = words[1].start_frame - words[0].end_frame;
+                    let Some(keep) = quiet(&words[0], &words[1], keep_ms * 48)? else {
+                        return Ok(false);
+                    };
                     PatchOperation::Pause {
                         at,
                         gap,
@@ -164,11 +202,17 @@ impl Manuscript {
                             gap / 48,
                             keep.div_ceil(48)
                         )),
-                    },
-                ));
-                skip = i + 2;
-            }
-        }
+                    }
+                } else {
+                    PatchOperation::Delete {
+                        at,
+                        reason: Some(reason.into()),
+                    }
+                };
+                rows.push((kind, operation));
+                Ok(true)
+            },
+        )?;
         Ok(rows)
     }
 }

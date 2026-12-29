@@ -1,0 +1,242 @@
+//! Single versioned projection, batched detection, one reversible timeline edit.
+use super::super::speech_jobs::quiet;
+use super::{Request, Store, check_manuscript_version, invalid, snapshots};
+use crate::{
+    live::{Error, Result},
+    timeline::EditCommand,
+    wave::Range,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use std::{cell::Cell, collections::BTreeMap, time::Instant};
+
+fn stopped() -> Error {
+    Error::new("FINE_STOPPED", "已停止精剪，音频未改变。")
+}
+
+// Compare the ticket at every checkpoint and in the actual write transaction.
+// A disconnected browser can query the same job as the desktop and CLI.
+struct Job {
+    db: Connection,
+    ticket: String,
+    last: Cell<Option<Instant>>,
+}
+impl Job {
+    fn start(db: Connection) -> Result<Self> {
+        db.execute_batch("CREATE TABLE IF NOT EXISTS fine_task(slot INTEGER PRIMARY KEY, ticket TEXT NOT NULL, active INTEGER NOT NULL, touched INTEGER NOT NULL, data TEXT NOT NULL)")?;
+        let ticket: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
+        if db.execute("INSERT INTO fine_task VALUES(1,?1,1,unixepoch(),?2) ON CONFLICT(slot) DO UPDATE SET ticket=?1,active=1,touched=unixepoch(),data=?2 WHERE active=0 OR touched<unixepoch()-600",
+        params![ticket,json!({"phase":"prepare"}).to_string()])?!=1{return Err(Error::new("FINE_BUSY","此工程已有精剪任务。"))}
+        Ok(Self {
+            db,
+            ticket,
+            last: Cell::new(None),
+        })
+    }
+    fn set(&self, db: &Connection, data: Value, active: bool) -> Result<()> {
+        if db.execute("UPDATE fine_task SET data=?1,active=?2,touched=unixepoch() WHERE slot=1 AND ticket=?3 AND active=1",params![data.to_string(),active,self.ticket])?!=1{return Err(stopped())}
+        Ok(())
+    }
+    fn progress(&self, phase: &str, processed: usize, total: usize, count: usize) -> Result<()> {
+        if processed > 0
+            && processed < total
+            && self
+                .last
+                .get()
+                .is_some_and(|t| t.elapsed().as_millis() < 200)
+        {
+            return Ok(());
+        }
+        self.last.set(Some(Instant::now()));
+        self.set(
+            &self.db,
+            json!({"phase":phase,"processed":processed,"total":total,"count":count}),
+            true,
+        )
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        let _ = self.set(&self.db, json!({"phase":"failed"}), false);
+    }
+}
+
+impl Store {
+    pub(super) fn fine_status(&self, input: &Value) -> Result<Value> {
+        let db = self.connect(false)?;
+        if !snapshots::exists(&db, "fine_task")? {
+            return Ok(json!({"phase":"idle"}));
+        }
+        if input["op"] == "fine_stop" {
+            let ticket = input["ticket"].as_str().ok_or_else(invalid)?;
+            if db.execute(
+                "UPDATE fine_task SET active=0,data=?1 WHERE slot=1 AND ticket=?2 AND active=1",
+                params![json!({"phase":"stopped"}).to_string(), ticket],
+            )? != 1
+            {
+                return Err(stopped());
+            }
+        }
+        let row:Option<(String,String,bool)>=db.query_row("SELECT ticket,data,active=1 AND touched<unixepoch()-600 FROM fine_task WHERE slot=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+        let Some((ticket, data, expired)) = row else {
+            return Ok(json!({"phase":"idle"}));
+        };
+        let mut result: Value = if expired {
+            json!({"phase":"interrupted"})
+        } else {
+            serde_json::from_str(&data)?
+        };
+        result["ticket"] = ticket.into();
+        Ok(result)
+    }
+
+    pub(crate) fn prepare_fine(&self, input: Value) -> Result<impl FnOnce() -> Result<Value> + '_> {
+        let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
+        if req.op != "fine" {
+            return Err(invalid());
+        }
+        let (min, keep) = req.timing()?;
+        let revision = req.revision.ok_or_else(invalid)?;
+        let change = req.change.ok_or_else(invalid)?;
+        let mut db = self.connect(false)?;
+        let tx = db.transaction()?;
+        let snapshot = Self::read(&tx)?.current.with_routes();
+        check_manuscript_version(&snapshot, revision, change)?;
+        let job = Job::start(self.connect(false)?)?;
+        let doc = Self::manuscript_from(&tx, &snapshot)?;
+        tx.commit()?;
+        let mut sequence = snapshot.draft.project_sequence(&snapshot.assets)?.into_owned();
+        let cache = crate::pcm_cache::directory(&self.0);
+        job.progress("models", 0, 0, 0)?;
+        let mut detector = quiet::Detector::new();
+        let ready = detector.ready();
+        let (enhancement, scores) = doc.cleanup_scores_progress(
+            req.cleanup,
+            detector.profiles(),
+            req.enhance == Some(true) && req.fillers == Some(true),
+            |i, n| job.progress("model", i, n, 0),
+        )?;
+        let mut cuts = Vec::new();
+        let protected = doc.protected_ids();
+        let count = Cell::new(0);
+        let mut calibrated = 0;
+        let mut removed = 0;
+        let mut reasons = BTreeMap::new();
+        if ready && sequence.mutes.is_empty() {
+            doc.scan_cleanup(
+                min,
+                req.cleanup,
+                scores,
+                |i, n| job.progress("scan", i, n, count.get()),
+                |words, i, kind, reason| {
+                    let first = &words[0];
+                    let last = words.last().unwrap();
+                    if words.iter().any(|w| {
+                        w.partial
+                            || protected.contains(w.id.as_str())
+                            || w.clip_id != first.clip_id
+                            || w.source_id != first.source_id
+                            || w.start_frame >= w.end_frame
+                    }) {
+                        return Ok(false);
+                    }
+                    let Some(asset) = snapshot
+                        .assets
+                        .iter()
+                        .find(|a| a.id == first.source_id && a.media.tracks.len() == 1)
+                    else {
+                        return Ok(false);
+                    };
+                    let range = if kind == "pause" {
+                        if req.pauses == Some(false) {
+                            return Ok(false);
+                        }
+                        let Some(k) = detector.pause(&cache, asset, first, last, keep * 48)? else {
+                            return Ok(false);
+                        };
+                        Range {
+                            start: first.end_frame + k / 2,
+                            end: last.start_frame - (k - k / 2),
+                        }
+                    } else {
+                        if (kind == "filler" && req.fillers != Some(true))
+                            || (kind == "repeated_start" && req.repeats != Some(true))
+                            || !matches!(kind, "filler" | "repeated_start")
+                            || words.iter().any(|w| !w.character_timed)
+                        {
+                            return Ok(false);
+                        }
+                        let mut end = last.end_frame;
+                        if kind == "filler"
+                            && words.len() == 1
+                            && enhancement == "active"
+                            && let Some(next) = doc.delayed_neighbor(i)
+                            && let Some(tail) = quiet::filler_tail(&cache, asset, first, next)
+                            && tail < next.start_frame - end
+                        {
+                            end += tail;
+                            calibrated += 1;
+                        }
+                        Range {
+                            start: first.start_frame,
+                            end,
+                        }
+                    };
+                    if range.start >= range.end
+                        || cuts.last().is_some_and(|r: &Range| r.end > range.start)
+                    {
+                        return Ok(false);
+                    }
+                    reasons.entry(range.start - removed).or_insert(reason);
+                    removed += range.end - range.start;
+                    cuts.push(range);
+                    count.set(cuts.len());
+                    Ok(true)
+                },
+            )?;
+        }
+        let before = sequence.frame_count();
+        let first_trace = sequence.trace_count();
+        job.progress("traces", 0, 0, cuts.len())?;
+        if !cuts.is_empty() {
+            let mut documents = BTreeMap::new();
+            let mut index = 0;
+            sequence.edit(
+                EditCommand::DeleteRanges { ranges: cuts },
+                revision,
+                |seq, range| {
+                    index += 1;
+                    if index % 64 == 0 {
+                        job.progress("traces", index, count.get(), count.get())?;
+                    }
+                    Self::describe_timeline_range(&db, &snapshot, &mut documents, seq, range)
+                },
+            )?;
+            if sequence.frame_count() == 0 {
+                return Err(invalid());
+            }
+            sequence.explain_cleanup(first_trace, &reasons);
+        }
+        let saved = before - sequence.frame_count();
+        job.progress("saving", 0, 0, count.get())?;
+        let mut result = json!({"phase":"done","ticket":job.ticket,"revision":revision,"change":change,"appliedCount":count.get(),"savedMs":saved/48,"enhancement":enhancement,"calibratedFillers":calibrated,"vadReady":ready,"muted":!sequence.mutes.is_empty()});
+        Ok(move || {
+            let written = self.write_edit("desktop", true, None, |state, tx| {
+                check_manuscript_version(&state.current, revision, change)?;
+                if saved > 0 {
+                    snapshots::before_fine(tx, &self.0)?;
+                    let mut draft = state.current.draft.clone();
+                    draft.main_sequence = Some(sequence);
+                    state.apply(draft);
+                    result["revision"] = state.current.revision.into();
+                    result["change"] = (state.current.change + 1).into();
+                }
+                job.set(tx, result.clone(), false)?;
+                Ok(saved > 0)
+            })?;
+            result["revision"] = written.revision.into();
+            result["change"] = written.change.into();
+            Ok(result)
+        })
+    }
+}

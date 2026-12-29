@@ -693,3 +693,9 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 可选 cleanup 指定口语清理强度，conservative 保守、balanced 均衡（默认）、aggressive 积极，与停顿 style 独立。fillers 包含停顿附近的高频口头表达，repeats 包含结巴和重录。按同一素材统计频率，不区分说话人。
 
 仅显式传入 automatic 为 true 才会自动应用。默认只压缩通过能量和原生 VAD 检查的停顿。fillers 和 repeats 分别允许删除具有完整字级定位的语气词和重复起句。未配置原生模型时只生成待审建议。返回局部校准尝试次数 alignmentChecks、vadReady、appliedCount、savedMs 及最新 revision、change。count 是新增建议数，可能包括已自动应用项。成功后可用 edit undo 整批撤销。断线或版本冲突时先读取工程和处理记录，不能直接重放。若提交前出错，可保留生成的建议，不会提交半批音频。
+
+### 直接自动精剪
+
+通过 document suggestions --input FILE 发送 {"op":"fine","revision":3,"change":9,"cleanup":"balanced","fillers":true,"repeats":true,"pauses":true,"enhance":false}。沿用 analyze 的节奏参数，pauses 默认开启，fillers 和 repeats 需显式开启。同步返回 appliedCount、savedMs、revision、change、vadReady、muted、enhancement、calibratedFillers 和 ticket。无原生组件、存在静音区时不执行删除。按原工程版本一次提交，生成“自动精剪前”快照，edit undo 可撤销。不创建待审建议。
+
+并行调用 {"op":"fine_status"} 读取最近任务 phase（idle、prepare、models、model、scan、traces、saving、done、stopped、failed、interrupted），运行时含 ticket 及可用的 processed、total、count。{"op":"fine_stop","ticket":"当前任务编号"} 使未提交的任务失效，下一检查点退出。已有任务返回 FINE_BUSY，停止或票据过期返回 FINE_STOPPED。连接中断后先查状态，勿重复提交。旧 analyze 和 submit 等接口不变。

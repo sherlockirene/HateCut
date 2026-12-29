@@ -1,4 +1,5 @@
 //! Suggestions hold references to existing manuscript operations, never a second timeline.
+mod direct;
 use super::{manuscript::check_manuscript_version, snapshots, store::Store};
 use crate::{
     live::{Error, Result, dictionary},
@@ -21,6 +22,7 @@ struct Request {
     ids: Option<Vec<i64>>,
     plan: Option<String>,
     enabled: Option<bool>,
+    pauses: Option<bool>,
     automatic: Option<bool>,
     fillers: Option<bool>,
     repeats: Option<bool>,
@@ -235,6 +237,13 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
 
 impl Store {
     pub fn suggestions(&self, input: Value, output: Option<&Path>) -> Result<Value> {
+        if output.is_none() {
+            match input["op"].as_str() {
+                Some("fine_status" | "fine_stop") => return self.fine_status(&input),
+                Some("fine") => return self.prepare_fine(input)?(),
+                _ => {}
+            }
+        }
         if input["op"] == "analyze" && output.is_none() {
             return self.prepare_analysis(input)?();
         }
@@ -260,18 +269,7 @@ impl Store {
             req.revision.ok_or_else(invalid)?,
             req.change.ok_or_else(invalid)?,
         )?;
-        let (min, keep) = match req.style.as_deref().unwrap_or("natural") {
-            "natural" => (1500, 700),
-            "compact" => (1000, 450),
-            "custom" => (
-                req.min_ms.ok_or_else(invalid)?,
-                req.keep_ms.ok_or_else(invalid)?,
-            ),
-            _ => return Err(invalid()),
-        };
-        if !(600..=10000).contains(&min) || !(250..=min - 200).contains(&keep) {
-            return Err(invalid());
-        }
+        let (min, keep) = req.timing()?;
         let doc = Self::manuscript_from(&tx, &snapshot)?;
         tx.commit()?;
         let cache = crate::pcm_cache::directory(&self.0);
@@ -619,5 +617,23 @@ pub(super) fn bind_review(hash: &mut Sha256, rows: &[Entry]) {
             hash.update(n.to_le_bytes());
             hash.update(id.as_bytes());
         }
+    }
+}
+
+impl Request {
+    fn timing(&self) -> Result<(u64, u64)> {
+        let (min, keep) = match self.style.as_deref().unwrap_or("natural") {
+            "natural" => (1500, 700),
+            "compact" => (1000, 450),
+            "custom" => (
+                self.min_ms.ok_or_else(invalid)?,
+                self.keep_ms.ok_or_else(invalid)?,
+            ),
+            _ => return Err(invalid()),
+        };
+        if !(600..=10000).contains(&min) || !(250..=min - 200).contains(&keep) {
+            return Err(invalid());
+        }
+        Ok((min, keep))
     }
 }

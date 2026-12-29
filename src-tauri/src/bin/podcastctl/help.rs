@@ -85,7 +85,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   document delete-text --input quotes.json [--apply [--operation-id ID]]  相邻文字合并内部全部音频，分条引文按成片顺序处理，截短单元整选只删保留部分
   document align --input quote.json
   document traces [--id ID]
-  document suggestions [--input request.json] [--output NEW_DIRECTORY]  自动精剪、剪口平滑、提交和审阅建议
+  document suggestions [--input request.json] [--output NEW_DIRECTORY]  自动精剪 fine、fine_status、fine_stop，剪口平滑及审阅建议
   document patch --input changes.json [--brief] [--check | --output NEW_DIRECTORY | --apply-plan PLAN]
   document export --input selection.json --output WAV
   outline read | outline add|update|remove --input heading.json

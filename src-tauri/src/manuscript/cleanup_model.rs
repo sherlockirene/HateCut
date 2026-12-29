@@ -18,32 +18,46 @@ impl Scores {
         profiles: Option<&Profiles>,
         enabled: bool,
     ) -> Self {
+        Self::report(words, level, profiles, enabled, |_, _| Ok(())).expect("no progress callback")
+    }
+    pub fn report(
+        words: &[Word],
+        level: Strength,
+        profiles: Option<&Profiles>,
+        enabled: bool,
+        mut tick: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Self> {
         let off = |state| Self {
             state,
             keep: Vec::new(),
         };
         if !enabled {
-            return off("off");
+            return Ok(off("off"));
         }
         if level == Strength::Conservative {
-            return off("conservative");
+            return Ok(off("conservative"));
         }
         let Some(profiles) = profiles else {
-            return off("unavailable");
+            return Ok(off("unavailable"));
         };
-        match infer(words, profiles) {
+        Ok(match infer(words, profiles, &mut tick) {
             Ok(keep) => Self {
                 state: "active",
                 keep,
             },
+            Err(e) if e.code == "FINE_STOPPED" => return Err(e),
             Err(_) => off("unavailable"),
-        }
+        })
     }
 }
 fn bad() -> Error {
     Error::new("CLEANUP_MODEL", "口癖模型或词表不可用。")
 }
-fn infer(words: &[Word], profiles: &Profiles) -> Result<Vec<f32>> {
+fn infer(
+    words: &[Word],
+    profiles: &Profiles,
+    tick: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Vec<f32>> {
     let (_guard, dir) = crate::components::cleanup::acquire()?;
     let root: serde_json::Value = serde_json::from_reader(
         std::fs::File::open(dir.join("tokenizer.json")).map_err(|_| bad())?,
@@ -59,17 +73,19 @@ fn infer(words: &[Word], profiles: &Profiles) -> Result<Vec<f32>> {
         })
         .collect();
     let mut worker = profiles.cleanup_worker(&dir)?;
-    score(words, &vocab, |ids| worker.cleanup(ids))
+    score(words, &vocab, tick, |ids| worker.cleanup(ids))
 }
 
 fn score(
     words: &[Word],
     vocab: &HashMap<char, i64>,
+    mut tick: impl FnMut(usize, usize) -> Result<()>,
     mut run: impl FnMut(&[i64]) -> Result<Vec<f32>>,
 ) -> Result<Vec<f32>> {
     let mut keep = vec![1.; words.len()];
     let mut start = 0;
     while start < words.len() {
+        tick(start, words.len())?;
         let mut ids = vec![101];
         let mut indices = Vec::new();
         let mut end = start;
@@ -125,13 +141,18 @@ mod tests {
         words[2].clip_id = "other".into();
         let vocab = HashMap::from([('就', 120), ('是', 121), ('，', 122)]);
         let mut calls = vec![];
-        let values = score(&words, &vocab, |ids| {
-            calls.push(ids.to_vec());
-            Ok(vec![0.02; ids.len()])
-        })
+        let values = score(
+            &words,
+            &vocab,
+            |_, _| Ok(()),
+            |ids| {
+                calls.push(ids.to_vec());
+                Ok(vec![0.02; ids.len()])
+            },
+        )
         .unwrap();
         assert_eq!(calls, [vec![101, 120, 121, 122, 102], vec![101, 100, 102]]);
         assert_eq!(values, [0.02, 0.02, 1.0]);
-        assert!(score(&words, &vocab, |_| Ok(vec![])).is_err());
+        assert!(score(&words, &vocab, |_, _| Ok(()), |_| Ok(vec![])).is_err());
     }
 }

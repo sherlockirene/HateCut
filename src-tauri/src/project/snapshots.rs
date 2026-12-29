@@ -668,7 +668,13 @@ impl Store {
 }
 
 pub(super) fn before_suggestions(db: &Connection, path: &Path) -> Result<()> {
+    before_cleanup(db, path, "应用剪辑建议前")
+}
+pub(super) fn before_fine(db: &Connection, path: &Path) -> Result<()> {
+    before_cleanup(db, path, "自动精剪前")
+}
+fn before_cleanup(db: &Connection, path: &Path, name: &str) -> Result<()> {
     let pack = capture(db, path)?.pack()?;
-    let checkpoint = save(db, "应用剪辑建议前", pack, head(db)?.map(|h| h.snapshot))?;
+    let checkpoint = save(db, name, pack, head(db)?.map(|h| h.snapshot))?;
     set_head(db, checkpoint.id, checkpoint.change)
 }

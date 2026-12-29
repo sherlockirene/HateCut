@@ -150,17 +150,22 @@ pub(super) async fn suggestions(
     work(move || {
         let store = s.store()?;
         match input["op"].as_str() {
-            Some("list" | "preview") => Ok(Json(store.suggestions(input, None)?)),
-            Some("dismiss" | "apply" | "analyze" | "smooth") => {
-                let save = if input["op"] == "analyze" {
-                    peer.check()?;
-                    if !s.lease.lock().unwrap().available(&client) {
-                        return Err(StatusCode::LOCKED.into());
-                    }
-                    Some(store.prepare_analysis(input.clone())?)
-                } else {
-                    None
-                };
+            Some("list" | "preview" | "fine_status") => Ok(Json(store.suggestions(input, None)?)),
+            Some("dismiss" | "apply" | "analyze" | "smooth" | "fine" | "fine_stop") => {
+                let save: Option<Box<dyn FnOnce() -> crate::live::Result<Value> + '_>> =
+                    if input["op"] == "analyze" || input["op"] == "fine" {
+                        peer.check()?;
+                        if !s.lease.lock().unwrap().available(&client) {
+                            return Err(StatusCode::LOCKED.into());
+                        }
+                        if input["op"] == "fine" {
+                            Some(Box::new(store.prepare_fine(input.clone())?))
+                        } else {
+                            Some(Box::new(store.prepare_analysis(input.clone())?))
+                        }
+                    } else {
+                        None
+                    };
                 let mut guard = s.lease.lock().unwrap();
                 peer.check()?;
                 if !guard.available(&client) {

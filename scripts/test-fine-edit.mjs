@@ -31,6 +31,7 @@ try {
   run("project","create");
   run("project","ingest","--apply","--no-speech","--input",file);
   const initial=version();
+  assert.equal(act({op:"fine_status"}).phase,"idle");
   const scan={op:"analyze",...initial,style:"natural"};
   if(process.env.HATECUT_TEST_ADJACENT){
     act(scan);
@@ -89,6 +90,12 @@ try {
       console.log("手机精剪、自定义参数、停顿试剪和平滑开关通过");
     } finally {await browser.close();}
   }else{
+  const direct=act({...scan,op:"fine",fillers:true,repeats:true});
+  assert.equal(direct.appliedCount,0);
+  assert.equal(direct.vadReady,false);
+  assert.equal(act({op:"fine_status"}).phase,"done");
+  assert.equal(list().items.length,0);
+  assert.deepEqual(initial,version());
   const baseline=run("timeline","document");
   act({...scan,cleanup:"balanced"});
   const fallback=act({...scan,enhance:true});
