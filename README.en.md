@@ -1,81 +1,78 @@
-# HateCut · Edit your podcast on the page
+# HateCut · Edit your podcast by text
 
-Sometimes the best opening comes in the last minute of an interview. HateCut turns your Mandarin recording into a transcript. Move that answer to the top, cross out the host’s “Hold on, let me ask that again,” and press play to hear your new cut.
+HateCut transcribes Mandarin recordings so you can cut and rearrange the audio directly in the transcript.
 
-[**Download for Windows or macOS**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the five-minute interview](#hear-what-a-different-opening-does) · [简体中文](README.md)
+[**Download for Windows or macOS**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the five-minute interview](#try-the-sample) · [简体中文](README.md)
 
 ![The sample interview in the editor, with a false start crossed out and the audio waveform below](docs/screenshots/readme-hero.png)
 
 ## Install HateCut
 
-Open the [download page](https://github.com/sherlockirene/HateCut/releases/latest). Under **Assets**, pick the installer for your computer:
+Download the installer for your computer under **Assets** on the [download page](https://github.com/sherlockirene/HateCut/releases/latest).
 
-| Your computer | Filename ends in | To install |
+| Your computer | Filename ends in | How to install |
 | --- | --- | --- |
 | Windows x64 | `_x64-setup.exe` | Double-click the installer |
-| Mac with Apple silicon (M series) | `-arm64.dmg` | Open it and drag HateCut to Applications |
-| Mac with an Intel processor | `-x64.dmg` | Same as above |
+| Apple silicon Mac (M series) | `-arm64.dmg` | Open it and drag HateCut to Applications |
+| Intel Mac | `-x64.dmg` | Same as above |
 
-Not sure which Mac you have? Open the Apple menu → **About This Mac** and look for **Chip** or **Processor**. Skip the signature and update files (`.sig` and `.zip`).
+Check your chip or processor under **Apple menu → About This Mac**. For a manual install, skip the `.sig` and update `.zip` files.
 
 ![Download page showing the Windows, Apple silicon and Intel installers](docs/screenshots/readme-install.png)
 
-## Hear what a different opening does
+## Try the sample
 
-Choose **体验示例** (Try the sample) on the home screen. You’ll get a five-minute Mandarin interview, *Sounds of the Street Corner*. No recording, speech models or Codex connection needed.
+Choose **体验示例** (Try the sample) on the home screen to listen to and edit a five-minute Mandarin interview. No recording, speech models or Codex connection needed.
 
-Open **版本** (Versions), restore **01 原始访谈** (Original), then try **02 粗剪** (Rough cut). The guest’s line “I set myself one rule” moves from near the end to the opening. Which version makes you want to keep listening? Restore **03 精剪** (Fine cut) and turn on **剪辑痕迹** (Edit traces) to find where the host started a question over. Opening the sample again creates a fresh project. [Sample walkthrough in Chinese](docs/first-edit.md)
+Open **版本** (Versions) to listen to the original, rough cut and fine cut. Turn on **剪辑痕迹** (Edit traces) to see which passages were cut or moved. [Sample walkthrough in Chinese](docs/first-edit.md)
 
 ![The sample project’s version menu, with the original, rough and fine cuts](docs/screenshots/readme-example.png)
 
-## Turn your recording into an editable transcript
+## Transcribe a recording
 
-Mandarin transcription runs on your own computer. Once the transcript is ready, click a sentence to hear how it was said.
+Import a Mandarin recording and HateCut transcribes it on your computer. Click a sentence to hear the matching audio.
 
-1. On first use, open **模型与组件** (Models and components) and install the recommended speech components. Speech recognition produces the text; character alignment lets you cut down to a single Chinese character. Install **智能标点** (Smart punctuation) if you want automatic punctuation.
-2. Choose **新建项目** (New project), drop in your recording, then choose **创建项目…** (Create project) and a save location. If transcription doesn’t start automatically, choose **开始转写** (Start transcription).
+1. On first use, open **模型与组件** (Models and components) and install the recommended speech components, including speech recognition and character alignment. For automatic punctuation, also install **智能标点** (Smart punctuation).
+2. Choose **新建项目** (New project), drop in your recording and create the project. If transcription doesn’t start automatically, choose **开始转写** (Start transcription).
 
 [Windows speech setup and troubleshooting](docs/windows-speech.md) · [Transcription benchmarks](docs/speech-benchmark.md)
 
 ![The speech panel showing completed transcription, character alignment and punctuation](docs/screenshots/readme-transcribe.png)
 
-## Cut the false start. Keep the laugh.
+## Cut and restore by text
 
-**Cut and rearrange on the page.** Select a repeated line and choose **删除** (Delete); playback skips it. To bring a story forward, cut the passage, place the cursor where you want it and paste. Play the transition to hear how the two passages sound together.
+Select text and choose **删除** (Delete) to cut the matching audio. To move a passage, cut and paste it elsewhere in the transcript.
 
-**Bring back only what you miss.** Open **剪辑痕迹** (Edit traces), highlight the words you want back in the crossed-out passage, then choose **恢复所选文字和音频** (Restore selected text and audio). Use **查看原音** (View original audio) to listen first. If the words are right but a laugh ends too abruptly, click the marker at that end of the cut and drag the line on the waveform.
+To restore a cut, open **剪辑痕迹** (Edit traces), select the part you want back and choose **恢复所选文字和音频** (Restore selected text and audio). Choose **查看原音** (View original audio) to listen first. To fine-tune a cut, click its marker at either end and drag the line on the waveform.
 
 ![A few words selected inside a deleted passage, ready to restore](docs/screenshots/readme-restore.png)
 
-## Export the cut you want to share
+## Export a WAV file
 
-Listen through, then choose **导出 WAV** (Export WAV) at the top right. You get one audio file with the whole episode in the order you just heard. There’s no need to export each track separately.
-
-Still deciding between two openings? Save each one under **版本** (Versions). Switch between them, listen, and export your pick.
+Choose **导出 WAV** (Export WAV) in the top-right toolbar to save the whole episode as one audio file. Use **版本** (Versions) to save different edits and listen before choosing which one to export.
 
 ![Export WAV in the editor toolbar and a completion notice at the bottom](docs/screenshots/readme-export.png)
 
-## Ask Codex for a first cut
+## Make a rough cut with Codex
 
-With hours of conversation to sort through, you can ask Codex to read the transcript, outline the episode and mark lines worth keeping. Agree on what stays and how long the cut should be, then listen to the edit yourself.
+Codex can outline the transcript, mark notable quotes and make a rough cut. Listen to the result in HateCut and edit it yourself.
 
-Use **连接 Codex** (Connect Codex) on the home screen to install the editing skill; the button reads **安装 Skill** if it isn’t installed. Open a transcribed project, then try this in Codex:
+On the home screen, choose **安装 Skill** (Install Skill). The button reads **连接 Codex** (Connect Codex) once installed. Open a transcribed project, then say in Codex:
 
-> Use $podcast-edit to read this interview. The guest tells the moving-house story twice; I’d like to keep the version where the host asks a follow-up. Suggest two openings. Let’s choose one and agree on a running time before you make a rough cut.
+> Use $podcast-edit to read this interview, outline it and pick out notable quotes. Let’s agree on what to keep and how long the episode should be before you make a rough cut.
 
-Codex is optional. If you use it, relevant transcript text and edit results are included in your Codex conversation. [Editing skill](skills/podcast-edit/SKILL.md) · [CLI reference](docs/cli.md)
+You don’t need Codex to edit manually. If you use it, relevant transcript text and edit results enter the Codex conversation. [Editing skill](skills/podcast-edit/SKILL.md) · [CLI reference](docs/cli.md)
 
 ![HateCut’s activity glow and completion notice in the editor](docs/screenshots/readme-codex.png)
 
-## Pick up the same edit on your phone
+## Edit on a phone or another computer
 
-You don’t need a mobile app. Leave HateCut running on a connected, awake computer, and open the project in a browser on your phone or another computer.
+Keep editing the same project in a browser on your phone or another computer. Leave HateCut running on a connected, awake computer.
 
-**On the same Wi-Fi:** On the computer, open **网页访问** (Web access), choose your project and **局域网** (LAN), and scan the QR code. Tap a sentence to listen. To cut, press and hold the text, drag the selection handles and choose **删除** (Delete). You can also upload a new recording from your phone for the computer to transcribe.
+- **Same Wi-Fi:** In HateCut, open **网页访问** (Web access), choose the project and **局域网** (LAN), then scan the QR code. Tap text to listen; press and hold to select it, then choose **删除** (Delete). You can also upload recordings. Verify the certificate fingerprint against the one on your computer when you first connect.
+- **Different networks:** Choose **外网 → 临时链接 → 开启外网访问** (Remote access → Temporary link → Enable remote access). The first use downloads a Cloudflare component. This experimental link relays audio and transcripts through Cloudflare, with service limits on connectivity and upload size. You can use your own HTTPS tunnel instead.
 
-**Away from that Wi-Fi:** Before leaving, enable remote access under **外网 → 临时链接** (Remote access → Temporary link). The first use downloads a Cloudflare component. This experimental link relays audio and transcripts through Cloudflare; connectivity and upload sizes depend on the service. You can use your own HTTPS tunnel instead.
-
-**Invite only devices you trust.** Paired devices can edit and export shared projects and upload recordings. An invitation can be used once within five minutes; sharing lasts up to 12 hours. On a LAN, check the certificate fingerprint against the one on your computer. Choose **添加设备** (Add device) to pair another device or **停止共享** (Stop sharing) to end access.
+Only invite devices you trust: paired devices can edit and export shared projects and upload recordings. Invitations work once within five minutes; sharing lasts up to 12 hours. Choose **添加设备** (Add device) to pair another device or **停止共享** (Stop sharing) to end access.
 
 <img src="docs/screenshots/readme-mobile.png" alt="An interview open in the phone browser, with text selection handles and editing controls" width="420">
 
