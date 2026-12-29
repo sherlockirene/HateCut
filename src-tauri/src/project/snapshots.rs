@@ -630,6 +630,15 @@ impl Store {
             state.current.assets = saved.assets;
             state.current.intents.clear();
             restore_records(tx, &parts)?;
+            if exists(tx, "fine_task")? {
+                tx.execute("DELETE FROM fine_task", [])?;
+            }
+            if exists(tx, "import_plan")? {
+                tx.execute(
+                    "UPDATE import_plan SET phase='edited' WHERE phase='speech'",
+                    [],
+                )?;
+            }
             tx.execute("DELETE FROM edit_history", [])?;
             restore_receipts(tx, &parts)?;
             agent_progress::write(tx, parts.get(agent_progress::PART).map(Vec::as_slice))?;
@@ -677,4 +686,32 @@ fn before_cleanup(db: &Connection, path: &Path, name: &str) -> Result<()> {
     let pack = capture(db, path)?.pack()?;
     let checkpoint = save(db, name, pack, head(db)?.map(|h| h.snapshot))?;
     set_head(db, checkpoint.id, checkpoint.change)
+}
+
+#[test]
+fn restoring_version_clears_previous_fine_receipt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::create_empty(&tmp.path().join("snap.podedit")).unwrap();
+    let first = store.snapshot_create("初始").unwrap();
+    let db = store.connect(false).unwrap();
+    db.execute_batch("CREATE TABLE fine_task(slot INTEGER); INSERT INTO fine_task VALUES(1);")
+        .unwrap();
+    store
+        .write_transaction(|state, _| {
+            let mut draft = state.current.draft.clone();
+            let mut seq = crate::timeline::Sequence::default();
+            seq.smooth = !seq.smooth;
+            draft.main_sequence = Some(seq);
+            state.apply(draft);
+            Ok(true)
+        })
+        .unwrap();
+    store
+        .snapshot_restore(first.id, store.snapshot().unwrap().revision)
+        .unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM fine_task", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }

@@ -702,6 +702,19 @@ mod independent {
             .collect()
     }
     #[test]
+    fn restored_cleanup_remembers_only_the_original_occurrence() {
+        let mut s = original();
+        let root = s.clips[0].id.clone();
+        let id = cut(&mut s, 10, 20, 1);
+        s.explain_cleanup(0, &Default::default());
+        s.restore_delete(&id, 2, None).unwrap();
+        assert_eq!(s.restored_fine.len(), 1);
+        let kept = &s.restored_fine[0];
+        assert_eq!(kept.id, root);
+        assert_eq!((kept.source_start_frame, kept.source_end_frame), (10, 20));
+        assert_eq!(frames(&s), frames(&original()));
+    }
+    #[test]
     fn legacy_source_gap_recovers_misplaced_record_and_nested_audio() {
         let mut s = original();
         let first = cut(&mut s, 10, 20, 1);

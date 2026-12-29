@@ -48,6 +48,27 @@ pub(super) fn with_alignment_activity<T>(
     }
 }
 
+// A failed batched prediction can still have valid neighbours. Never
+// downgrade cancellation, timeout, missing configuration or process death.
+fn empty_prediction(error: &Error) -> bool {
+    error.code == "SPEECH_WORKER"
+        && (error
+            .message
+            .contains("out of bounds for axis 0 with size 0")
+            || error.message == "语音模型没有返回结果。")
+}
+
+#[test]
+fn only_empty_prediction_falls_back_to_local_windows() {
+    let msg = "index 0 is out of bounds for axis 0 with size 0";
+    assert!(empty_prediction(&Error::new("SPEECH_WORKER", msg)));
+    assert!(!empty_prediction(&Error::new("SPEECH_TIMEOUT", msg)));
+    assert!(!empty_prediction(&Error::new(
+        "SPEECH_WORKER",
+        "语音模型进程提前退出。"
+    )));
+}
+
 impl Store {
     #[expect(
         clippy::too_many_arguments,
@@ -328,14 +349,20 @@ impl Store {
             } else {
                 align()
             };
-            batch.verify(
-                cues,
-                letters.len(),
-                &alignment_result?,
-                original_words,
-                start..end,
-                &track_bounds,
-            );
+            match alignment_result {
+                Ok(items) => batch.verify(
+                    cues,
+                    letters.len(),
+                    &items,
+                    original_words,
+                    start..end,
+                    &track_bounds,
+                ),
+                Err(error) if empty_prediction(&error) => {
+                    *alignment = None;
+                }
+                Err(error) => return Err(error),
+            }
         }
         let alignment::Batch {
             mut replacements,
@@ -529,6 +556,12 @@ impl Store {
                                 }
                             }
                         }
+                    }
+                    Err(error) if empty_prediction(&error) => {
+                        issues.insert(
+                            cue.id.clone(),
+                            CueIssue::TimeBounds("模型未返回有效字界，已保留本句原文。".into()),
+                        );
                     }
                     Err(error) => {
                         alignment_error = Some(error);

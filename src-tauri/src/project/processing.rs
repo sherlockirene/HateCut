@@ -225,6 +225,11 @@ mod tests {
         reopened.finish_import(&db, None).unwrap();
         assert_eq!(reopened.processing_status().unwrap()["phase"], "speech");
         db.execute("DELETE FROM speech_pauses", []).unwrap();
+        db.execute("INSERT INTO speech_chunks(asset,stream,start_us,end_us,source,cues,status) VALUES ('a',0,0,1,'s','[]','failed')",[]).unwrap();
+        reopened.finish_import(&db, None).unwrap();
+        assert_eq!(reopened.processing_status().unwrap()["phase"], "speech");
+        db.execute("UPDATE speech_chunks SET cues='{}'", [])
+            .unwrap();
         reopened.finish_import(&db, None).unwrap();
         assert_eq!(reopened.processing_status().unwrap()["phase"], "edited");
         assert_eq!(
