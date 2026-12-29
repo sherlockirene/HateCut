@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
   auto p = punctuation ? SherpaOnnxCreateOfflinePunctuation(&pc) : nullptr;
   auto r = cleanup || vad || alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
   if (!r && !align && !p) return 2;
-  if (!vad) trial.loaded(punctuation ? "punctuate" : alignment ? "align" : "transcribe",
+  if (!vad) trial.loaded(cleanup ? "cleanup" : punctuation ? "punctuate" : alignment ? "align" : "transcribe",
                punctuation ? 1 : threads);
   std::string line;
   while (!check && std::getline(std::cin, line)) {

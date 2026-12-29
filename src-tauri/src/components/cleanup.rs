@@ -39,12 +39,20 @@ fn lock(dir: &Path) -> Result<File> {
     fs::create_dir_all(dir).map_err(io)?;
     operation_lock(dir)
 }
+fn reader(dir: &Path) -> Result<File> {
+    let path = dir.join("lock");
+    check(&path)?;
+    let f = File::open(path).map_err(io)?;
+    f.try_lock_shared()
+        .map_err(|_| Error::new("COMPONENT_BUSY", "口癖组件正在变更。"))?;
+    Ok(f)
+}
 pub(crate) fn acquire() -> Result<(File, PathBuf)> {
     let dir = folder()?;
     if !dir.exists() {
         return Err(invalid());
     }
-    let guard = lock(&dir)?;
+    let guard = reader(&dir)?;
     let active = dir.join(VERSION);
     if !valid(&active)? {
         return Err(invalid());
@@ -156,5 +164,10 @@ fn damaged_payload_does_not_replace_existing_files() {
     assert!(install(&root, active.to_str()).is_err());
     assert_eq!(fs::read(active.join("cleanup.onnx")).unwrap(), b"existing");
     let _lease = lock(&root).unwrap();
+    assert!(lock(&root).is_err());
+    assert!(reader(&root).is_err());
+    drop(_lease);
+    let _first = reader(&root).unwrap();
+    let _second = reader(&root).unwrap();
     assert!(lock(&root).is_err());
 }
