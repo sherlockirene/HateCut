@@ -1,74 +1,134 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
-import { useState } from "react";
+import { expect, fireEvent, waitFor, within } from "storybook/test";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../../../app/remote.css";
 import { HostContext, hostCapabilities } from "../../../platform/hostCapabilities";
 import { mainTimelineRows, projectMainSequence, type MainSequenceDocument } from "../../../shared/mainSequence";
-import type { MediaAsset, TextDeleteSlice } from "../../../shared/multitrack";
+import type { TextDeleteSlice, WaveRange } from "../../../shared/multitrack";
 import App from "../App";
+import {
+  introStoryAsset, introStoryAudioUrl, introStoryFirstCut, introStoryOriginal, introStoryWaveforms,
+} from "./introReadmeStoryFixture.ts";
 import { useCompactEditor } from "./useCompactEditor";
 
-// A fictional transcript with character boundaries, not a live shared project.
-const paragraphs = [
-  "你第一次听见那个声音，是在哪儿？",
-  "在下班路上的修鞋摊。师傅收工前拍了两下围裙，我才发现，原来这就是他的一天结束的声音。",
-  "你每天经过那条路，怎么偏偏那天听见了？",
-  "那天我摘下了耳机。我想试试，不绕路，不找特别的地方，只听平时就会经过的那几步路。",
-  "后来，卖花的阿姨也开始给我留声音。她说，要录就录收摊的时候。",
-];
-const sampleRate = 48_000;
-const stride = Math.round(0.24 * sampleRate);
-const target = "拍了两下围裙";
-let frame = 0;
-const words: MainSequenceDocument["words"] = paragraphs.flatMap((paragraph, index) => {
-  const result = Array.from(paragraph, (text, offset) => {
-    const id = `p${index}-w${offset}`;
-    const startFrame = frame;
-    frame += stride;
-    return {
-      id, text, clipId: "recording", wordId: id, startFrame, endFrame: frame,
-      sourceStartFrame: startFrame, sourceEndFrame: frame,
-      partial: false, characterTimed: true, paragraphStart: offset === 0, paragraphJoin: offset !== 0,
-    };
-  });
-  frame += sampleRate / 2;
-  return result;
-});
-const sampleCount = frame;
-const duration = sampleCount / sampleRate;
-const asset: MediaAsset = {
-  id: "mobile-sample", path: "街角的声音（演示）.wav", alignmentStatus: "ready", alignedStreams: [0],
-  media: { startUs: 0, durationUs: Math.round(duration * 1e6), primaryStreamIndex: 0, tracks: [{ streamIndex: 0, title: "录音", startUs: 0, durationUs: Math.round(duration * 1e6) }] },
-};
-const sequence: MainSequenceDocument = {
-  sequenceId: "main", revision: 1, canUndo: false, canRedo: false, words,
-  timeline: {
-    sampleRate, sampleCount, clips: [{ id: "recording", sourceId: asset.id, sourceStartFrame: 0,
-      sourceEndFrame: sampleCount, timelineStartFrame: 0, timelineEndFrame: sampleCount }],
-  },
-};
-const workspace = projectMainSequence(sequence, [asset]);
-const selectionWord = `p1-w${paragraphs[1].indexOf(target)}`;
+const assets = [introStoryAsset];
+const target = introStoryOriginal.words.find(word => word.wordId === "first-fumble")!;
 const browser = hostCapabilities(false, "iPhone");
 const storyPath = "./iframe.html?id=editor-mobile--select-text&viewMode=story";
 
-function Editor() {
-  const [position, seek] = useState(0);
+function useDemoPlayback(document: MainSequenceDocument) {
+  const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [deleted, setDeleted] = useState<TextDeleteSlice[]>([]);
-  const demo = deleted.length ? projectMainSequence({
-    ...sequence, words: words.filter((word) => !deleted.some((slice) => slice.id === word.id)),
-  }, [asset]) : workspace;
+  const player = useRef<HTMLAudioElement | null>(null);
+  const { sampleRate, sampleCount, clips } = document.timeline;
+  const duration = sampleCount / sampleRate;
+
+  function stop() {
+    const audio = player.current;
+    player.current = null;
+    audio?.pause();
+    setPlaying(false);
+  }
+
+  useEffect(() => () => {
+    const audio = player.current;
+    player.current = null;
+    audio?.pause();
+  }, []);
+
+  function seek(at: number) {
+    stop();
+    setPosition(Math.max(0, Math.min(duration, at)));
+  }
+
+  function play(at = position, until = duration) {
+    stop();
+    const end = Math.min(duration, until);
+    function playSegment(from: number) {
+      const clip = clips.find(item => from < item.timelineEndFrame / sampleRate);
+      if (!clip || from >= end) { setPlaying(false); return; }
+      const timelineStart = clip.timelineStartFrame / sampleRate;
+      const timelineEnd = clip.timelineEndFrame / sampleRate;
+      const base = (clip.sourceStartFrame ?? clip.timelineStartFrame) / sampleRate;
+      const audio = new Audio(introStoryAudioUrl);
+      const segmentEnd = Math.min(end, timelineEnd);
+      player.current = audio;
+      audio.currentTime = base + Math.max(0, from - timelineStart);
+      audio.onplaying = () => { if (player.current === audio) setPlaying(true); };
+      audio.ontimeupdate = () => {
+        if (player.current !== audio) return;
+        const current = timelineStart + Math.max(0, audio.currentTime - base);
+        if (current >= segmentEnd) {
+          audio.pause();
+          player.current = null;
+          setPosition(segmentEnd);
+          if (segmentEnd < end) playSegment(segmentEnd);
+          else setPlaying(false);
+        } else setPosition(current);
+      };
+      audio.onended = () => {
+        if (player.current !== audio) return;
+        player.current = null;
+        setPosition(segmentEnd);
+        setPlaying(false);
+      };
+      void audio.play().catch(() => { if (player.current === audio) stop(); });
+    }
+    const start = Math.max(0, Math.min(end, at));
+    setPosition(start);
+    playSegment(start);
+  }
+
+  return { duration, position, playing, seek, play, stop };
+}
+
+function Editor() {
+  const [cut, setCut] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [range, select] = useState<WaveRange>();
+  const document = cut ? introStoryFirstCut : introStoryOriginal;
+  const demo = useMemo(() => projectMainSequence(document, assets), [document]);
+  const { sampleRate, sampleCount, clips } = document.timeline;
+  const rows = useMemo(() => mainTimelineRows(document.timeline, assets, introStoryWaveforms), [document]);
+  const playback = useDemoPlayback(document);
+
+  function switchVersion(next: boolean) {
+    playback.seek(target.startFrame / sampleRate);
+    select(undefined);
+    setNotice("");
+    setCut(next);
+  }
+
+  function deleteText(slices: TextDeleteSlice[]) {
+    const only = slices[0];
+    if (cut || slices.length !== 1 || only.id !== target.id || only.from !== 0 || only.to !== target.text.length) {
+      setNotice("这个演示可试剪「我重新问」所在的完整一句。");
+      return;
+    }
+    setCanRedo(false);
+    switchVersion(true);
+  }
+
   return <HostContext.Provider value={browser}>
-    <App projectTitle="街角的声音 · 演示" demo={demo} saveStatus="已保存" onHome={() => { seek(0); setPlaying(false); }}
-      sourceTrack={{ name: "主序列", sequenceOnly: true, primary: 0, track: 0, tracks: asset.media.tracks,
-        duration, position, playing, error: "", seek, select() {}, pausePlayback: () => setPlaying(false),
-        play(at) { if (at !== undefined) seek(at); setPlaying(value => at !== undefined || !value); } }}
-      waveActions={{ revision: deleted.length ? 2 : 1, status: "", canUndo: Boolean(deleted.length), canRedo: false, busy: false,
-        select() {}, remove() {}, deleteText: setDeleted, mute() {}, undo: () => setDeleted([]), redo() {}, export() {} }}
-      sequenceTimeline={{ sampleRate, sampleCount, rows: mainTimelineRows(sequence.timeline, [asset], {}),
-        boundaries: [0, sampleCount], words, disabled: false, insert() {} }}
-      sourceLibrary={{ assets: [asset], readOnly: true, busy: false, choose() {}, add() {} }}
+    <App projectTitle="街角的声音 · 原始访谈" demo={demo} saveStatus={notice || "已保存"}
+      onHome={() => { switchVersion(false); playback.seek(0); }}
+      sourceTrack={{ name: "主序列", sequenceOnly: true, primary: 0, track: 0, tracks: introStoryAsset.media.tracks,
+        duration: playback.duration, position: playback.position, playing: playback.playing, error: "",
+        seek: playback.seek, select() {}, pausePlayback: playback.stop,
+        play(at, until) {
+          if (at === undefined && playback.playing) playback.stop(); else playback.play(at, until);
+        } }}
+      sourceMarks={document.marks}
+      waveActions={{ revision: document.revision, status: "", range, canUndo: cut, canRedo: !cut && canRedo, busy: false,
+        select, remove() { setNotice("这页演示按文字剪辑；选中「我重新问」所在的完整一句试试。"); },
+        deleteText, mute() {},
+        undo() { setCanRedo(true); switchVersion(false); },
+        redo() { switchVersion(true); },
+        export() { setNotice("体验实际录音导出，请在桌面版打开这份内置示例。"); } }}
+      sequenceTimeline={{ sampleRate, sampleCount, rows,
+        boundaries: [0, ...clips.map(clip => clip.timelineEndFrame)], words: document.words, disabled: false, insert() {} }}
+      sourceLibrary={{ assets, readOnly: true, busy: false, choose() {}, add() {} }}
     />
   </HostContext.Provider>;
 }
@@ -83,6 +143,9 @@ function MobileEditing() {
 const meta = {
   title: "Editor/Mobile",
   component: MobileEditing,
+  parameters: { docs: { description: { component:
+    "使用内置《街角的声音》完整录音、原始文稿和真实波形。可试听、切换波形、删除指定示例句及撤销；不连接桌面工程。"
+  } } },
   beforeEach() {
     document.documentElement.setAttribute("data-remote", "");
     return () => document.documentElement.removeAttribute("data-remote");
@@ -95,21 +158,35 @@ export const SelectText: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     if (canvasElement.querySelector("iframe")) return; // The nested 390px story runs these steps.
     const canvas = within(canvasElement);
+    const selector = `[data-piece="${CSS.escape(target.id)}"]`;
     const word = await waitFor(() => {
-      const element = canvasElement.querySelector(`[data-piece="${selectionWord}"]`);
-      if (!element) throw new Error("等待演示文稿");
+      const element = canvasElement.querySelector(selector);
+      if (!element?.firstChild || element.firstChild.nodeType !== Node.TEXT_NODE) throw new Error("等待示例文稿");
       return element;
     });
-    const bounds = word.getBoundingClientRect();
-    const press = {
-      pointerType: "touch", pointerId: 1, isPrimary: true,
-      clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2,
-    };
+    const initial = new Range();
+    initial.setStart(word.firstChild!, 0);
+    initial.setEnd(word.firstChild!, 1);
+    const bounds = initial.getBoundingClientRect();
+    const press = { pointerType: "touch", pointerId: 1, isPrimary: true,
+      clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 };
     fireEvent.pointerDown(word, press);
-    const extend = await canvas.findByRole("button", { name: "终点后移一字" });
+    await canvas.findByRole("button", { name: "终点后移一字" });
     fireEvent.pointerUp(word, press);
-    for (let index = 1; index < target.length; index++) await userEvent.click(extend);
-    await waitFor(() => expect(Array.from(canvasElement.querySelectorAll("[data-selected-id]"), el => el.textContent).join("")).toBe(target));
+
+    // Keep the reproducible shot on one complete sentence-timed cue. Browser
+    // range selection uses the same production range handler as manual selection.
+    const parts = canvasElement.querySelectorAll(selector);
+    const sentence = new Range();
+    const first = parts[0].firstChild!;
+    const last = parts[parts.length - 1].lastChild!;
+    sentence.setStart(first, 0);
+    sentence.setEnd(last, last.textContent!.length);
+    fireEvent.pointerDown(parts[0], { pointerType: "mouse", button: 0 });
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(sentence);
+    fireEvent.mouseUp(parts[0]);
+    await waitFor(() => expect(Array.from(canvasElement.querySelectorAll("[data-selected-id]"), el => el.textContent).join("")).toBe(target.text));
     await expect(canvas.getByRole("button", { name: "试听所选" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: /^删除$/ })).toBeEnabled();
     const handles = within(canvasElement.ownerDocument.body);

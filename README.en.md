@@ -6,7 +6,7 @@
 
 ![A crossed-out question fragment in the sample interview with the audio waveform below](docs/screenshots/readme-hero.png)
 
-Did the host stop halfway through a question and start over? Delete the false start and press play to hear the cut:
+The screenshots use the built-in interview, *Sounds from the Street Corner*. Did the host stop halfway through a question and start over? Delete the false start and press play to hear the cut:
 
 > ~~So the first time, how did you… Let me start over.~~ What did you hear?
 
@@ -50,7 +50,7 @@ For your first recording, install the speech components under **模型与组件*
 
 ![Part of a deleted passage selected for restoration](docs/screenshots/readme-restore.png)
 
-This Storybook preview uses the app’s restore controls with sample text and shows how to restore only the selection.
+This Storybook preview uses the full built-in interview. The selected excerpt’s character timings and the waveform come from the original recording.
 
 Select text to cut it, or move an answer to the beginning to try a different opening. Open **剪辑痕迹** (Edit traces) to listen to the deleted audio, then select just the words you want back. Click either boundary to adjust the cut. You can also listen to individual tracks and mark highlights.
 
@@ -58,7 +58,9 @@ Select text to cut it, or move an answer to the beginning to try a different ope
 
 **With HateCut running on your computer, scan a QR code to keep editing the same project in your phone’s browser.**
 
-<img src="docs/screenshots/readme-mobile.png" alt="Text selection, drag handles and edit controls in a phone browser" width="420">
+<img src="docs/screenshots/readme-mobile.png" alt="Text selection, drag handles and edit controls in the mobile browser preview" width="420">
+
+This browser preview uses the app’s mobile editor and the sample interview, without pairing to a desktop project.
 
 1. Open **网页访问** (Web access) on the desktop and select the project to share. For a new upload, you can leave the project list empty on the home screen. Keep the computer on, connected and awake.
 2. On the same Wi-Fi, choose **局域网** (LAN) and generate a QR code. For access away from home, choose **外网 → 临时链接 → 开启外网访问** (Remote access → Temporary link → Enable remote access) before leaving. The first run downloads Cloudflare’s connector. Choose **后台继续** to continue in the background, then reopen **网页访问** to check progress.

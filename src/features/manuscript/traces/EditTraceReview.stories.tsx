@@ -239,51 +239,20 @@ const longDeletedWorkspace = projectMainSequence({ ...movedSequence,
       cutJoin: { left: "cut-away", right: "cut-away" } },
   ],
 }, []);
-const readmeDeletedWorkspace = projectMainSequence({
-  ...movedSequence,
-  editTraces: [{ kind: "delete", deleteId: "long-cut", frame: 48_000,
-    text: longDeletedText.slice(0, longDeletedText.indexOf("轮值结束")), canRestore: true }],
-}, []);
-
-function TraceSelectionWorkspace({ docs = false }: { docs?: boolean }) {
-  const [done, setDone] = useState("");
-  return <><output>{done}</output><App demo={docs ? readmeDeletedWorkspace : longDeletedWorkspace} projectTitle={docs ? "周末修理摊 · 示例" : "长删痕选区回归"}
-    waveActions={{ revision: 1, canUndo: true, canRedo: false, busy: false, status: "",
-      select() {}, remove() {}, mute() {}, undo() {}, redo() {}, export() {},
-      cutAudio: fakeCutAudio(setDone),
-      async restoreDelete(id, selection) { setDone(JSON.stringify({ id, selection })); } }}
-    sourceTrack={{ name: "主序列", sequenceOnly: true, track: -1, tracks: [], position: 0, duration: 3,
-      playing: false, error: "", play() {}, seek() {}, select() {} }}/></>;
-}
-
 export const LongTraceSelection: Story = {
   name: "两句删痕 · 选区菜单",
-  render: () => <TraceSelectionWorkspace />,
-};
-
-export const ReadmePartialRestore: Story = {
-  name: "README · 恢复所选文字和音频",
-  render: () => <TraceSelectionWorkspace docs />,
-  parameters: { layout: "fullscreen", themes: { themeOverride: "深色" } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const marker = await waitFor(() => {
-      const deleted = canvasElement.querySelector('[data-trace-id="long-cut"] del');
-      expect(deleted).toBeVisible();
-      return deleted!;
-    });
-    const excerpt = "第一批修理的人已经在门外排起了长队";
-    const offset = longDeletedText.indexOf(excerpt);
-    const range = document.createRange();
-    range.setStart(marker.firstChild!, offset);
-    range.setEnd(marker.firstChild!, offset + excerpt.length);
-    window.getSelection()!.removeAllRanges();
-    window.getSelection()!.addRange(range);
-    await fireEvent.mouseUp(marker);
-    const dialog = within(await canvas.findByRole("dialog", { name: "删痕选区操作" }));
-    await expect(dialog.getByRole("button", { name: "恢复所选文字和音频" })).toBeEnabled();
+  render: () => {
+    const [done, setDone] = useState("");
+    return <><output>{done}</output><App demo={longDeletedWorkspace} projectTitle="长删痕选区回归"
+      waveActions={{ revision: 1, canUndo: true, canRedo: false, busy: false, status: "",
+        select() {}, remove() {}, mute() {}, undo() {}, redo() {}, export() {},
+        cutAudio: fakeCutAudio(setDone),
+        async restoreDelete(id, selection) { setDone(JSON.stringify({ id, selection })); } }}
+      sourceTrack={{ name: "主序列", sequenceOnly: true, track: -1, tracks: [], position: 0, duration: 3,
+        playing: false, error: "", play() {}, seek() {}, select() {} }}/></>;
   },
 };
+
 
 function joinedEndpoints(theme: string): Story {
   return { ...LongTraceSelection, name: "共同剪口 · " + theme, parameters: { themes: { themeOverride: theme } },
