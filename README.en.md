@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [**Download for Windows or macOS**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the sample interview](#try-the-sample)
 
-**Delete a sentence from a Mandarin transcript to cut the matching audio without changing the original recording.**
+**Delete a sentence from the transcript and it’s cut from the edited audio.**
 
 Did the host stop halfway through a question and start over? Delete the false start and press play to hear the cut:
 
@@ -79,7 +79,7 @@ Local transcription and manual editing don’t need Codex. If you use Codex to e
 
 ## Export the finished edit
 
-**Export your current edit as a WAV file without changing the original recording.**
+**Export the finished episode as a WAV file.**
 
 Save different edits using **版本** (Versions). Once you’re happy with what you hear, choose **导出 WAV** (Export WAV). Later edits won’t change files you’ve already exported.
 
