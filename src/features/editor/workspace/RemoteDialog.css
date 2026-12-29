@@ -129,3 +129,27 @@ dialog.remote-dialog .remote-stop:hover:enabled { background: var(--confirmation
 
 .network-progress { display: grid; gap: 6px; width: 100%; margin: 10px 0; }
 .network-progress progress { width: 100%; accent-color: var(--accent-text); }
+
+button.remote-trigger { position: relative; }
+button.remote-trigger > span {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 13px;
+  border-radius: 8px;
+  font: 600 10px/14px system-ui;
+  background: var(--surface-overlay);
+  color: var(--accent-text);
+}
+.remote-devices { display: grid; gap: 7px; margin-bottom: 14px; }
+.remote-device {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-hover);
+}
+.remote-device small { display: block; color: var(--text-muted); }
+.remote-device > div:last-child { display: grid; }

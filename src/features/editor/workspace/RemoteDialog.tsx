@@ -5,6 +5,7 @@ import { projectName } from "../../projects/projectFiles";
 import { writeClipboardText } from "../../../platform/nativeEditorHandoff";
 import { remoteAddresses } from "../../../platform/nativeRemote";
 import { NetworkProgress } from "../../components/NetworkProgress";
+import { RemoteDevices } from "./RemoteDevices";
 import { EditLease } from "./EditLease";
 import { previousOptions, useRemoteSharing } from "./useRemoteSharing";
 import "./RemoteDialog.css";
@@ -42,7 +43,7 @@ type Props = { path: string; onChange(): Promise<void>; onOpen?(id: string): voi
 
 export function RemoteDialog({ path, onChange, onOpen }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { link, change, state, busy, connecting, error } = useRemoteSharing(onChange);
+  const { link, change, manage, state, busy, connecting, error } = useRemoteSharing(onChange);
   const [addresses, setAddresses] = useState<string[]>([]);
   const [address, setAddress] = useState("");
   const [custom, setCustom] = useState(false);
@@ -60,6 +61,8 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
   const lan = mode === "lan";
   const local = mode === "local";
   const expired = link?.remaining === 0;
+  const inviting = link && !expired && (!link.paired || Boolean(link.invitation));
+  const online = !expired && link?.devices?.filter(d => d.online).length;
   const quick = mode === "tunnel" && !custom;
   const invalid = mode === "tunnel" && custom && !/^https:\/\/[^/?#@\s]+\/?$/i.test(tunnel.trim());
   function open() {
@@ -76,9 +79,10 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
 
   return <>
     {path && link?.paired && !expired && shared.includes(path) && <EditLease path={path} />}
-    <button type="button" title={titles[state]} aria-label="网页访问" aria-description={titles[state]}
+    <button type="button" title={connecting ? "正在开启外网访问" : online ? online + " 台设备在线" : titles[state]} aria-label="网页访问" aria-description={titles[state]}
       aria-haspopup="dialog" data-sharing={connecting ? "waiting" : state} className="editor-icon remote-trigger" onClick={open}>
       <MonitorSmartphone size={17} aria-hidden />
+      {online ? <span aria-hidden>{online > 9 ? "9+" : online}</span> : null}
     </button>
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
       <header><h2>网页访问</h2>
@@ -143,29 +147,35 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
         })}>{quick ? "开启外网访问" : local ? "生成本机链接" : "生成二维码"}</button>
       </> : <section key={link.url}>
         <div className="remote-hero">
-          {expired || link.paired ? <MonitorSmartphone size={42} strokeWidth={1.4} /> : null}
+          {expired || !inviting ? <MonitorSmartphone size={42} strokeWidth={1.4} /> : null}
           {link.quick && <p>Cloudflare 临时隧道</p>}
-          <h3>{link.quick && expired ? "外网访问已结束" : link.reconnecting && !expired ? "外网连接中断，正在重连…" : expired ? link.paired ? "共享已结束" : "链接已过期" : link.paired ? "设备已配对"
+          <h3>{link.quick && expired ? "外网访问已结束" : link.reconnecting && !expired ? "外网连接中断，正在重连…" : expired ? link.paired ? "共享已结束" : "链接已过期" : !inviting ? link.devices?.length === 0 ? "等待添加设备" : "设备已配对"
             : previous.lan || previous.tunnel || previous.quick ? "扫码开始剪辑" : "在本机浏览器中打开"}</h3>
-          {!expired && !link.reconnecting && !link.paired && <>
+          {inviting && !link.reconnecting && <>
             {previous.lan && <p>请使用同一局域网内的设备扫码</p>}
             {link.url.startsWith("https://") && <img width="208" height="208" alt="网页访问二维码"
               src={"data:image/svg+xml;base64," + btoa(link.qr)} />}
           </>}
-          {!expired && <p>{link.paired ? link.online ? "项目实时连接中" : "暂无项目实时连接" : "一次性链接"} · 剩余 <Remaining seconds={link.remaining} /></p>}
+          {!expired && <p>{inviting ? "一次性链接" : link.devices ? "共享会话" : link.online ? "项目实时连接中" : "暂无项目实时连接"} · 剩余 <Remaining seconds={inviting && link.invitation ? link.invitation : link.remaining} /></p>}
           <div className="remote-actions">
-            {!expired && !link.reconnecting && !link.paired && <CopyButton text={link.url} label="复制链接" />}
-            <button disabled={busy} onClick={() => change(previous)}>
-              <RefreshCw size={14} />{link.paired && !expired ? "更换设备" : "重新生成"}</button>
+            {inviting && !link.reconnecting && <CopyButton text={link.url} label="复制链接" />}
+            {link.devices && link.paired && !expired ? <>
+              {inviting && <button disabled={busy} onClick={() => manage("cancel")}>取消邀请</button>}
+              <button disabled={busy || link.reconnecting} onClick={() => manage("invite")}>
+                {inviting ? "重新生成" : "添加设备"}</button>
+            </> : <button disabled={busy} onClick={() => change(previous)}>
+              <RefreshCw size={14} />{link.paired && !expired ? "更换设备" : "重新生成"}</button>}
           </div>
         </div>
         {link.quick && !expired && <p>请保持电脑联网。长时间断开后需重新生成链接。</p>}
-        {link.paired && !expired && <p>更换设备将立即撤销原设备的访问权限。</p>}
+        {!expired && link.devices && link.devices.length > 0 &&
+          <RemoteDevices devices={link.devices} busy={busy} revoke={id => manage("revoke", id)} />}
+        {link.paired && !link.devices && !expired && <p>更换设备将立即撤销原设备的访问权限。</p>}
         <details><summary>{previous.lan ? "局域网" : previous.tunnel || previous.quick ? "外网" : "本机"} · {shared.length ? "已共享 " + shared.length + " 个项目" : "仅上传新录音"}</summary>
           <code>{new URL(link.url).origin}</code>
           {shared.map(file => <p key={file} title={file}>{projectName(file)}</p>)}
         </details>
-        {!expired && !link.paired && link.fingerprint && <details><summary>首次连接 · 核对证书指纹</summary>
+        {inviting && link.fingerprint && <details><summary>首次连接 · 核对证书指纹</summary>
           <p>先核对临时证书的 SHA-256 指纹，确认一致后再信任。</p><code>{link.fingerprint}</code>
         </details>}
         {link.imported.length > 0 && <div className="remote-files"><strong>新上传的录音</strong>

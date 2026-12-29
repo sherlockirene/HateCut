@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
+import { manageRemoteDevice, type DeviceOperation, remoteStatus, startRemote, stopRemote, type RemoteLink } from "../../../platform/nativeRemote";
 import { readRecentProjects, rememberRecentSource, sourcePrefix } from "../../projects/recent/recentProjects";
 import { projectName } from "../../projects/projectFiles";
 
@@ -79,6 +79,22 @@ export function useRemoteSharing(onChange: () => Promise<void>) {
     return () => { alive = false; clearInterval(timer); };
   }, [busy, poll]);
 
+  async function manage(op: DeviceOperation, id?: string) {
+    const request = ++generation.current;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await manageRemoteDevice(op, id);
+      if (request !== generation.current) return;
+      needsRefresh.current ||= next.changed;
+      setLink(next);
+    } catch (e) {
+      if (request === generation.current) setError((e as Error)?.message || "无法更新设备，请重试。");
+    } finally {
+      if (request === generation.current) setBusy(false);
+    }
+  }
+
   async function change(options?: SharingOptions) {
     const request = ++generation.current;
     setConnecting(Boolean(options?.quick));
@@ -111,5 +127,5 @@ export function useRemoteSharing(onChange: () => Promise<void>) {
   }
   const state = error || syncError ? "error" : !link ? "idle" : !active ? "expired"
     : !link.paired ? "waiting" : link.online ? "online" : "paired";
-  return { link, busy, connecting, state, change, error: error || (syncError ? "正在重试同步共享状态…" : "") } as const;
+  return { link, busy, connecting, state, change, manage, error: error || (syncError ? "正在重试同步共享状态…" : "") } as const;
 }

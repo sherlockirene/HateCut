@@ -1,7 +1,15 @@
 import { remote, request } from "./remoteSession";
 import { invoke } from "@tauri-apps/api/core";
 
+export type RemoteDevice = {
+  id: string; name: string; online: boolean; editing: boolean; connected: number; last: number;
+};
+export type DeviceOperation = "invite" | "cancel" | "revoke";
+export function manageRemoteDevice(op: DeviceOperation, id?: string) {
+  return invoke<RemoteLink>("remote_device", { op, id });
+}
 export type RemoteLink = {
+  devices?: RemoteDevice[]; invitation?: number;
   quick?: boolean; reconnecting?: boolean;
   url: string; fingerprint: string; qr: string; paired: boolean; changed: boolean; imported: string[];
   path: string; projects: string[]; remaining: number; online: boolean;

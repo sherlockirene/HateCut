@@ -153,3 +153,32 @@ it("取消外网连接后拒绝迟到的二维码", async () => {
     expect(panel.element.allText).toContain("开启外网访问");
   } finally { await panel.unmount(); }
 });
+
+it("外网下载展示真实进度，添加设备不重启服务", async () => {
+  vi.useFakeTimers();
+  const panel = mountPanelFixture();
+  let finish!: (value: unknown) => void;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const link = { url: "https://example.com/#one", fingerprint: "", qr: "<svg/>", paired: true,
+    remaining: 600, path: "", projects: [], imported: [], quick: true, devices: [
+      { id: "id1", name: "iPhone · Safari", online: true, editing: true, connected: 10, last: 1 },
+    ] };
+  invoke.mockImplementation(async cmd => {
+    if (cmd === "remote_addresses") return [];
+    if (cmd === "remote_status") return null;
+    if (cmd === "remote_start") return pending;
+    if (cmd === "cloudflare_progress") return { phase: "download", received: 500, total: 1000, speed: 100 };
+    if (cmd === "remote_device") return { ...link, invitation: 299, url: "https://example.com/#two" };
+  });
+  try {
+    await panel.render(<RemoteDialog path="" onChange={async () => {}} />);
+    for (const label of ["网页访问", "外网", "开启外网访问"]) await act(async () => panel.click(label));
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(panel.element.allText).toContain("50%");
+    await act(async () => finish(link));
+    expect(panel.element.allText).toContain("iPhone · Safari");
+    await act(async () => panel.click("添加设备"));
+    expect(panel.element.allText).toContain("复制链接");
+    expect(invoke).not.toHaveBeenCalledWith("remote_stop");
+  } finally { await panel.unmount(); }
+});

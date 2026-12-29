@@ -47,6 +47,10 @@ try {
       window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
         window.calls.push(cmd);
         if (cmd === "remote_addresses") return ["192.168.1.14"];
+        if (cmd === "remote_device") {
+          window.link.invitation = args.op === "invite" ? 299 : 0;
+          if (args.op === "revoke") window.link.devices = window.link.devices.filter(d => d.id !== args.id);
+        }
         if (cmd === "remote_stop") window.link = null;
         if (cmd === "remote_start") window.link = {
           ...args, qr: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/></svg>',
@@ -115,6 +119,18 @@ try {
     assert.equal(await dialog.locator("img").count(), 0);
     await page.evaluate(() => { window.link.reconnecting = false; });
     await dialog.locator("img").waitFor();
+    await page.evaluate(() => Object.assign(window.link, { paired: true, online: true, devices: [
+      { name: "iPhone · Safari", id: "a", online: true, editing: true, connected: 64, last: 0 },
+      { name: "Windows · Chrome", id: "b", online: false, editing: false, connected: 360, last: 55 },
+    ] }));
+    await check("online");
+    await click("添加设备");
+    await dialog.locator("img").waitFor();
+    assert(await dialog.evaluate(el => el.clientWidth >= el.scrollWidth));
+    await click("取消邀请");
+    await click("断开 iPhone · Safari");
+    await click("确认断开");
+    assert.deepEqual(await page.evaluate(() => window.link.devices.map(d => d.id)), ["b"]);
     await click("停止共享");
     assert.deepEqual(errors, []);
     console.log(theme, "共享配置、搜索、扫码、换设备、断开、关闭恢复、窄窗及入口位置通过");
