@@ -104,6 +104,9 @@ export function stop(id: number) {
 }
 
 export function clearBrowserAudio() {
+  clearTimeout(timer);
+  warm?.abort.abort();
+  warm = undefined;
   if (active) stop(active.id);
   buffers.clear();
   used = 0;
@@ -130,9 +133,53 @@ async function fetchChunk(path: string, range: object, signal: AbortSignal) {
   }
 }
 
-async function chunk(ctx: AudioContext, input: StartPlayback, { start, end, compressed }: ReturnType<typeof block>, signal: AbortSignal) {
+let timer: ReturnType<typeof setTimeout> | undefined;
+let warm: { key: string; abort: AbortController; result: Promise<AudioBuffer | undefined> } | undefined;
+
+function cacheKey(input: StartPlayback, range: ReturnType<typeof block>) {
+  return JSON.stringify([input.path, input.request.audioRevision, range.start, range.end, range.compressed]);
+}
+
+export function prefetchBrowserAudio(path: string, startUs: number) {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    const doc = documents.get(path);
+    const connection = (globalThis.navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })?.connection;
+    if (!doc || document.hidden || connection?.saveData || connection?.effectiveType?.includes("2g")
+      || active && ["preparing", "playing"].includes(active.state.phase)) return;
+    const limit = Math.round(doc.timeline.sampleCount * 1e6 / doc.timeline.sampleRate);
+    if (!(startUs >= 0 && startUs < limit)) return;
+    const input = { path, id: 0, assetId: null, request: { revision: doc.revision,
+      audioRevision: doc.audioRevision ?? doc.revision, startUs, original: false, stream: null } };
+    const range = block(input.request, startUs, limit);
+    const key = cacheKey(input, range);
+    if (key === warm?.key) return;
+    warm?.abort.abort();
+    if (!range.compressed || buffers.has(key)) return;
+    const abort = new AbortController();
+    const result = Promise.resolve().then(() => chunk(context ?? new OfflineAudioContext(2, 1, 48000),
+      input, range, abort.signal)).catch(() => undefined).finally(() => {
+      if (warm?.abort === abort) warm = undefined;
+    });
+    warm = { key, abort, result };
+  }, 350);
+}
+
+async function chunk(ctx: BaseAudioContext, input: StartPlayback, { start, end, compressed }: ReturnType<typeof block>, signal: AbortSignal) {
   const { path, request: plan } = input;
-  const key = JSON.stringify([path, plan.audioRevision, start, end, compressed]);
+  const key = cacheKey(input, { start, end, compressed });
+  if (warm && warm.abort.signal !== signal) {
+    const pending = warm;
+    warm = undefined;
+    if (pending.key === key) {
+      const cancel = () => pending.abort.abort();
+      signal.addEventListener("abort", cancel, { once: true });
+      const buffer = await pending.result;
+      signal.removeEventListener("abort", cancel);
+      signal.throwIfAborted();
+      if (buffer) return buffer;
+    } else pending.abort.abort();
+  }
   const hit = buffers.get(key);
   if (hit) {
     buffers.delete(key);
@@ -201,6 +248,7 @@ async function schedule(ctx: AudioContext, input: StartPlayback, output: Output,
 }
 
 export function start(input: StartPlayback) {
+  clearTimeout(timer);
   if (active) stop(active.id);
   const doc = documents.get(input.path);
   if (!doc || input.assetId) return Promise.reject(Error("请在主序列中试听"));

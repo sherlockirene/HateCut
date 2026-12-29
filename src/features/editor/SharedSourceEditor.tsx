@@ -1,3 +1,4 @@
+import { prefetchBrowserAudio } from "../../platform/browserPlayback";
 import { remote } from "../../platform/remoteSession";
 import { EditLease } from "./workspace/EditLease";
 import { RemoteDialog } from "./workspace/RemoteDialog";
@@ -201,6 +202,9 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
 
   const projectRevision = mainMode ? mainDocument?.revision : wave && review ? Math.max(wave.revision, review.revision) : wave?.revision ?? review?.revision;
   const audioRevision = (mainMode ? mainDocument?.audioRevision : wave?.audioRevision) ?? projectRevision;
+  useEffect(() => {
+    if (remote && mainMode && audioRevision != null && !playing && !preparing) prefetchBrowserAudio(path, cursor);
+  }, [path, mainMode, audioRevision, cursor, playing, preparing]);
   const { cacheLine, refreshCacheCoverage } = useNativePlaybackCache({
     path, assetId, stream, primaryStream: asset?.media.primaryStreamIndex, audioRevision,
     wave, latestWave, duration, mainMode, timeline: mainDocument?.timeline, cacheOriginal, caching,
@@ -684,9 +688,12 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     onVisibleText={(id) => {
       if (playing || preparing) return;
       const placement = mainMode ? mainWords.get(id) : projection.workspace.clipMap.get(id);
-      if (placement) focusSpeechAt(Math.round(("startFrame" in placement && typeof placement.startFrame === "number"
+      if (!placement) return;
+      const position = Math.round(("startFrame" in placement && typeof placement.startFrame === "number"
         ? placement.startFrame / (timeline?.sampleRate ?? 48000)
-        : "start" in placement ? placement.start : 0) * 1_000_000));
+        : "start" in placement ? placement.start : 0) * 1_000_000);
+      focusSpeechAt(position);
+      if (remote && mainMode) prefetchBrowserAudio(path, position);
     }}
     sourceMarks={mainMode ? mainDocument?.marks ?? [] : editingPaired ? undefined : projection.marks}
     onSourceMark={mainMode && mainDocument ? async (mark) => {

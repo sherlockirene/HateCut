@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearBrowserAudio, start, status, stop } from "./browserPlayback";
+import { prefetchBrowserAudio, clearBrowserAudio, start, status, stop } from "./browserPlayback";
 
 const { request, decode, play, halt } = vi.hoisted(() => ({
   request: vi.fn(), decode: vi.fn(), play: vi.fn(), halt: vi.fn(),
 }));
 vi.mock("./remoteSession", () => ({ request }));
 vi.mock("./editorTransport", () => ({
-  documents: new Map([["project", { timeline: { sampleCount: 48000, sampleRate: 48000 } }]]),
+  documents: new Map([["project", { revision: 1, audioRevision: 1, timeline: { sampleCount: 48000, sampleRate: 48000 } }]]),
 }));
 
 function run(id: number, audioRevision = 1, endUs?: number) {
@@ -16,8 +16,9 @@ function run(id: number, audioRevision = 1, endUs?: number) {
 
 beforeEach(() => {
   request.mockResolvedValue({ arrayBuffer: async () => new ArrayBuffer(1) });
-  decode.mockResolvedValue({ duration: 1 });
+  decode.mockResolvedValue({ duration: 1, length: 48000, numberOfChannels: 2 });
   vi.stubGlobal("document", { createElement: () => ({ canPlayType: () => "probably" }) });
+  vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = decode; });
   vi.stubGlobal("AudioContext", class {
     currentTime = 0;
     resume() {}
@@ -128,4 +129,19 @@ it("连续点播取消旧位置，即使旧请求最后完成也不会覆盖当�
   expect(play).toHaveBeenCalledOnce();
   expect(status(81)).toBeNull();
   expect(status(82)?.phase).toBe("playing");
+});
+
+it("空闲预取不发声，点击接管未完成的请求，退出后清空", async () => {
+  let finish!: (r: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; }));
+  prefetchBrowserAudio("project", 500000);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(play).not.toHaveBeenCalled();
+  await run(2);
+  finish(new Response("warm"));
+  await vi.waitFor(() => expect(play).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledOnce();
+  clearBrowserAudio();
+  await run(3);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 });
