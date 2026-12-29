@@ -42,6 +42,9 @@ try {
       await page.locator(".fine-edit summary").tap();
       const style=page.getByLabel("精剪风格");
       const start=page.getByRole("button",{name:"开始分析"});
+      await page.getByRole("button",{name:"一键精剪",exact:true}).tap();
+      await page.getByText(/未启用原生语音检测/).waitFor();
+      assert.deepEqual(version(),initial);
       await style.selectOption("custom");
       await page.locator(".fine-edit input[type=number]").first().fill("200");
       assert(await start.isDisabled());
@@ -56,11 +59,16 @@ try {
       assert(await page.locator(".suggestion-center").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       assert(await start.isVisible());
       await page.getByLabel("剪口平滑",{exact:true}).tap();
-      await page.waitForFunction(()=>document.querySelector(".fine-edit input[type=checkbox]")?.checked);
+      await page.waitForFunction(()=>document.querySelector(".fine-edit input[name=smooth]")?.checked);
       assert.equal(list().smooth,true);
       console.log("手机精剪、自定义参数、停顿试剪和平滑开关通过");
     } finally {await browser.close();}
   }else{
+  const baseline=run("timeline","document");
+  const safe=act({...scan,automatic:true});
+  assert.equal(safe.appliedCount,0);
+  assert.equal(safe.vadReady,false);
+  assert.deepEqual(run("timeline","document").words,baseline.words);
   act(scan);
   act(scan);
   assert.deepEqual(version(),initial);

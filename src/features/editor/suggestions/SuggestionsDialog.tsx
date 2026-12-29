@@ -132,7 +132,14 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
       if (op === "analyze" && settings) {
         const result = await analyzeFineEdit(path, version, settings);
         filter("");
-        inform(result.count ? "新增 " + result.count + " 条待审建议" : "未发现新的可处理建议");
+        if (result.appliedCount) {
+          await refresh(result);
+          inform(`已精剪 ${result.appliedCount} 处，缩短 ${(result.savedMs / 1000).toFixed(2)} 秒。可在编辑器整批撤销。`);
+        } else if (settings.automatic) {
+          inform(result.vadReady ? "没有可自动处理的片段，音频未改动。" : "未启用原生语音检测，仅生成建议，音频未改动。");
+        } else {
+          inform(result.count ? "新增 " + result.count + " 条待审建议" : "未发现新的可处理建议");
+        }
       } else if (op === "smooth") {
         await refresh(await smoothJoins(path, version, !data.smooth));
       } else if (op === "preview") {

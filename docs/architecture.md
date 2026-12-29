@@ -229,3 +229,5 @@ Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验�
 `src-tauri/src/remote.rs` 由桌面命令和 podcastctl remote serve 共用。每个邀请只接受一次配对。`remote/devices.rs` 负责同一监听器上的独立设备授权、状态与撤销，编辑租约按工程、设备和页面隔离。桌面和 CLI 复用 Server 管理设备，访问请求按工程身份访问 Store，浏览器无需 Tauri。构建时 `src-tauri/build.rs` 嵌入同一次 Vite 生成的首页与静态资源。先运行 `pnpm run build`，再构建桌面或 CLI。修改前端后需要重新构建宿主才能更新内嵌网页。
 
 `src/main.tsx` 按宿主挂载 AppShell 或 RemoteSession。两者都使用 ProjectHome、SharedSourceEditor、SpeechProgress 和相同的编辑 Hook。桌面通过 nativeRemote 控制共享，网页通过 remoteSession 和 editorTransport 访问限定工程的 HTTP 接口。browserPlayback 只适配 Web Audio 输出。不要在 Rust 资源目录、网页入口或平台适配器中实现另一套编辑器或时间线规则。
+
+[一键精剪](spec/2026-12-30-auto-edit-spec.md) 同样走 document suggestions。模型调用与静音判定在 `project/speech_jobs/quiet.rs`，候选定位在 `manuscript/fine_edit.rs`，自动选择和整批提交在 `project/suggestions.rs`。桌面与网页共享 FineEditView。单次扫描覆盖完整文稿，手动审阅按批操作。
