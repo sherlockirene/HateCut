@@ -37,15 +37,38 @@ HateCut can transcribe Mandarin recordings, align each character to the audio an
 
 ![The speech panel showing completed transcription, character alignment and punctuation](docs/screenshots/readme-transcribe.png)
 
+## Build an outline
+
+Add chapter headings so you can jump to the right passage from the sidebar.
+
+Select text and add a heading with H1, H2 or H3, then choose a chapter under **大纲** (Outline) in the sidebar.
+
+![The editor sidebar showing the interview’s chapter outline](docs/screenshots/readme-outline-marks.png)
+
+## Mark standout quotes
+
+Mark lines you want to hear again so you can find them quickly in the sidebar.
+
+Select text, choose **加标记** (Add mark) and save it as **金句** (Quote). Select an entry under **标记** (Marks) in the sidebar to jump back to the line.
+
+![Transcript excerpts labeled as quotes in the editor sidebar](docs/screenshots/readme-marks.png)
+
 ## Cut and restore by text
 
-In the transcript you can cut one line or several consecutive paragraphs, move passages, mark quotes, build an outline, restore deleted audio and fine-tune cuts.
+Cut one line or several consecutive paragraphs from the transcript, move passages or restore deleted audio.
 
 - **Cut and rearrange:** Select a line or drag across paragraphs, then choose **删除** (Delete) to cut the matching audio. Cut and paste text to move it.
-- **Mark quotes and build an outline:** Select text and choose **加标记** (Add mark), then save it as **金句** (Quote). Use H1, H2 or H3 to add headings and find them under **大纲** (Outline) in the sidebar.
-- **Restore or fine-tune:** In **剪辑痕迹** (Edit traces), select what you want back and choose **恢复所选文字和音频** (Restore selected text and audio). Use **查看原音** (View original audio) to listen first. To fine-tune a cut, click the marker at either end and drag the line on the waveform.
+- **Restore:** In **剪辑痕迹** (Edit traces), select what you want back and choose **恢复所选文字和音频** (Restore selected text and audio). Choose **查看原音** (View original audio) to listen first.
 
 ![A few words selected inside a deleted passage, ready to restore](docs/screenshots/readme-restore.png)
+
+## Fine-tune a cut
+
+Adjust where a cut starts or ends on a close-up of the waveform without reselecting the text.
+
+Click the marker at either end of a deleted passage and drag the vertical line on the waveform. Use **试听保留侧** (Preview retained audio) to listen near the cut, then choose **应用剪口** (Apply cut).
+
+![Waveform popup in the editor showing the cut position and audio preview button](docs/screenshots/readme-cut.png)
 
 ## Export a WAV file
 

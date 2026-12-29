@@ -14,7 +14,7 @@ import {
 const assets = [introStoryAsset];
 const versions = [introStoryOriginal, introStoryRough, introStoryFine];
 
-type Scene = "overview" | "versions" | "restore" | "cut";
+type Scene = "overview" | "versions" | "restore" | "cut" | "outline";
 function IntroWorkspace({ scene }: { scene: Scene }) {
   const precise = scene === "restore" || scene === "cut";
   const [document, showVersion] = useState(precise ? introStoryPrecise : introStoryFine);
@@ -24,6 +24,7 @@ function IntroWorkspace({ scene }: { scene: Scene }) {
   const notAvailable = () => Promise.reject(new Error("此故事只展示示例状态；请在桌面示例中操作。"));
   return <App
     projectTitle="街角的声音 · 示例项目" demo={workspace} saveStatus="已保存" onHome={() => seek(0)}
+    sourceMarks={document.marks}
     versionControl={<ProjectSnapshots path="intro-readme-story.podedit" revision={document.revision}
       onRestore={async ({ revision }) => {
         const version = versions.find(item => item.revision === revision);
@@ -39,7 +40,6 @@ function IntroWorkspace({ scene }: { scene: Scene }) {
         showVersion(introStoryPreciselyRestored);
       },
       cutAudio: {
-        timelineFrame: Math.round(position * sampleRate),
         async prepare(target) {
           if (target.deleteId !== introStoryPreciseRestoreId || target.edge !== introStoryPreciseCut.target.edge) return notAvailable();
           return introStoryPreciseCut;
@@ -132,5 +132,25 @@ export const Cut: Story = {
     await userEvent.click(cutButton);
     const dialog = within(await within(canvasElement).findByRole("dialog", { name: "微调剪口" }));
     await expect(await dialog.findByRole("slider", { name: "剪口位置" })).toBeVisible();
+  },
+};
+
+
+export const OutlineMarks: Story = {
+  args: { scene: "outline" }, name: "正文金句和左侧大纲",
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    const tab = canvas.getByRole("tab", { name: "大纲" });
+    await userEvent.click(tab);
+    tab.blur();
+    const outline = within(canvas.getByRole("navigation", { name: "文稿大纲" }));
+    await expect(outline.getByRole("button", { name: "雨后的水果店" })).toBeVisible();
+    const quote = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('[data-label="金句"]'))
+        .find(node => node.textContent?.includes("我们缺的常常不是更灵敏的麦克风"));
+      expect(found).toBeVisible();
+      return found!;
+    });
+    quote.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   },
 };
