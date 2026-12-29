@@ -1,6 +1,6 @@
 # HateCut · 像改稿一样剪播客
 
-HateCut 把中文录音转成文稿，让你直接删句、跨段剪辑、调整顺序，还能标记金句、整理大纲。
+HateCut 把中文录音转成文稿，让你直接删句、调顺序、标记金句、整理大纲，也能用手机或另一台电脑远程接着剪。
 
 [**下载 Windows / macOS 版**](https://github.com/sherlockirene/HateCut/releases/latest) · [用五分钟访谈试剪](docs/first-edit.md) · [English](README.en.md)
 
@@ -69,7 +69,7 @@ Codex 可以通读文稿、整理大纲、标记金句，再按你确认的方�
 
 ![HateCut 窗口的操作光晕和完成提示](docs/screenshots/readme-codex.png)
 
-## 在手机或另一台电脑上剪
+## 用手机或另一台电脑远程剪辑
 
 手机或另一台电脑可以在浏览器里试听、剪辑同一个项目，也能上传新录音；同一 Wi-Fi、外网都能连接。
 

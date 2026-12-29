@@ -1,6 +1,6 @@
 # HateCut · Edit your podcast by text
 
-HateCut turns Mandarin recordings into transcripts you can edit directly: cut lines or passages that span paragraphs, rearrange audio, mark standout quotes and build an outline.
+HateCut turns Mandarin recordings into transcripts so you can cut and rearrange audio, mark quotes, build an outline and keep editing remotely on your phone or another computer.
 
 [**Download for Windows or macOS**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the five-minute interview](#try-the-sample) · [简体中文](README.md)
 
@@ -69,7 +69,7 @@ You don’t need Codex to edit manually. If you use it, relevant transcript text
 
 ![HateCut’s activity glow and completion notice in the editor](docs/screenshots/readme-codex.png)
 
-## Edit on a phone or another computer
+## Edit remotely on a phone or another computer
 
 Listen to and edit the same project or upload new recordings from a browser on your phone or another computer, on the same Wi-Fi or over the internet.
 
