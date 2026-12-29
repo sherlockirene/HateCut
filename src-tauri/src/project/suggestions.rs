@@ -31,7 +31,7 @@ struct Item {
 pub(super) struct Entry {
     original: String,
     id: i64,
-    anchor: String,
+    anchor: Vec<u8>,
     item: Item,
     status: String,
     revision: u64,
@@ -48,12 +48,12 @@ fn conflict() -> Error {
 }
 
 // An identical string elsewhere must never become the target of a stale suggestion.
-fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(String, u64, String)> {
+fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(Vec<u8>, u64, String)> {
     let (at, to) = match op {
         PatchOperation::Delete { at, .. } | PatchOperation::Replace { at, .. } => (at, None),
         PatchOperation::Move { at, before, .. } => (at, before.as_ref()),
     };
-    let words = doc.quote(at)?;
+    let words = doc.suggestion_words(at)?;
     let mut hash = Sha256::new();
     for group in [Some(words), to.map(|q| doc.quote(q)).transpose()?]
         .into_iter()
@@ -72,18 +72,33 @@ fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(String, u64, String)
         }
     }
     Ok((
-        format!("{:x}", hash.finalize()),
+        hash.finalize().to_vec(),
         words[0].start_frame,
         words.iter().map(|w| w.text.as_str()).collect(),
     ))
 }
 
 impl Entry {
-    pub(super) fn validate(&self, doc: &Manuscript, op: &PatchOperation) -> Result<()> {
-        if locate(doc, op)?.0 != self.anchor {
-            return Err(conflict());
+    // Paragraph numbers are presentation references. If they shifted,
+    // allow only a unique global match with exactly the same source identity.
+    pub(super) fn resolve(&self, doc: &Manuscript) -> Result<(PatchOperation, u64)> {
+        let op = &self.item.operation;
+        let position = |candidate: &PatchOperation| {
+            locate(doc, candidate)
+                .ok()
+                .filter(|l| l.0 == self.anchor)
+                .map(|l| l.1)
+        };
+        if let Some(frame) = position(op) {
+            return Ok((op.clone(), frame));
         }
-        Ok(())
+        if op.scoped() {
+            let global = op.unscoped();
+            if let Some(frame) = position(&global) {
+                return Ok((global, frame));
+            }
+        }
+        Err(conflict())
     }
 }
 fn update(db: &Connection, rows: &[Entry], status: &str) -> Result<()> {
@@ -117,8 +132,8 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
             anchor: r.get(1)?,
             item: serde_json::from_str(&r.get::<_, String>(2)?)?,
             status: r.get(3)?,
-            revision: r.get(4)?,
-            change: r.get(5)?,
+            revision: r.get::<_, i64>(4)? as u64,
+            change: r.get::<_, i64>(5)? as u64,
         });
     }
     Ok(result)
@@ -162,7 +177,7 @@ impl Store {
                 .draft
                 .project_sequence(&snapshot.assets)?
                 .frame_count();
-            tx.execute_batch("CREATE TABLE IF NOT EXISTS edit_suggestions(id INTEGER PRIMARY KEY,batch TEXT NOT NULL,anchor TEXT NOT NULL,item TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,change_no INTEGER NOT NULL,original TEXT NOT NULL);CREATE INDEX IF NOT EXISTS suggestion_batch ON edit_suggestions(batch)")?;
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS edit_suggestions(id INTEGER PRIMARY KEY,batch TEXT NOT NULL,anchor BLOB NOT NULL,item TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,change_no INTEGER NOT NULL,original TEXT NOT NULL);CREATE INDEX IF NOT EXISTS suggestion_batch ON edit_suggestions(batch)")?;
             let mut stmt = tx.prepare(
                 "SELECT item,revision,change_no FROM edit_suggestions WHERE batch=?1 ORDER BY id",
             )?;
@@ -170,8 +185,8 @@ impl Store {
                 .query_map([&batch], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
-                        r.get::<_, u64>(1)?,
-                        r.get::<_, u64>(2)?,
+                        r.get::<_, i64>(1)? as u64,
+                        r.get::<_, i64>(2)? as u64,
                     ))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -182,7 +197,10 @@ impl Store {
             for (n, item) in items.iter().enumerate() {
                 let data = serde_json::to_string(item)?;
                 if !types["types"].as_array().unwrap().iter().any(|t| {
-                    t["code"] == item.kind && t["scope"] == "source" && t["code"] != "keep"
+                    t["code"] == item.kind
+                        && t["scope"] == "source"
+                        && t["code"] != "keep"
+                        && (t["requiresNote"] != true || item.operation.reason().is_some())
                 }) || data.len() > 65536
                 {
                     return Err(invalid());
@@ -195,7 +213,7 @@ impl Store {
                 }
                 doc.resolve_patch(&item.operation, total)?;
                 let (anchor, _, original) = locate(&doc, &item.operation)?;
-                tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision,change,original])?;
+                tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
             }
             tx.commit()?;
             return Ok(
@@ -210,10 +228,7 @@ impl Store {
 
                 for row in rows {
                     let pos = if row.status == "pending" {
-                        locate(&doc, &row.item.operation)
-                            .ok()
-                            .filter(|l| l.0 == row.anchor)
-                            .map(|l| l.1)
+                        row.resolve(&doc).ok().map(|(_, frame)| frame)
                     } else {
                         None
                     };
@@ -248,10 +263,7 @@ impl Store {
             _ => return Err(invalid()),
         };
         tx.commit()?;
-        let operations = rows
-            .iter()
-            .map(|r| serde_json::from_value(serde_json::to_value(&r.item.operation)?))
-            .collect::<serde_json::Result<Vec<_>>>()?;
+        let operations = rows.iter().map(|r| r.item.operation.clone()).collect();
         self.run_patch(
             Patch {
                 base_revision: revision,
@@ -285,6 +297,6 @@ pub(super) fn bind_review(hash: &mut Sha256, rows: &[Entry]) {
     hash.update(b"suggestions");
     for row in rows {
         hash.update(row.id.to_le_bytes());
-        hash.update(row.anchor.as_bytes());
+        hash.update(&row.anchor);
     }
 }

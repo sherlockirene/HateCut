@@ -37,7 +37,11 @@ try {
   assert.equal(review({op:"preview",revision,change,ids:[ids[0]]},"--output",join(dir,"ab")).changes.length,1);
   host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
   const [line]=await once(createInterface({input:host.stdout}),"line",{signal:AbortSignal.timeout(8000)});
-  const {origin,hash}=new URL(JSON.parse(line).result.url);
+  const url = JSON.parse(line).result.url;
+  if (process.env.HATECUT_BROWSER_DRIVER) {
+    await mobile(url);
+  } else {
+  const {origin,hash}=new URL(url);
   let key=hash.slice(1);
   const send=(route,body,client="first")=>fetch(origin+"/"+route,{method:"POST",headers:{"x-hatecut":key,"x-client":client,"content-type":"application/json"},body:JSON.stringify(body)});
   key=await (await send("pair",{})).text();
@@ -67,6 +71,7 @@ try {
   assert.deepEqual(list(),next);
   const checked=review(batch);
   const accepted=review({...batch,op:"apply",plan:checked.plan});
+  assert.equal(run("snapshot","list").filter(s=>s.name==="应用剪辑建议前").length,2);
   const after=list();
   assert.deepEqual(after.items.map(r=>r.status),["accepted","accepted","accepted","pending","stale"]);
   const ignore={op:"dismiss",revision:accepted.revision,change:accepted.change,ids:ids.slice(3)};
@@ -75,8 +80,91 @@ try {
   assert.equal(list().items.filter(r=>r.status==="dismissed").length,2);
   assert.equal((await send("edit",{op:"undo",revision:accepted.revision,operationId:crypto.randomUUID()})).status,200);
   assert.equal(run("timeline","document").words.map(w=>w.text).join(""),"乙丙丁戊");
+  const restored=list();
+  review({op:"submit",revision:restored.revision,change:restored.change,batch:"guard",items:[
+    {kind:"omit_candidate",operation:{op:"delete",at:{quote:"戊"},reason:"模拟过期建议"}}
+  ]});
+  writeFileSync(path,JSON.stringify({baseRevision:restored.revision,baseChange:restored.change,
+    operations:[{op:"add_mark",kind:"keep",at:{quote:"戊"},note:"不可删"}]}));
+  run("document","organize","--input",path);
+  const protectedList=list();
+  assert.equal(protectedList.items.at(-1).status,"stale");
+  assert.equal((await send("suggestions",{op:"preview",revision:protectedList.revision,change:protectedList.change,
+    ids:[protectedList.items.at(-1).id]})).status,409);
+  const latest=()=>{ const {revision,change}=list(); return {revision,change}; };
+  const paragraph=run("document","read").paragraphs.find(p=>p.text.includes("丙")).ref;
+  assert(paragraph);
+  review({op:"submit",...latest(),batch:"scope",items:[
+    {kind:"repeated_start",operation:{op:"delete",at:{paragraph,quote:"丙"}}},
+    {kind:"compress",operation:{op:"replace",at:{quote:"乙丙"},target:"乙",reason:"保留乙"}},
+    {kind:"needs_review",operation:{op:"move",at:{quote:"丁"},before:{quote:"乙"},reason:"把丁放前面"}}
+  ]});
+  const more=list().items.slice(-3);
+  for(const row of more) {
+    const p=review({op:"preview",...latest(),ids:[row.id]});
+    assert(p.plan && p.changes.length===1);
+  }
+  const beforeSplit=latest();
+  writeFileSync(path,JSON.stringify({baseRevision:beforeSplit.revision,baseChange:beforeSplit.change,
+    operations:[{op:"split_paragraph",at:{quote:"丙"}}]}));
+  run("document","organize","--input",path);
+  assert.equal(list().items.at(-3).relocated,true);
+  assert(review({op:"preview",...latest(),ids:[more[0].id]}).plan);
   console.log("建议提交去重、试听、租约、断线重读、版本重定位、冲突回滚、批量撤销通过");
+  }
 } finally {
   if(host&&host.exitCode===null){host.kill();await once(host,"exit");}
   rmSync(dir,{recursive:true,force:true});
+}
+
+async function mobile(url) {
+  const { chromium } = await import(process.env.HATECUT_BROWSER_DRIVER);
+  const browser = await chromium.launch({channel:"chrome",headless:true});
+  try {
+    const page = await browser.newPage({viewport:{width:375,height:740},isMobile:true,hasTouch:true});
+    page.setDefaultTimeout(9000);
+    await page.goto(url);
+    await page.locator(".project-name").first().tap();
+    const button = (name, parent = page) => parent.getByRole("button",{name,exact:true});
+    await button("剪辑建议").tap();
+    const dialog = page.getByRole("dialog",{name:"剪辑建议"});
+    const rows = dialog.locator("article");
+    await rows.nth(4).waitFor();
+    for (const [width,height] of [[375,740],[740,375],[1200,800]]) {
+      await page.setViewportSize({width,height});
+      assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await page.setViewportSize({width:375,height:740});
+    for (const name of ["听原音","听试剪"]) {
+      const response = page.waitForResponse(r=>r.url().endsWith("/suggestion-audio"));
+      await button(name,rows.first()).tap();
+      assert.equal((await response).status(),200);
+      await button("停止",rows.first()).tap();
+    }
+    await rows.first().getByRole("checkbox").check();
+    await rows.nth(2).getByRole("checkbox").check();
+    await button("试剪所选（2）").tap();
+    await button("确认应用").waitFor();
+    await page.route("**/suggestions",async route=>{
+      if(route.request().postDataJSON().op==="apply"){
+        const res=await route.fetch();
+        assert.equal(res.status(),200);
+        return route.abort("connectionreset");
+      }
+      return route.continue();
+    });
+    await button("确认应用").tap();
+    await page.waitForFunction(()=>document.querySelectorAll(".suggestion-center article").length===3);
+    await button("处理记录").tap();
+    assert.equal(await rows.count(),2);
+    await page.context().setOffline(true);
+    await button("刷新建议").tap();
+    await dialog.getByText(/暂时无法读取/).waitFor();
+    await page.context().setOffline(false);
+    await dialog.getByText(/暂时无法读取/).waitFor({state:"hidden"});
+    await button("关闭建议").tap();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(run("timeline","document").words.map(w=>w.text).join(""),"乙丁戊");
+    console.log("窄屏、横屏、宽屏、对比试听、批量应用丢回执和离线恢复通过");
+  } finally { await browser.close(); }
 }

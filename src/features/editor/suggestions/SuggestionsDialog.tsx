@@ -12,7 +12,7 @@ import "./SuggestionsDialog.css";
 
 type Props = { revision: number; change?: number; path: string; rate: number; stop: () => void; locate: (seconds: number) => void;
   refresh: (version: Version) => Promise<void> };
-const labels = { pending: "待审", stale: "原话已变化", accepted: "已接受", dismissed: "已忽略" };
+const labels = { pending: "待审", stale: "已失效，请核对原话或必留标记", accepted: "已接受", dismissed: "已忽略" };
 function action({ operation: op }: Suggestion) {
   if (op.op === "delete") return "删除";
   if (op.op === "replace") return "保留「" + op.target + "」";
@@ -43,6 +43,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   const [busy, wait] = useState(false);
   const generation = useRef(0);
   const lock = useRef(false);
+  const reading = useRef(false);
   const last = useRef("");
   const stop = useCallback(() => {
     pending.current?.abort();
@@ -51,6 +52,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   }, []);
   const load = useCallback(async () => {
     if (lock.current) return;
+    reading.current = true;
     const id = ++generation.current;
     try {
       const result = await listSuggestions(path);
@@ -70,6 +72,8 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
         preview(undefined);
         disconnected(true);
       }
+    } finally {
+      if (generation.current === id) reading.current = false;
     }
   }, [path, stop]);
 
@@ -78,7 +82,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     modal.showModal();
     const session = audio.current;
     const resume = onRemoteResume(load);
-    const timer = setInterval(() => { if (!document.hidden) void load(); }, 5000);
+    const timer = setInterval(() => { if (!document.hidden && !reading.current) void load(); }, 5000);
     return () => {
       generation.current++;
       clearInterval(timer);
@@ -91,7 +95,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   useEffect(() => { void load(); }, [load, revision, change]);
   const entries = data?.items ?? [];
   const group = entries.filter(item => history === (item.status === "dismissed" || item.status === "accepted"));
-  const rows = group.filter(item => !category || item.kind === category);
+  const rows = group.filter(item => checked ? checked.batch.ids.includes(item.id) : !category || item.kind === category);
   const disabled = busy || offline;
   const batch = (selected: number[]): Batch => ({ revision: data!.revision, change: data!.change, ids: selected });
 
@@ -121,7 +125,9 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     try {
       const request = batch(selected);
       if (op === "preview") {
-        preview({ batch: request, result: await previewSuggestions(path, request) });
+        const result = await previewSuggestions(path, request);
+        select(selected);
+        preview({ batch: request, result });
       } else {
         if (op === "apply" && !checked) return;
         const result = await decideSuggestions(path, request, op === "apply" ? checked!.result.plan : undefined);
@@ -169,20 +175,20 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
       {data && !rows.length && <p>{history ? "还没有处理记录" : "暂无待处理建议。可在 Codex 中说「找出重复起句，提交到剪辑建议中心，先别改音频」。"}</p>}
       {rows.map(row => <article key={row.id} data-selected={ids.includes(row.id)}>
         <label>
-          {row.status === "pending" && <input type="checkbox" disabled={disabled || !!checked} checked={ids.includes(row.id)}
+          {row.status === "pending" && <input type="checkbox" disabled={disabled || !!checked || (ids.length >= 100 && !ids.includes(row.id))} checked={ids.includes(row.id)}
             onChange={e => select(e.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id))} />}
           <strong>{row.original}</strong>
         </label>
         <small>{taxonomy.types.find(t => t.code === row.kind)?.label} · {action(row)} · {row.relocated ? "已重新定位" : labels[row.status]}</small>
         {row.operation.reason && <p>{row.operation.reason}</p>}
-        {!history && !checked && <div>
+        {!history && <div>
           {row.frame != null && <>
             <button disabled={disabled} onClick={() => { close(); locate(row.frame! / rate); }}>{clockLabel(row.frame / rate, true)} 定位</button>
             {[false, true].map(edited => <button key={String(edited)} disabled={disabled} onClick={() => void listen(row, edited)}>
               {playing === row.id + (edited ? "after" : "before") ? "停止" : edited ? "听试剪" : "听原音"}</button>)}
-            <button disabled={disabled} onClick={() => void run("preview", [row.id])}>试剪</button>
+            {!checked && <button disabled={disabled} onClick={() => void run("preview", [row.id])}>试剪</button>}
           </>}
-          <button disabled={disabled} onClick={() => void run("dismiss", [row.id])}>忽略</button>
+          {!checked && <button disabled={disabled} onClick={() => void run("dismiss", [row.id])}>忽略</button>}
         </div>}
       </article>)}
     </section>

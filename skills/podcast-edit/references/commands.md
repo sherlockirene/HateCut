@@ -49,4 +49,4 @@
 {"op":"submit","revision":3,"change":9,"batch":"episode-1-pass-1","items":[{"kind":"repeated_start","operation":{"op":"replace","at":{"quote":"我我觉得"},"target":"我觉得","reason":"保留完整起句"}}]}
 ```
 
-batch 在工程内唯一，同批重试沿用原值。kind 使用 mark dictionary 的候选类型，每项 operation 沿用 document patch，须能独立定位，不重叠。每批至多 100 项。提交后 document suggestions 核对待审条目并提示打开「剪辑建议」。没有新的明确授权时不应用、不忽略。仅在用户指定处理时按 ids 预览并复核剪口，使用当前 revision、change 和返回的 plan 应用。版本变化或结果不明先重新读取。
+batch 在工程内唯一，同批重试沿用原值。kind 使用 mark types 的候选类型，按字典要求填写 reason，必留区域不提交，每项 operation 沿用 document patch，须能独立定位，不重叠。每批至多 100 项。提交后 document suggestions 核对待审条目并提示打开「剪辑建议」。没有新的明确授权时不应用、不忽略。仅在用户指定处理时按 ids 预览并复核剪口，使用当前 revision、change 和返回的 plan 应用。版本变化或结果不明先重新读取。

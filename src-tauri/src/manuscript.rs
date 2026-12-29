@@ -35,7 +35,7 @@ struct Section {
     parent: Option<usize>,
 }
 
-#[derive(serde::Serialize, Deserialize)]
+#[derive(Clone, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Anchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -545,7 +545,7 @@ pub struct Patch {
     pub operations: Vec<PatchOperation>,
 }
 
-#[derive(serde::Serialize, Deserialize)]
+#[derive(Clone, serde::Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PatchOperation {
     Delete {
@@ -567,7 +567,7 @@ pub enum PatchOperation {
     },
 }
 
-#[derive(serde::Serialize, Deserialize)]
+#[derive(Clone, serde::Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Quote {
     Exact(Anchor),
@@ -575,6 +575,16 @@ pub enum Quote {
 }
 
 impl Quote {
+    fn clear_paragraph(&mut self) {
+        match self {
+            Self::Exact(at) => at.paragraph = None,
+            Self::Span { from, through } => {
+                from.paragraph = None;
+                through.paragraph = None;
+            }
+        }
+    }
+
     fn scoped(&self) -> bool {
         match self {
             Self::Exact(a) => a.paragraph.is_some(),
@@ -584,6 +594,20 @@ impl Quote {
 }
 
 impl PatchOperation {
+    pub(crate) fn unscoped(&self) -> Self {
+        let mut operation = self.clone();
+        match &mut operation {
+            Self::Delete { at, .. } | Self::Replace { at, .. } => at.clear_paragraph(),
+            Self::Move { at, before, .. } => {
+                at.clear_paragraph();
+                if let Some(to) = before {
+                    to.clear_paragraph();
+                }
+            }
+        }
+        operation
+    }
+
     pub(crate) fn reason(&self) -> Option<&str> {
         match self {
             Self::Delete { reason, .. }
@@ -772,6 +796,23 @@ impl Manuscript {
             );
         }
         Ok(result)
+    }
+
+    pub(crate) fn suggestion_words(&self, anchor: &Quote) -> Result<&[Word]> {
+        let words = self.quote(anchor)?;
+        let keep: HashSet<_> = self
+            .marks
+            .iter()
+            .filter(|m| m.kind == "keep")
+            .flat_map(|m| m.anchor.ids.iter())
+            .collect();
+        if words.iter().any(|word| keep.contains(&word.id)) {
+            return Err(Error::new(
+                "PROTECTED_TEXT",
+                "建议涉及必留标记，请先核对原话。",
+            ));
+        }
+        Ok(words)
     }
 
     pub(crate) fn quote(&self, anchor: &Quote) -> Result<&[Word]> {

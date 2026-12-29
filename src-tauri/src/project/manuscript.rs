@@ -297,9 +297,13 @@ impl Store {
                 transcript = Self::manuscript_from(&transaction, &snapshot)?;
                 incremental = false;
             }
-            if let Some(rows) = review {
-                rows[index].validate(&transcript, operation)?;
-            }
+            let relocated;
+            let operation = if let Some(rows) = review {
+                relocated = rows[index].resolve(&transcript)?.0;
+                &relocated
+            } else {
+                operation
+            };
             let mut edit = match transcript.resolve_patch(operation, sequence.frame_count()) {
                 Ok(edit) => edit,
                 Err(err) if check => {
