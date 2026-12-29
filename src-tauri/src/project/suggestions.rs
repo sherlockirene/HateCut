@@ -24,6 +24,8 @@ struct Request {
     automatic: Option<bool>,
     fillers: Option<bool>,
     repeats: Option<bool>,
+    #[serde(default)]
+    cleanup: crate::manuscript::Strength,
     style: Option<String>,
     #[serde(rename = "minMs")]
     min_ms: Option<u64>,
@@ -199,7 +201,7 @@ impl Store {
         let cache = crate::pcm_cache::directory(&self.0);
         let mut detector = super::speech_jobs::quiet::Detector::new();
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
-        let candidates = doc.fine_edit(min, keep, |left, right, keep| {
+        let candidates = doc.fine_edit(min, keep, req.cleanup, |left, right, keep| {
             let Some(asset) = snapshot.assets.iter().find(|a| a.id == left.source_id) else {
                 return Ok(None);
             };

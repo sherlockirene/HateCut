@@ -5,7 +5,7 @@ use crate::{
     wave::{RATE, Range},
 };
 
-fn continuous(left: &Word, right: &Word) -> bool {
+pub(super) fn continuous(left: &Word, right: &Word) -> bool {
     !left.partial
         && !right.partial
         && left.clip_id == right.clip_id
@@ -66,68 +66,44 @@ impl Manuscript {
         &self,
         min_ms: u64,
         keep_ms: u64,
+        level: super::Strength,
         mut quiet: impl FnMut(&Word, &Word, u64) -> Result<Option<u64>>,
     ) -> Result<Vec<(&'static str, PatchOperation)>> {
         let mut rows = Vec::new();
 
+        let engine = super::cleanup::Cleanup::new(&self.words, level);
         let mut skip = 0;
         for (i, w) in self.words.iter().enumerate() {
             if w.partial || w.text.is_empty() || w.end_frame <= w.start_frame {
                 continue;
             }
             let next = self.words.get(i + 1);
-            if i >= skip {
-                let filler = matches!(
-                    w.text.trim_matches(['，', '。', '、']),
-                    "呃" | "额" | "唔" | "呃呃"
-                ) && w.end_frame - w.start_frame <= RATE
-                    && i > 0
-                    && next.is_some();
-                let repeated = (1..=5).rev().find(|&n| {
-                    let Some(pair) = self.words.get(i..i + 2 * n) else {
-                        return false;
-                    };
-                    let phrase = pair[..n]
-                        .iter()
-                        .map(|p| p.text.as_str())
-                        .collect::<String>();
-                    (matches!(
-                        phrase.as_str(),
-                        "我" | "我们" | "我觉得" | "就是" | "然后" | "这个" | "那个" | "其实"
-                    ) || (4..=12).contains(&phrase.chars().count()))
-                        && pair[..n]
-                            .iter()
-                            .zip(&pair[n..])
-                            .all(|(a, b)| a.text == b.text)
-                        && pair.windows(2).all(|p| {
-                            continuous(&p[0], &p[1]) && p[1].start_frame - p[0].end_frame < RATE / 2
-                        })
-                });
-                if let Some(n) = repeated.or(filler.then_some(1))
-                    && let Some(at) = self.anchor_for(i, n)
-                    && self.words[..i]
-                        .last()
-                        .is_none_or(|prev| prev.end_frame <= w.start_frame)
-                    && next.is_none_or(|after| after.start_frame >= w.end_frame)
-                {
-                    let (kind, reason) = if repeated.is_some() {
-                        (
-                            "repeated_start",
-                            "连续重复，建议保留后一次；请核对是否刻意强调。",
-                        )
-                    } else {
-                        ("filler", "短语气词，试听确认是否需要保留语气。")
-                    };
-                    rows.push((
-                        kind,
-                        PatchOperation::Delete {
-                            at,
-                            reason: Some(reason.into()),
-                        },
-                    ));
-                    skip = i + n;
-                    continue;
-                }
+            if i < skip {
+                continue;
+            }
+            if let Some(super::cleanup::Hit {
+                len: n,
+                kind,
+                reason,
+            }) = engine.at(i)
+                && let Some(at) = self.anchor_for(i, n)
+                && self.words[..i]
+                    .last()
+                    .is_none_or(|p| p.end_frame <= w.start_frame)
+                && self
+                    .words
+                    .get(i + n)
+                    .is_none_or(|p| p.start_frame >= self.words[i + n - 1].end_frame)
+            {
+                rows.push((
+                    kind,
+                    PatchOperation::Delete {
+                        at,
+                        reason: Some(reason.into()),
+                    },
+                ));
+                skip = i + n;
+                continue;
             }
             let Some(right) = next else { continue };
             let gap = right.start_frame.saturating_sub(w.end_frame);

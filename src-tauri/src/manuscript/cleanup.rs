@@ -1,0 +1,214 @@
+//! Detection only. Every span is expressed in existing, indivisible word units.
+use super::{Word, fine_edit::continuous};
+use crate::wave::RATE;
+use jieba_rs::Jieba;
+use std::{collections::HashMap, sync::LazyLock};
+static DICT: LazyLock<Jieba> = LazyLock::new(Jieba::new);
+
+#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Strength {
+    Conservative,
+    #[default]
+    Balanced,
+    Aggressive,
+}
+
+pub(super) struct Hit {
+    pub len: usize,
+    pub kind: &'static str,
+    pub reason: &'static str,
+}
+pub(super) struct Cleanup<'a> {
+    words: &'a [Word],
+    tokens: Vec<String>,
+    level: Strength,
+    counts: HashMap<(&'a str, &'static str), usize>,
+}
+const MARKERS: [&str; 9] = [
+    "就是说",
+    "怎么说呢",
+    "然后",
+    "就是",
+    "那个",
+    "这个",
+    "其实",
+    "你知道",
+    "对吧",
+];
+fn boundary(w: &Word) -> bool {
+    w.text
+        .ends_with(['，', '。', '！', '？', '；', ',', '!', '?'])
+}
+fn joined(a: &Word, b: &Word) -> bool {
+    continuous(a, b)
+        && !b.paragraph_start
+        && a.start_frame < a.end_frame
+        && b.start_frame < b.end_frame
+        && b.start_frame - a.end_frame < RATE * 3 / 4
+}
+fn protected(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_numeric() || "零一二三四五六七八九十百千万亿两不没未别无非".contains(c))
+}
+impl<'a> Cleanup<'a> {
+    pub fn new(words: &'a [Word], level: Strength) -> Self {
+        let tokens = words
+            .iter()
+            .map(|w| {
+                w.text
+                    .trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_string()
+            })
+            .collect();
+        let mut engine = Self {
+            words,
+            tokens,
+            level,
+            counts: HashMap::new(),
+        };
+        for (i, w) in words.iter().enumerate() {
+            if let Some((marker, _)) = engine.marker(i) {
+                *engine.counts.entry((&w.source_id, marker)).or_default() += 1;
+            }
+        }
+        engine
+    }
+    fn marker(&self, i: usize) -> Option<(&'static str, usize)> {
+        let mut prefix = String::new();
+        for j in i..(i + 4).min(self.tokens.len()) {
+            let tok = &self.tokens[j];
+            if tok.is_empty()
+                || (j > i
+                    && (!joined(&self.words[j - 1], &self.words[j])
+                        || boundary(&self.words[j - 1])))
+            {
+                break;
+            }
+            prefix.push_str(tok);
+            if !MARKERS.iter().any(|s| s.starts_with(&prefix)) {
+                break;
+            }
+            if let Some(s) = MARKERS.iter().find(|&&s| s == prefix) {
+                return Some((s, j - i + 1));
+            }
+        }
+        None
+    }
+    pub fn at(&self, i: usize) -> Option<Hit> {
+        let w = &self.words[i];
+        if w.partial || w.start_frame >= w.end_frame || self.tokens[i].is_empty() {
+            return None;
+        }
+        let mut end = i + 1;
+        while end < self.words.len()
+            && end < i + 48
+            && !self.tokens[end].is_empty()
+            && joined(&self.words[end - 1], &self.words[end])
+        {
+            end += 1
+        }
+        let t = &self.tokens[i..end];
+        let repeat = |len, reason| Hit {
+            len,
+            kind: "repeated_start",
+            reason,
+        };
+        for n in (1..=(t.len() / 2).min(16)).rev() {
+            if t[..n] != t[n..2 * n] {
+                continue;
+            }
+            let phrase = t[..n].concat();
+            let size = phrase.chars().count();
+            if size > 24 || protected(&phrase) || (n > 1 && t[..n].iter().all(|v| v == &t[0])) {
+                continue;
+            }
+            if size <= 4
+                && (DICT.has_word(&phrase.repeat(2))
+                    || matches!(
+                        phrase.as_str(),
+                        "嗯" | "好"
+                            | "对"
+                            | "是"
+                            | "行"
+                            | "啊"
+                            | "哈"
+                            | "哦"
+                            | "非常"
+                            | "特别"
+                            | "真的"
+                    )
+                    || (size > 1
+                        && DICT.tag(&phrase, false).iter().any(|p| {
+                            p.word == phrase && matches!(p.tag, "nr" | "ns" | "a" | "m" | "t")
+                        })))
+            {
+                continue;
+            }
+            if size < 4
+                && self.words[i..i + n].iter().any(boundary)
+                && self.level == Strength::Conservative
+            {
+                continue;
+            }
+            let mut len = n;
+            while len + 2 * n <= t.len() && t[..n] == t[len + n..len + 2 * n] {
+                len += n
+            }
+            return Some(repeat(len, "连续重复，保留最后一次。"));
+        }
+        self.filler(i)
+    }
+    fn filler(&self, i: usize) -> Option<Hit> {
+        let w = &self.words[i];
+        let left = i.checked_sub(1).map(|j| &self.words[j])?;
+        let next = self.words.get(i + 1)?;
+        if !continuous(left, w) || !continuous(w, next) || w.end_frame - w.start_frame > RATE {
+            return None;
+        }
+        let edge = |a: &Word, b: &Word| {
+            boundary(a) || b.start_frame.saturating_sub(a.end_frame) >= RATE / 6
+        };
+        let before = edge(left, w);
+        let token = self.tokens[i].as_str();
+        if matches!(token, "呃" | "唔" | "呃呃")
+            || (token == "额"
+                && (before || edge(w, next))
+                && !DICT.has_word(&format!("{}额", self.tokens[i - 1]))
+                && !DICT.has_word(&format!("额{}", self.tokens[i + 1])))
+            || (self.level != Strength::Conservative
+                && matches!(token, "嗯" | "呃嗯" | "呃啊")
+                && !before
+                && !matches!(self.tokens[i - 1].as_str(), "嗯" | "啊")
+                && self.tokens[i + 1] != "嗯")
+        {
+            return Some(Hit {
+                len: 1,
+                kind: "filler",
+                reason: "句中犹豫音。",
+            });
+        }
+        if self.level == Strength::Conservative {
+            return None;
+        }
+        let (marker, len) = self.marker(i)?;
+        let after = self.words.get(i + len)?;
+        let last = &self.words[i + len - 1];
+        if !continuous(last, after) || !edge(last, after) {
+            return None;
+        }
+        let frequent = self.counts[&(w.source_id.as_str(), marker)] >= 3;
+        if (before && (frequent || self.level == Strength::Aggressive))
+            || (frequent
+                && self.level == Strength::Aggressive
+                && !matches!(marker, "这个" | "那个"))
+        {
+            return Some(Hit {
+                len,
+                kind: "filler",
+                reason: "停顿附近的口头表达，请核对语气。",
+            });
+        }
+        None
+    }
+}

@@ -65,6 +65,7 @@ try {
     } finally {await browser.close();}
   }else{
   const baseline=run("timeline","document");
+  act({...scan,cleanup:"balanced"});
   const safe=act({...scan,automatic:true});
   assert.equal(safe.appliedCount,0);
   assert.equal(safe.vadReady,false);

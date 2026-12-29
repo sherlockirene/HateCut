@@ -29,6 +29,8 @@ if-addrs = "0.16"
 opus = "0.4"
 ogg = { version = "0.9", default-features = false }
 hound = "3.5"
+jieba-rs = "=0.12.1"
+strsim = "0.11"
 axum = { version = "0.8", default-features = false, features = ["http1","tokio","json","ws"] }
 axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring","std"] }

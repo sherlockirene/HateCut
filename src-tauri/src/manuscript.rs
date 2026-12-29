@@ -1,3 +1,7 @@
+mod cleanup;
+pub(crate) use cleanup::Strength;
+#[cfg(test)]
+mod cleanup_tests;
 mod fine_edit;
 mod suggestions;
 use crate::{
