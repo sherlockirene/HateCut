@@ -39,11 +39,11 @@ HateCut 在本机转写中文录音，支持逐字对齐和自动补标点，点
 
 ## 整理大纲
 
-给访谈加章节标题，就能从侧栏直接跳到对应段落。
+给访谈加章节和小节标题，就能从侧栏的大纲直接跳到对应段落。
 
-选中文稿，用 H1、H2 或 H3 添加不同层级的标题，再打开侧栏「大纲」查看和跳转。
+在文稿中选中文字，用 H1 添加章节、用 H2 添加小节；还需要细分时，可用 H3。
 
-![编辑器侧栏中按层级排列的访谈章节](docs/screenshots/readme-outline-marks.png)
+![编辑器侧栏的大纲，H1 章节下展开 H2 小节](docs/screenshots/readme-outline-marks.png)
 
 ## 标记金句
 
@@ -101,7 +101,10 @@ Codex 可以通读文稿、整理大纲、标记金句，再按你确认的方�
 
 配对设备可编辑、导出共享项目和上传录音，只向可信设备分享。邀请 5 分钟内可用一次，共享最长 12 小时。用「添加设备」连接下一台，用「停止共享」关闭访问。
 
-<img src="docs/screenshots/readme-mobile.png" alt="手机浏览器里的访谈文稿，选中的文字两端有拖动手柄，下方是剪辑按钮" width="420">
+<p align="center">
+  <img src="docs/screenshots/readme-mobile.png" alt="手机浏览器的浅色界面，文稿选区两端有拖动手柄，下方有剪辑按钮" width="48%">
+  <img src="docs/screenshots/readme-mobile-dark.png" alt="手机浏览器的深色界面，文稿显示删除和移位痕迹，底部是缩略波形" width="48%">
+</p>
 
 ## 参与项目
 

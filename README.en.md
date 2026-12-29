@@ -39,11 +39,11 @@ HateCut can transcribe Mandarin recordings, align each character to the audio an
 
 ## Build an outline
 
-Add chapter headings so you can jump to the right passage from the sidebar.
+Add chapters and subheadings so you can jump to the right passage from the outline in the sidebar.
 
-Select text and add a heading with H1, H2 or H3, then choose a chapter under **大纲** (Outline) in the sidebar.
+Select text and use H1 for a chapter and H2 for a subsection. Use H3 if you need another level.
 
-![The editor sidebar showing the interview’s chapter outline](docs/screenshots/readme-outline-marks.png)
+![The editor sidebar showing an H2 subsection nested under an H1 chapter](docs/screenshots/readme-outline-marks.png)
 
 ## Mark standout quotes
 
@@ -101,7 +101,10 @@ Leave HateCut running on a connected, awake computer.
 
 Only invite devices you trust: paired devices can edit and export shared projects and upload recordings. Invitations work once within five minutes; sharing lasts up to 12 hours. Choose **添加设备** (Add device) to pair another device or **停止共享** (Stop sharing) to end access.
 
-<img src="docs/screenshots/readme-mobile.png" alt="An interview open in the phone browser, with text selection handles and editing controls" width="420">
+<p align="center">
+  <img src="docs/screenshots/readme-mobile.png" alt="Light mode in a phone browser, showing transcript selection handles and edit controls" width="48%">
+  <img src="docs/screenshots/readme-mobile-dark.png" alt="Dark mode in a phone browser, showing deleted and moved passages with a compact waveform at the bottom" width="48%">
+</p>
 
 ## Contribute
 

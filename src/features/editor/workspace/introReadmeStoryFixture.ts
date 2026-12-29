@@ -30,3 +30,15 @@ export const introStoryPreciseCut = { ...fixture.preciseCut, waveformSpan: fixtu
 export const introStoryPreciseDeleted = fixture.preciseDeleted as DeletedView;
 export const introStoryRestoreSelection = fixture.restoreSelection;
 export const introStoryRestoreExcerpt = fixture.restoreExcerpt;
+
+
+// Readme outline scene: titles authored via native timeline edit / set_structure
+// on the existing demo cues, level 2, without touching their text or audio.
+const subheadings: Readonly<Record<string, NonNullable<MainSequenceDocument["words"][number]["heading"]>>> =
+  fixture.outlineSubheadings as Readonly<Record<string, NonNullable<MainSequenceDocument["words"][number]["heading"]>>>;
+export const introStoryOutline: MainSequenceDocument = { ...introStoryFine,
+  words: introStoryFine.words.map(word => {
+    const heading = word.wordId ? subheadings[word.wordId] : undefined;
+    return heading ? { ...word, heading } : word;
+  }),
+};

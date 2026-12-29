@@ -7,14 +7,14 @@ import { mainTimelineRows, projectMainSequence, type MainSequenceDocument } from
 import type { TextDeleteSlice, WaveRange } from "../../../shared/multitrack";
 import App from "../App";
 import {
-  introStoryAsset, introStoryAudioUrl, introStoryFirstCut, introStoryOriginal, introStoryWaveforms,
+  introStoryAsset, introStoryAudioUrl, introStoryFine, introStoryFirstCut, introStoryOriginal, introStoryWaveforms,
 } from "./introReadmeStoryFixture.ts";
 import { useCompactEditor } from "./useCompactEditor";
 
 const assets = [introStoryAsset];
 const target = introStoryOriginal.words.find(word => word.wordId === "first-fumble")!;
 const browser = hostCapabilities(false, "iPhone");
-const storyPath = "./iframe.html?id=editor-mobile--select-text&viewMode=story";
+const storyPath = (edited: boolean) => `./iframe.html?id=editor-mobile--${edited ? "edited-waveform" : "select-text"}&viewMode=story`;
 
 function useDemoPlayback(document: MainSequenceDocument) {
   const [position, setPosition] = useState(0);
@@ -82,12 +82,12 @@ function useDemoPlayback(document: MainSequenceDocument) {
   return { duration, position, playing, seek, play, stop };
 }
 
-function Editor() {
+function Editor({ edited }: { edited: boolean }) {
   const [cut, setCut] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [notice, setNotice] = useState("");
   const [range, select] = useState<WaveRange>();
-  const document = cut ? introStoryFirstCut : introStoryOriginal;
+  const document = cut ? introStoryFirstCut : edited ? introStoryFine : introStoryOriginal;
   const demo = useMemo(() => projectMainSequence(document, assets), [document]);
   const { sampleRate, sampleCount, clips } = document.timeline;
   const rows = useMemo(() => mainTimelineRows(document.timeline, assets, introStoryWaveforms), [document]);
@@ -102,6 +102,7 @@ function Editor() {
 
   function deleteText(slices: TextDeleteSlice[]) {
     const only = slices[0];
+    if (edited) { setNotice("要练习删除，请打开手机剪辑的「长按选择」场景。"); return; }
     if (cut || slices.length !== 1 || only.id !== target.id || only.from !== 0 || only.to !== target.text.length) {
       setNotice("这个演示可试剪「我重新问」所在的完整一句。");
       return;
@@ -111,7 +112,7 @@ function Editor() {
   }
 
   return <HostContext.Provider value={browser}>
-    <App projectTitle="街角的声音 · 原始访谈" demo={demo} saveStatus={notice || "已保存"}
+    <App projectTitle={edited ? "街角的声音 · 精剪" : "街角的声音 · 原始访谈"} demo={demo} saveStatus={notice || "已保存"}
       onHome={() => { switchVersion(false); playback.seek(0); }}
       sourceTrack={{ name: "主序列", sequenceOnly: true, primary: 0, track: 0, tracks: introStoryAsset.media.tracks,
         duration: playback.duration, position: playback.position, playing: playback.playing, error: "",
@@ -133,10 +134,10 @@ function Editor() {
   </HostContext.Provider>;
 }
 
-function MobileEditing() {
+function MobileEditing({ edited = false }: { edited?: boolean }) {
   return useCompactEditor()
-    ? <Editor />
-    : <iframe title="手机剪辑预览（390 像素）" src={storyPath} width={390} height={780}
+    ? <Editor edited={edited} />
+    : <iframe title="手机剪辑预览（390 像素）" src={storyPath(edited)} width={390} height={780}
         style={{ display: "block", maxWidth: "100%", margin: "0 auto", border: 0 }} />;
 }
 
@@ -192,5 +193,24 @@ export const SelectText: StoryObj<typeof meta> = {
     const handles = within(canvasElement.ownerDocument.body);
     await expect(handles.getByRole("button", { name: "拖动选区起点" })).toBeVisible();
     await expect(handles.getByRole("button", { name: "拖动选区终点" })).toBeVisible();
+  },
+};
+
+export const EditedWaveform: StoryObj<typeof meta> = {
+  name: "手机剪辑 / 深色剪辑痕迹与波形",
+  args: { edited: true },
+  parameters: { themes: { themeOverride: "深色" } },
+  play: async ({ canvasElement }) => {
+    if (canvasElement.querySelector("iframe")) return;
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "剪辑痕迹" })).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByRole("button", { name: "展开波形" })).toHaveAttribute("aria-expanded", "false");
+    const waveform = canvasElement.querySelector('[data-sequence-lane="output"] .timeline-signal');
+    await expect(waveform).toBeVisible();
+    const deleted = canvasElement.querySelector('[data-edit-trace="delete"] del');
+    await expect(deleted).toBeVisible();
+    await expect(deleted).toHaveTextContent(target.text);
+    const moved = canvasElement.querySelector('[data-edit-trace="move"]');
+    await expect(moved).toBeVisible();
   },
 };

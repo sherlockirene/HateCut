@@ -6,7 +6,7 @@ import { mainTimelineRows, projectMainSequence } from "../../../shared/mainSeque
 import App from "../App";
 import ProjectSnapshots from "../sessions/ProjectSnapshots";
 import {
-  introStoryAsset, introStoryFine, introStoryOriginal, introStoryPreciselyRestored, introStoryPrecise, introStoryPreciseCut,
+  introStoryAsset, introStoryFine, introStoryOriginal, introStoryOutline, introStoryPreciselyRestored, introStoryPrecise, introStoryPreciseCut,
   introStoryPreciseDeleted, introStoryPreciseRestoreId, introStoryRough, introStoryRestoreExcerpt,
   introStoryRestoreSelection, introStoryVersions, introStoryWaveforms,
 } from "./introReadmeStoryFixture.ts";
@@ -17,7 +17,7 @@ const versions = [introStoryOriginal, introStoryRough, introStoryFine];
 type Scene = "overview" | "versions" | "restore" | "cut" | "outline";
 function IntroWorkspace({ scene }: { scene: Scene }) {
   const precise = scene === "restore" || scene === "cut";
-  const [document, showVersion] = useState(precise ? introStoryPrecise : introStoryFine);
+  const [document, showVersion] = useState(precise ? introStoryPrecise : scene === "outline" ? introStoryOutline : introStoryFine);
   const [position, seek] = useState(precise ? introStoryPreciseCut.display.start / 48_000 : 0);
   const workspace = projectMainSequence(document, assets);
   const { sampleRate, sampleCount, clips } = document.timeline;
@@ -144,7 +144,12 @@ export const OutlineMarks: Story = {
     await userEvent.click(tab);
     tab.blur();
     const outline = within(canvas.getByRole("navigation", { name: "文稿大纲" }));
-    await expect(outline.getByRole("button", { name: "雨后的水果店" })).toBeVisible();
+    const rain = outline.getByRole("button", { name: "折叠「雨后的水果店」" });
+    await expect(rain).toHaveAttribute("aria-expanded", "true");
+    const rainChild = outline.getByRole("button", { name: "棚布与空筐的滴水声" });
+    const soundChild = outline.getByRole("button", { name: "修鞋摊的收工声" });
+    await expect(rainChild).toBeVisible();
+    await expect(soundChild).toBeVisible();
     const quote = await waitFor(() => {
       const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('[data-label="金句"]'))
         .find(node => node.textContent?.includes("我们缺的常常不是更灵敏的麦克风"));
