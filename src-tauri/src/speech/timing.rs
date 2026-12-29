@@ -274,6 +274,7 @@ pub(crate) fn request(request: &Request, annotation: bool) -> Option<Span> {
         Request::Transcribe { .. } => Stage::Transcribe,
         Request::Align { .. } => Stage::Align,
         Request::Vad { .. } => Stage::Vad,
+        Request::Cleanup { .. } => return None,
         Request::Punctuate { .. } => Stage::Punctuate,
     })
 }

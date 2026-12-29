@@ -334,6 +334,7 @@ pub(crate) fn request(req: &Request<'_>, first: bool) -> Option<Span> {
         Request::Transcribe { audio, .. } => ("asr", Some(*audio)),
         Request::Vad { audio } => ("vad", Some(*audio)),
         Request::Align { audio, .. } => ("align", Some(*audio)),
+        Request::Cleanup { .. } => ("cleanup", None),
         Request::Punctuate { .. } => ("punctuate", None),
     };
     let mut guard = span(lane, if first { "first" } else { "warm" })?;

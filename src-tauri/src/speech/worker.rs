@@ -90,6 +90,15 @@ impl Profiles {
         }
     }
 
+    pub(crate) fn cleanup_worker(&self, path: &std::path::Path) -> Result<Worker> {
+        if !self.managed_native() {
+            return Err(worker_error("需安装原生语音组件"));
+        }
+        let mut profile = self.align.clone();
+        profile.args = vec!["cleanup".into(), path.to_string_lossy().into_owned()];
+        Worker::start(&profile)
+    }
+
     pub(crate) fn use_coreml(
         &mut self,
         program: PathBuf,
@@ -208,6 +217,7 @@ struct Response {
     configured_threads: Option<u8>,
     #[serde(rename = "peakRssBytes")]
     peak_rss_bytes: Option<usize>,
+    scores: Option<Vec<f32>>,
     spans: Option<Vec<Span>>,
     text: Option<String>,
     items: Option<Vec<Item>>,
@@ -337,6 +347,17 @@ impl Worker {
         self.exchange(Request::Vad { audio }, cancelled, |response| response.spans)
     }
 
+    pub(crate) fn cleanup(&mut self, ids: &[i64]) -> Result<Vec<f32>> {
+        self.exchange(
+            Request::Cleanup { ids },
+            || false,
+            |r| {
+                r.scores
+                    .filter(|v| v.len() == ids.len() && v.iter().all(|p| (0.0..=1.0).contains(p)))
+            },
+        )
+    }
+
     pub(crate) fn punctuate(&mut self, text: &str, cancelled: impl Fn() -> bool) -> Result<String> {
         let _elapsed = super::timing::stage(super::timing::Stage::Punctuate);
         self.exchange(Request::Punctuate { text }, cancelled, |response| {
@@ -392,6 +413,9 @@ impl Worker {
                             Request::Align { .. } => (1, t.align_threads),
                             Request::Vad { .. } => (2, 1),
                             Request::Punctuate { .. } => (3, 1),
+                            Request::Cleanup { .. } => {
+                                return Err(worker_error("精剪不参与语音计时"));
+                            }
                         };
                         let peak = response.peak_rss_bytes.unwrap_or(0);
                         if response.configured_threads != Some(expected) || peak == 0 {

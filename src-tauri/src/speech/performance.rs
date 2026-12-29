@@ -301,6 +301,7 @@ pub(super) fn received(request: &Request<'_>, backend: Backend, first: bool, ela
             Request::Transcribe { audio, .. } => (Stage::Transcribe, Some(*audio)),
             Request::Vad { audio } => (Stage::Vad, Some(*audio)),
             Request::Align { audio, .. } => (Stage::Align, Some(*audio)),
+            Request::Cleanup { .. } => return,
             Request::Punctuate { .. } => (Stage::Punctuate, None),
         };
         let audio_ms = ctx

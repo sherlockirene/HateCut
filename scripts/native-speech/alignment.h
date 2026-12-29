@@ -2,6 +2,7 @@
 #include "ort.h"
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <numeric>
 #include <utility>
@@ -24,10 +25,12 @@ class Session {
   OrtSession *session;
   OrtMemoryInfo *mem;
 public:
-  Session(const ORTCHAR_T *path, int threads) {
+  Session(const ORTCHAR_T *path, int threads, bool cleanup_model = false) {
     ok(o->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "podcast", &env));
     ok(o->CreateSessionOptions(&opts));
     ok(o->SetIntraOpNumThreads(opts, threads));
+    if (cleanup_model)
+      ok(o->AddSessionConfigEntry(opts, "session.x64quantprecision", "1"));
     ok(o->CreateSession(env, path, opts, &session));
     ok(o->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &mem));
   }
@@ -38,6 +41,41 @@ public:
     o->ReleaseSession(session);
     o->ReleaseSessionOptions(opts);
     o->ReleaseEnv(env);
+  }
+
+  // Multilingual MeetingBank BERT. Each row returns the probability of keeping
+  // its input token. The caller owns span selection and all edit decisions.
+  std::vector<float> cleanup(std::vector<int64_t> ids) {
+    const auto n = ids.size();
+    if (n < 3 || n > 512) return {};
+    std::vector<int64_t> mask(n, 1), types(n, 0);
+    int64_t shape[] = {1, static_cast<int64_t>(n)};
+    OrtValue *inputs[3] = {}, *out = nullptr;
+    const char *names[] = {"input_ids", "attention_mask", "token_type_ids"};
+    const char *output = "logits";
+    size_t i = 0;
+    for (auto *data : {ids.data(), mask.data(), types.data()}) {
+      ok(o->CreateTensorWithDataAsOrtValue(mem, data, n * sizeof(int64_t), shape, 2,
+          ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &inputs[i++]));
+    }
+    ok(o->Run(session, nullptr, names, inputs, 3, &output, 1, &out));
+    OrtTensorTypeAndShapeInfo *info;
+    ok(o->GetTensorTypeAndShape(out, &info));
+    size_t count;
+    ok(o->GetTensorShapeElementCount(info, &count));
+    ONNXTensorElementDataType type;
+    ok(o->GetTensorElementType(info, &type));
+    std::vector<float> scores;
+    if (count == n * 2 && type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+      float *data;
+      ok(o->GetTensorMutableData(out, reinterpret_cast<void **>(&data)));
+      for (size_t j = 0; j < count; j += 2)
+        scores.push_back(1.f / (1.f + std::exp(data[j] - data[j + 1])));
+    }
+    o->ReleaseTensorTypeAndShapeInfo(info);
+    o->ReleaseValue(out);
+    for (auto input : inputs) o->ReleaseValue(input);
+    return scores;
   }
 
   std::vector<float> run(std::vector<float> &x, bool vad = false) {

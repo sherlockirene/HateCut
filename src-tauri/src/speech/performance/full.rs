@@ -99,6 +99,7 @@ pub(crate) fn sent(request: &Request<'_>) {
             Request::Transcribe { .. } => Stage::Transcribe,
             Request::Vad { .. } => Stage::Vad,
             Request::Align { .. } => Stage::Align,
+            Request::Cleanup { .. } => return,
             Request::Punctuate { .. } => Stage::Punctuate,
         };
         c.sent

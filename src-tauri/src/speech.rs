@@ -21,6 +21,9 @@ pub(crate) enum Request<'a> {
         owned_start_ms: u64,
         owned_end_ms: u64,
     },
+    Cleanup {
+        ids: &'a [i64],
+    },
     Punctuate {
         text: &'a str,
     },

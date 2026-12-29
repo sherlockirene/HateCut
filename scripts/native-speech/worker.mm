@@ -176,7 +176,7 @@ int main(int argc, char **argv) {
 #else
     if (mode == "align") intraOp = threads;
 #endif
-    session = make_unique<speech_onnx::Session>((mode + ".onnx").c_str(), intraOp);
+    session = make_unique<speech_onnx::Session>((mode + ".onnx").c_str(), intraOp, mode == "cleanup");
 #endif
   }
 
@@ -194,6 +194,15 @@ int main(int argc, char **argv) {
       NSDictionary *reply = nil;
       if ([q isKindOfClass:NSDictionary.class] &&
           [q[@"op"] isEqual:@(argv[1])]) {
+#ifndef PODCAST_ASR_TRACE
+        if (mode == "cleanup" && [q[@"ids"] isKindOfClass:NSArray.class]) {
+          vector<int64_t> ids;
+          for (NSNumber *v in q[@"ids"]) ids.push_back(v.longLongValue);
+          NSMutableArray *scores = [NSMutableArray array];
+          for (float value : session->cleanup(std::move(ids))) [scores addObject:@(value)];
+          reply = @{@"scores": scores};
+        } else
+#endif
         if (p && [q[@"text"] isKindOfClass:NSString.class]) {
           auto str =
               speech_punctuation::predict(p, [q[@"text"] UTF8String]);

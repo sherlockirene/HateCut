@@ -92,11 +92,12 @@ int main(int argc, char **argv) {
 #endif
   if (argc != 3) return 2;
   const fs::path mode(argv[1]);
+  bool cleanup = mode == "cleanup";
   bool punctuation = mode == "punctuate" || mode == "--check-punctuate";
   bool vad = mode == "vad" || mode == "--check-vad";
   bool check = mode == "--check-vad" || mode == "--check-punctuate" || mode == "--check" || mode == "--check-align";
   bool alignment = mode == "align" || mode == "--check-align";
-  if (!check && !vad && !punctuation && !alignment && mode != "transcribe") return 2;
+  if (!cleanup && !check && !vad && !punctuation && !alignment && mode != "transcribe") return 2;
   std::error_code error;
   fs::current_path(argv[2], error);
   if (error) return 2;
@@ -107,11 +108,12 @@ int main(int argc, char **argv) {
   auto config = sensevoice::config();
   config.model_config.num_threads = threads;
   std::unique_ptr<speech_onnx::Session> align;
+  if (cleanup) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("cleanup.onnx"), threads, true);
   if (vad) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("vad.onnx"), 1);
   if (alignment) align = std::make_unique<speech_onnx::Session>(ORT_TSTR("align.onnx"), threads);
   auto pc = speech_punctuation::config();
   auto p = punctuation ? SherpaOnnxCreateOfflinePunctuation(&pc) : nullptr;
-  auto r = vad || alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
+  auto r = cleanup || vad || alignment || punctuation ? nullptr : SherpaOnnxCreateOfflineRecognizer(&config);
   if (!r && !align && !p) return 2;
   if (!vad) trial.loaded(punctuation ? "punctuate" : alignment ? "align" : "transcribe",
                punctuation ? 1 : threads);
@@ -119,7 +121,11 @@ int main(int argc, char **argv) {
   while (!check && std::getline(std::cin, line)) {
     try {
       auto q = json::parse(line);
-      if (p) {
+      if (cleanup) {
+        if (q.at("op") != "cleanup") throw std::runtime_error("unsupported operation");
+        auto scores = align->cleanup(q.at("ids").get<std::vector<int64_t>>());
+        std::cout << json{{"scores", scores}}.dump() << std::endl;
+      } else if (p) {
         if (q.at("op") != "punctuate") throw std::runtime_error("unsupported operation");
         auto text = q.at("text").get<std::string>();
         auto output = speech_punctuation::predict(p, text.c_str());
