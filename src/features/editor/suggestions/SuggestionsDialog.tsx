@@ -1,7 +1,8 @@
 import { ListChecks, X, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { decideSuggestions, listSuggestions, previewSuggestions, suggestionAudio,
+import FineEditView from "./FineEditView";
+import { analyzeFineEdit, smoothJoins, type FineSettings, decideSuggestions, listSuggestions, previewSuggestions, suggestionAudio,
   type Batch, type Collection, type Preview, type Suggestion, type Version } from "../../../platform/suggestions";
 import { onRemoteResume } from "../../../platform/remoteSession";
 import { taxonomy } from "../../manuscript/annotations/marks";
@@ -14,6 +15,7 @@ type Props = { revision: number; change?: number; path: string; rate: number; st
   refresh: (version: Version) => Promise<void> };
 const labels = { pending: "待审", stale: "已失效，请核对原话或必留标记", accepted: "已接受", dismissed: "已忽略" };
 function action({ operation: op }: Suggestion) {
+  if (op.op === "pause") return "缩短停顿";
   if (op.op === "delete") return "删除";
   if (op.op === "replace") return "保留「" + op.target + "」";
   return op.before ? "移至「" + (op.before.quote ?? op.before.from?.quote) + "」之前" : "移至末尾";
@@ -40,6 +42,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
   const [checked, preview] = useState<{ batch: Batch; result: Preview }>();
   const [error, fail] = useState("");
   const [offline, disconnected] = useState(false);
+  const [notice, inform] = useState("");
   const [busy, wait] = useState(false);
   const generation = useRef(0);
   const lock = useRef(false);
@@ -115,16 +118,24 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
     }
   }
 
-  async function run(op: "preview" | "apply" | "dismiss", selected: number[]) {
+  async function run(op: "preview" | "apply" | "dismiss" | "smooth" | "analyze", selected: number[], settings?: FineSettings) {
     if (lock.current || !data || offline) return;
     lock.current = true;
     generation.current++;
     stop();
     wait(true);
+    inform(op === "analyze" ? "正在检查文稿和停顿…" : "");
     fail("");
     try {
       const request = batch(selected);
-      if (op === "preview") {
+      const version = { revision: data.revision, change: data.change };
+      if (op === "analyze" && settings) {
+        const result = await analyzeFineEdit(path, version, settings);
+        filter("");
+        inform(result.count ? "新增 " + result.count + " 条待审建议" : "未发现新的可处理建议");
+      } else if (op === "smooth") {
+        await refresh(await smoothJoins(path, version, !data.smooth));
+      } else if (op === "preview") {
         const result = await previewSuggestions(path, request);
         select(selected);
         preview({ batch: request, result });
@@ -137,6 +148,7 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
       }
     } catch (e) {
       preview(undefined);
+      inform("");
       fail(projectError(e) + " 请核对最新建议和处理记录。");
     } finally {
       lock.current = false;
@@ -169,10 +181,13 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
           <option key={t.code} value={t.code}>{t.label}</option>)}
       </select>
     </nav>
+    {!history && !checked && data && <FineEditView disabled={disabled} smooth={data.smooth}
+      analyze={settings => void run("analyze", [], settings)} toggle={() => void run("smooth", [])} />}
+    {notice && <p role="status">{notice}</p>}
     {(offline || error) && <p role="alert">{offline ? "暂时无法读取建议，恢复连接后将自动刷新。" : error}</p>}
     <section>
       {!data && !offline && <p>正在读取建议…</p>}
-      {data && !rows.length && <p>{history ? "还没有处理记录" : "暂无待处理建议。可在 Codex 中说「找出重复起句，提交到剪辑建议中心，先别改音频」。"}</p>}
+      {data && !rows.length && <p>{history ? "还没有处理记录" : "暂无待处理建议。可展开上方的自动精剪，或在 Codex 中说「找出重复起句，提交到剪辑建议中心，先别改音频」。"}</p>}
       {rows.map(row => <article key={row.id} data-selected={ids.includes(row.id)}>
         <label>
           {row.status === "pending" && <input type="checkbox" disabled={disabled || !!checked || (ids.length >= 100 && !ids.includes(row.id))} checked={ids.includes(row.id)}

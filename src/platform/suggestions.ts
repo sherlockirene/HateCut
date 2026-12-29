@@ -4,11 +4,11 @@ import { json, remote, request } from "./remoteSession";
 export type Suggestion = {
   id: number; kind: string; original: string; frame: number | null; relocated: boolean;
   status: "pending" | "accepted" | "dismissed" | "stale";
-  operation: { op: "delete" | "replace" | "move"; reason?: string; target?: string;
+  operation: { op: "pause" | "delete" | "replace" | "move"; reason?: string; target?: string;
     before?: { quote?: string; from?: { quote: string } } | null };
 };
 export type Version = { revision: number; change: number };
-export type Collection = Version & { items: Suggestion[] };
+export type Collection = Version & { smooth: boolean; items: Suggestion[] };
 export type Batch = Version & { ids: number[] };
 export type Preview = { plan: string; beforeMs: number; afterMs: number;
   changes: { joins: { left: string; right: string }[] }[] };
@@ -27,3 +27,13 @@ export async function suggestionAudio(path: string, batch: Batch, edited: boolea
     AbortSignal.any([signal, AbortSignal.timeout(30000)]))).arrayBuffer()
     : invoke<ArrayBuffer>("suggestion_audio", { path, input, edited });
 }
+
+export type FineSettings = { style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
+export function analyzeFineEdit(path: string, version: Version, settings: FineSettings) {
+  const input = { ...version, op: "analyze", ...settings };
+  type Result = Version & { count: number };
+  return remote ? request(path, "suggestions", input, AbortSignal.timeout(120000)).then(r => r.json() as Promise<Result>)
+    : call<Result>(path, input);
+}
+export const smoothJoins = (path: string, version: Version, enabled: boolean) =>
+  call<Version>(path, { ...version, op: "smooth", enabled });

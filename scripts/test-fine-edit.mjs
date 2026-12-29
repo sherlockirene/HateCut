@@ -28,6 +28,38 @@ try {
   run("project","ingest","--apply","--no-speech","--input",file);
   const initial=version();
   const scan={op:"analyze",...initial,style:"natural"};
+  if(process.env.HATECUT_BROWSER_DRIVER){
+    host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
+    const [line]=await once(createInterface({input:host.stdout}),"line",{signal:AbortSignal.timeout(8000)});
+    const {chromium}=await import(process.env.HATECUT_BROWSER_DRIVER);
+    const browser=await chromium.launch({channel:"chrome",headless:true});
+    try {
+      const page=await browser.newPage({viewport:{width:375,height:740},isMobile:true,hasTouch:true});
+      page.setDefaultTimeout(10000);
+      await page.goto(JSON.parse(line).result.url);
+      await page.locator(".project-name").first().tap();
+      await page.getByRole("button",{name:"剪辑建议",exact:true}).tap();
+      await page.locator(".fine-edit summary").tap();
+      const style=page.getByLabel("精剪风格");
+      const start=page.getByRole("button",{name:"开始分析"});
+      await style.selectOption("custom");
+      await page.locator(".fine-edit input[type=number]").first().fill("200");
+      assert(await start.isDisabled());
+      await style.selectOption("natural");
+      await start.tap();
+      await page.locator(".suggestion-center article").nth(2).waitFor();
+      assert.equal(list().items.length,3);
+      await page.getByLabel("筛选建议").selectOption("pause");
+      await page.locator(".suggestion-center article").getByRole("button",{name:"试剪",exact:true}).tap();
+      await page.getByText(/缩短 2.30 秒/).waitFor();
+      await page.getByRole("button",{name:"返回",exact:true}).last().tap();
+      assert(await page.locator(".suggestion-center").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await page.getByLabel("剪口平滑",{exact:true}).check();
+      await page.waitForFunction(()=>document.querySelector(".fine-edit input[type=checkbox]")?.checked);
+      assert.equal(list().smooth,true);
+      console.log("手机精剪、自定义参数、停顿试剪和平滑开关通过");
+    } finally {await browser.close();}
+  }else{
   act(scan);
   act(scan);
   assert.deepEqual(version(),initial);
@@ -65,6 +97,7 @@ try {
   act({...version(),op:"smooth",enabled:false});
   assert.deepEqual(before,wav("reverted"));
   console.log("停顿与有声间隔、起句、口语、对齐、开关前后导出通过");
+  }
 }finally{
   if(host&&host.exitCode===null){host.kill();await once(host,"exit");}
   rmSync(dir,{recursive:true,force:true});

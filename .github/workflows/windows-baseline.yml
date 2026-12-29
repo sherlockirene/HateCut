@@ -145,7 +145,10 @@ jobs:
       - name: Check suggestion review and atomic batch edits
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         timeout-minutes: 3
-        run: node scripts/test-suggestions.mjs src-tauri/target/debug/podcastctl.exe
+        run: |
+          node scripts/test-suggestions.mjs src-tauri/target/debug/podcastctl.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-fine-edit.mjs src-tauri/target/debug/podcastctl.exe
       - name: Check missing tool and recovery without PATH
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         shell: pwsh

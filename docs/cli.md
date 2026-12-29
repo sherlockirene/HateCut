@@ -666,3 +666,16 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 ```
 
 工程内 batch 唯一，相同版本和内容重试不重复创建。kind 使用标记字典的源内容分类（排除 keep）。每批 1 至 100 项，operation 沿用 document patch，按建议编号顺序执行。提交不改声音。preview 可用 --output 新目录获取逐项前后 WAV，apply 绑定预览、工程和建议编号，冲突整批回滚。VERSION_CONFLICT、STALE_TEXT_RANGE、PLAN_MISMATCH 后重读并重新预览。pending 可处理，stale 只允许忽略。accepted、dismissed 是审阅历史，撤销剪辑不会重开历史建议。设备断线先读取结果，勿盲重试。仅在本地主动提交，不启动任何模型。
+
+### 自动精剪和剪口平滑
+
+继续使用 `document suggestions --input FILE`，版本从 `document suggestions` 读取。每次传一个对象。
+
+```json
+{"op":"analyze","revision":3,"change":9,"style":"natural"}
+{"op":"analyze","revision":3,"change":9,"style":"compact"}
+{"op":"analyze","revision":3,"change":9,"style":"custom","minMs":1200,"keepMs":500}
+{"op":"smooth","revision":3,"change":9,"enabled":true}
+```
+
+analyze 仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。每轮最多检查 100 个候选间隔、生成 100 条建议。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
