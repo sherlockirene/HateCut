@@ -28,10 +28,10 @@ export async function suggestionAudio(path: string, batch: Batch, edited: boolea
     : invoke<ArrayBuffer>("suggestion_audio", { path, input, edited });
 }
 
-export type FineSettings = { cleanup: "conservative" | "balanced" | "aggressive"; automatic?: boolean; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
+export type FineSettings = { enhance?: boolean; cleanup: "conservative" | "balanced" | "aggressive"; automatic?: boolean; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
 export function analyzeFineEdit(path: string, version: Version, settings: FineSettings) {
   const input = { ...version, op: "analyze", ...settings };
-  type Result = Version & { count: number; appliedCount: number; savedMs: number; vadReady: boolean };
+  type Result = Version & { count: number; appliedCount: number; savedMs: number; enhancement: "off" | "active" | "conservative" | "unavailable"; vadReady: boolean };
   return remote ? request(path, "suggestions", input, AbortSignal.timeout(600000)).then(r => r.json() as Promise<Result>)
     : call<Result>(path, input);
 }

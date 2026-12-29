@@ -23,6 +23,7 @@ pub(super) struct Cleanup<'a> {
     words: &'a [Word],
     tokens: Vec<String>,
     level: Strength,
+    pub keep: Vec<f32>,
     counts: HashMap<(&'a str, &'static str), usize>,
 }
 const MARKERS: [&str; 9] = [
@@ -65,6 +66,7 @@ impl<'a> Cleanup<'a> {
             words,
             tokens,
             level,
+            keep: Vec::new(),
             counts: HashMap::new(),
         };
         for (i, w) in words.iter().enumerate() {
@@ -315,6 +317,35 @@ impl<'a> Cleanup<'a> {
                 len,
                 kind: "filler",
                 reason: "停顿附近的口头表达，请核对语气。",
+            });
+        }
+        let limit = if self.level == Strength::Aggressive {
+            0.30
+        } else {
+            0.10
+        };
+        if matches!(marker, "就是" | "然后" | "那个" | "这个")
+            && self
+                .keep
+                .get(i..i + len)
+                .is_some_and(|scores| scores.iter().all(|&p| p < limit))
+            && self.words[i..i + len]
+                .iter()
+                .all(|w| w.text.chars().filter(|c| c.is_alphanumeric()).count() == 1)
+            && (marker == "就是" || marker == "然后" || after_edge || hesitation)
+            && !matches!(
+                self.tokens[i + len].as_str(),
+                "时候" | "时间" | "颜色" | "月" | "年"
+            )
+            && !matches!(
+                self.tokens[i - 1].as_str(),
+                "不" | "这" | "那" | "也" | "可"
+            )
+        {
+            return Some(Hit {
+                len,
+                kind: "filler",
+                reason: "口癖模型检测到可能多余的连接词。",
             });
         }
         None

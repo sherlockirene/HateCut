@@ -20,6 +20,9 @@ impl Detector {
             worker: None,
         }
     }
+    pub(in crate::project) fn profiles(&self) -> Option<&Profiles> {
+        self.profiles.as_ref()
+    }
     pub(in crate::project) fn ready(&self) -> bool {
         self.profiles.is_some()
     }

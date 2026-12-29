@@ -68,16 +68,28 @@ impl Manuscript {
         None
     }
 
+    pub(crate) fn cleanup_scores(
+        &self,
+        level: super::Strength,
+        profiles: Option<&crate::speech::Profiles>,
+        enabled: bool,
+    ) -> (&'static str, Vec<f32>) {
+        let scores = super::cleanup_model::Scores::load(&self.words, level, profiles, enabled);
+        (scores.state, scores.keep)
+    }
+
     pub(crate) fn fine_edit(
         &self,
         min_ms: u64,
         keep_ms: u64,
         level: super::Strength,
+        keep_scores: Vec<f32>,
         mut quiet: impl FnMut(&Word, &Word, u64) -> Result<Option<u64>>,
     ) -> Result<Vec<(&'static str, PatchOperation)>> {
         let mut rows = Vec::new();
 
-        let engine = super::cleanup::Cleanup::new(&self.words, level);
+        let mut engine = super::cleanup::Cleanup::new(&self.words, level);
+        engine.keep = keep_scores;
         let mut skip = 0;
         for (i, w) in self.words.iter().enumerate() {
             if w.partial || w.text.is_empty() || w.end_frame <= w.start_frame {

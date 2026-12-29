@@ -1,7 +1,7 @@
 use super::cleanup::{Cleanup, Strength};
 use super::{Word, json};
 
-fn words(s: &str) -> Vec<Word> {
+pub(super) fn words(s: &str) -> Vec<Word> {
     s.chars()
         .enumerate()
         .map(|(i, c)| {
@@ -141,4 +141,69 @@ fn compound_restarts_are_not_two_separate_fillers() {
     let mut w = words("我想就是个就是个问题");
     w[1].text.push('，');
     assert_eq!(edit(&w, Strength::Aggressive), "我想，就是个问题");
+}
+
+#[test]
+fn model_only_supplements_complete_markers() {
+    let w = words("我觉得就是可以了");
+    let mut engine = Cleanup::new(&w, Strength::Balanced);
+    assert!(engine.at(3).is_none());
+    engine.keep = vec![0.01; w.len()];
+    assert_eq!(engine.at(3).unwrap().len, 2);
+    assert!(engine.at(1).is_none());
+    engine.keep[4] = 0.9;
+    assert!(engine.at(3).is_none());
+    let w = words("我在那个时候");
+    let mut engine = Cleanup::new(&w, Strength::Aggressive);
+    engine.keep = vec![0.01; w.len()];
+    assert!(engine.at(2).is_none());
+}
+
+#[test]
+#[ignore = "Requires a locally installed native worker and optional component"]
+fn compare_cleanup_model() {
+    let file = std::fs::read(std::env::var("HC_WORDS").unwrap()).unwrap();
+    let batches: Vec<Vec<serde_json::Value>> = serde_json::from_slice(&file).unwrap();
+    let profiles = crate::speech::Profiles::load().unwrap();
+    let mut result = Vec::new();
+    for batch in batches {
+        let mut w = words(&"字".repeat(batch.len()));
+        for (unit, row) in w.iter_mut().zip(batch) {
+            unit.text = row["text"].as_str().unwrap().into();
+            unit.character_timed = row["characterTimed"].as_bool().unwrap_or(false);
+            unit.start_frame = row["startUs"].as_u64().unwrap() * 48 / 1000;
+            unit.end_frame = row["endUs"].as_u64().unwrap() * 48 / 1000;
+            unit.source_start_frame = unit.start_frame;
+            unit.source_end_frame = unit.end_frame;
+        }
+        let scores =
+            super::cleanup_model::Scores::load(&w, Strength::Balanced, Some(&profiles), true);
+        assert_eq!(scores.state, "active");
+        let mut modes = Vec::new();
+        for level in [Strength::Balanced, Strength::Aggressive] {
+            for enhanced in [false, true] {
+                let mut engine = Cleanup::new(&w, level);
+                if enhanced {
+                    engine.keep.clone_from(&scores.keep)
+                }
+                let mut i = 0;
+                let mut spans = Vec::new();
+                while i < w.len() {
+                    if let Some(hit) = engine.at(i) {
+                        spans.push((i, i + hit.len, hit.kind, hit.reason.starts_with("口癖模型")));
+                        i += hit.len
+                    } else {
+                        i += 1
+                    }
+                }
+                modes.push(spans);
+            }
+        }
+        result.push(modes);
+    }
+    std::fs::write(
+        std::env::var("HC_RESULTS").unwrap(),
+        serde_json::to_vec(&result).unwrap(),
+    )
+    .unwrap()
 }

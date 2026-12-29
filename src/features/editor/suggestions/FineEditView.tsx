@@ -4,6 +4,7 @@ import type { FineSettings } from "../../../platform/suggestions";
 export default function FineEditView({ disabled, smooth, analyze, toggle }: {
   disabled: boolean; smooth: boolean; analyze: (settings: FineSettings) => void; toggle: () => void;
 }) {
+  const [enhance, setEnhance] = useState(false);
   const [cleanup, setCleanup] = useState<FineSettings["cleanup"]>("balanced");
   const [style, choose] = useState<FineSettings["style"]>("natural");
   const [minMs, minimum] = useState(1500);
@@ -13,7 +14,7 @@ export default function FineEditView({ disabled, smooth, analyze, toggle }: {
   const custom = style === "custom";
   const invalid = custom && (!Number.isInteger(minMs) || !Number.isInteger(keepMs) ||
     minMs < 600 || minMs > 10000 || keepMs < 250 || keepMs > minMs - 200);
-  const options = { style, cleanup, minMs: custom ? minMs : 1500, keepMs: custom ? keepMs : 700 };
+  const options = { style, cleanup, enhance: enhance && cleanup !== "conservative", minMs: custom ? minMs : 1500, keepMs: custom ? keepMs : 700 };
   return <details className="fine-edit">
     <summary>自动精剪与剪口平滑</summary>
     <small>一键精剪会缩短长停顿并删除勾选的内容。可从剪辑痕迹恢复，也可整批撤销。</small>
@@ -38,6 +39,9 @@ export default function FineEditView({ disabled, smooth, analyze, toggle }: {
       <label>保留 <input type="number" min={250} max={minMs - 200} value={keepMs || ""} disabled={disabled}
         onChange={e => keep(Number(e.target.value))}/> 毫秒</label>
     </div>}
+    <label><input type="checkbox" disabled={disabled || cleanup === "conservative"} checked={enhance && cleanup !== "conservative"}
+      onChange={e => setEnhance(e.target.checked)}/>模型辅助识别口癖</label>
+    <small>均衡或积极档可用。请在桌面「模型与组件」安装，未安装时沿用规则。</small>
     {invalid && <small>阈值 600～10000 毫秒，至少保留 250 毫秒，缩短量至少 200 毫秒。</small>}
     <div>
       <label><input type="checkbox" disabled={disabled} checked={fillers}

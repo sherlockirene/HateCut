@@ -26,6 +26,7 @@ struct Request {
     repeats: Option<bool>,
     #[serde(default)]
     cleanup: crate::manuscript::Strength,
+    enhance: Option<bool>,
     style: Option<String>,
     #[serde(rename = "minMs")]
     min_ms: Option<u64>,
@@ -251,7 +252,9 @@ impl Store {
         let cache = crate::pcm_cache::directory(&self.0);
         let mut detector = super::speech_jobs::quiet::Detector::new();
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
-        let candidates = doc.fine_edit(min, keep, req.cleanup, |left, right, keep| {
+        let (enhancement, scores) =
+            doc.cleanup_scores(req.cleanup, detector.profiles(), req.enhance == Some(true));
+        let candidates = doc.fine_edit(min, keep, req.cleanup, scores, |left, right, keep| {
             let Some(asset) = snapshot.assets.iter().find(|a| a.id == left.source_id) else {
                 return Ok(None);
             };
@@ -280,6 +283,7 @@ impl Store {
 
         Ok(move || {
             let mut result = self.review_request(req, None, Some(vad_ready))?;
+            result["enhancement"] = enhancement.into();
             result["vadReady"] = vad_ready.into();
             result["alignmentChecks"] = checks.into();
             Ok(result)

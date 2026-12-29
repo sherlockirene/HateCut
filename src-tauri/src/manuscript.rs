@@ -1,4 +1,5 @@
 mod cleanup;
+mod cleanup_model;
 pub(crate) use cleanup::Strength;
 #[cfg(test)]
 mod cleanup_tests;

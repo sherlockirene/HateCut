@@ -53,15 +53,21 @@ try {
       await page.locator(".project-name").first().tap();
       await page.getByRole("button",{name:"剪辑建议",exact:true}).tap();
       await page.locator(".fine-edit summary").tap();
+      const model=page.getByLabel("模型辅助识别口癖");
+      assert(!(await model.isChecked()));
+      await model.check();
       const cleanup=page.getByLabel("口语清理强度");
       assert.equal(await cleanup.inputValue(),"balanced");
       assert(await page.getByLabel("语气词与口癖").isChecked());
       assert(await page.getByLabel("结巴与重录").isChecked());
+      await cleanup.selectOption("conservative");
+      assert(await model.isDisabled());
       await cleanup.selectOption("aggressive");
       const style=page.getByLabel("精剪风格");
       const start=page.getByRole("button",{name:"开始分析"});
       await page.getByRole("button",{name:"一键精剪",exact:true}).tap();
       await page.getByText(/未启用原生语音检测/).waitFor();
+      await page.getByText(/口癖模型不可用/).waitFor();
       assert.deepEqual(version(),initial);
       await style.selectOption("custom");
       await page.locator(".fine-edit input[type=number]").first().fill("200");
@@ -85,6 +91,8 @@ try {
   }else{
   const baseline=run("timeline","document");
   act({...scan,cleanup:"balanced"});
+  const fallback=act({...scan,enhance:true});
+  assert.equal(fallback.enhancement,"unavailable");
   const safe=act({...scan,automatic:true});
   assert.equal(safe.appliedCount,0);
   assert.equal(safe.vadReady,false);
