@@ -1,0 +1,290 @@
+//! Suggestions hold references to existing manuscript operations, never a second timeline.
+use super::{manuscript::check_manuscript_version, snapshots, store::Store};
+use crate::{
+    live::{Error, Result, dictionary},
+    manuscript::{Manuscript, Patch, PatchOperation},
+};
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::HashSet, path::Path};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    op: String,
+    revision: Option<u64>,
+    change: Option<u64>,
+    batch: Option<String>,
+    items: Option<Vec<Item>>,
+    ids: Option<Vec<i64>>,
+    plan: Option<String>,
+}
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Item {
+    kind: String,
+    operation: PatchOperation,
+}
+
+pub(super) struct Entry {
+    original: String,
+    id: i64,
+    anchor: String,
+    item: Item,
+    status: String,
+    revision: u64,
+    change: u64,
+}
+fn invalid() -> Error {
+    Error::new("INVALID_ARGUMENT", "请检查建议分类、版本、批次及所选条目。")
+}
+fn conflict() -> Error {
+    Error::new(
+        "VERSION_CONFLICT",
+        "建议已处理或原话发生变化，请刷新后重新确认。",
+    )
+}
+
+// An identical string elsewhere must never become the target of a stale suggestion.
+fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(String, u64, String)> {
+    let (at, to) = match op {
+        PatchOperation::Delete { at, .. } | PatchOperation::Replace { at, .. } => (at, None),
+        PatchOperation::Move { at, before, .. } => (at, before.as_ref()),
+    };
+    let words = doc.quote(at)?;
+    let mut hash = Sha256::new();
+    for group in [Some(words), to.map(|q| doc.quote(q)).transpose()?]
+        .into_iter()
+        .flatten()
+    {
+        hash.update((group.len() as u64).to_le_bytes());
+        for w in group {
+            hash.update(serde_json::to_vec(&(
+                &w.id,
+                &w.source_id,
+                &w.word_id,
+                w.source_start_frame,
+                w.source_end_frame,
+                &w.text,
+            ))?);
+        }
+    }
+    Ok((
+        format!("{:x}", hash.finalize()),
+        words[0].start_frame,
+        words.iter().map(|w| w.text.as_str()).collect(),
+    ))
+}
+
+impl Entry {
+    pub(super) fn validate(&self, doc: &Manuscript, op: &PatchOperation) -> Result<()> {
+        if locate(doc, op)?.0 != self.anchor {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+}
+fn update(db: &Connection, rows: &[Entry], status: &str) -> Result<()> {
+    for row in rows {
+        if db.execute(
+            "UPDATE edit_suggestions SET status=?1 WHERE id=?2 AND anchor=?3 AND status='pending'",
+            params![status, row.id, row.anchor],
+        )? != 1
+        {
+            return Err(conflict());
+        }
+    }
+    Ok(())
+}
+pub(super) fn accept(db: &Connection, path: &Path, rows: &[Entry]) -> Result<()> {
+    update(db, rows, "accepted")?;
+    snapshots::before_suggestions(db, path)
+}
+
+fn entries(db: &Connection) -> Result<Vec<Entry>> {
+    if !snapshots::exists(db, "edit_suggestions")? {
+        return Ok(vec![]);
+    }
+    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original FROM edit_suggestions ORDER BY id")?;
+    let mut cursor = stmt.query([])?;
+    let mut result = Vec::new();
+    while let Some(r) = cursor.next()? {
+        result.push(Entry {
+            original: r.get(6)?,
+            id: r.get(0)?,
+            anchor: r.get(1)?,
+            item: serde_json::from_str(&r.get::<_, String>(2)?)?,
+            status: r.get(3)?,
+            revision: r.get(4)?,
+            change: r.get(5)?,
+        });
+    }
+    Ok(result)
+}
+
+impl Store {
+    pub fn suggestions(&self, input: Value, output: Option<&Path>) -> Result<Value> {
+        let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
+        let mut db = self.connect(false)?;
+        let tx =
+            db.transaction_with_behavior(if matches!(req.op.as_str(), "submit" | "dismiss") {
+                TransactionBehavior::Immediate
+            } else {
+                TransactionBehavior::Deferred
+            })?;
+        let snapshot = Self::read(&tx)?.current.with_routes();
+        let revision = snapshot.revision;
+        let change = snapshot.change;
+        if output.is_some() && req.op != "preview" {
+            return Err(invalid());
+        }
+        if req.op != "list" {
+            check_manuscript_version(
+                &snapshot,
+                req.revision.ok_or_else(invalid)?,
+                req.change.ok_or_else(invalid)?,
+            )?;
+        }
+        if req.op == "submit" {
+            let batch = req
+                .batch
+                .filter(|s| !s.trim().is_empty() && s.len() <= 128)
+                .ok_or_else(invalid)?;
+            let items = req
+                .items
+                .filter(|v| !v.is_empty() && v.len() <= 100)
+                .ok_or_else(invalid)?;
+            let doc = Self::manuscript_from(&tx, &snapshot)?;
+            let types = dictionary()?;
+            let total = snapshot
+                .draft
+                .project_sequence(&snapshot.assets)?
+                .frame_count();
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS edit_suggestions(id INTEGER PRIMARY KEY,batch TEXT NOT NULL,anchor TEXT NOT NULL,item TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,change_no INTEGER NOT NULL,original TEXT NOT NULL);CREATE INDEX IF NOT EXISTS suggestion_batch ON edit_suggestions(batch)")?;
+            let mut stmt = tx.prepare(
+                "SELECT item,revision,change_no FROM edit_suggestions WHERE batch=?1 ORDER BY id",
+            )?;
+            let old = stmt
+                .query_map([&batch], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, u64>(1)?,
+                        r.get::<_, u64>(2)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(stmt);
+            if !old.is_empty() && old.len() != items.len() {
+                return Err(conflict());
+            }
+            for (n, item) in items.iter().enumerate() {
+                let data = serde_json::to_string(item)?;
+                if !types["types"].as_array().unwrap().iter().any(|t| {
+                    t["code"] == item.kind && t["scope"] == "source" && t["code"] != "keep"
+                }) || data.len() > 65536
+                {
+                    return Err(invalid());
+                }
+                if let Some(previous) = old.get(n) {
+                    if previous != &(data, revision, change) {
+                        return Err(conflict());
+                    }
+                    continue;
+                }
+                doc.resolve_patch(&item.operation, total)?;
+                let (anchor, _, original) = locate(&doc, &item.operation)?;
+                tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision,change,original])?;
+            }
+            tx.commit()?;
+            return Ok(
+                json!({"batch":batch,"count":items.len(),"revision":revision,"change":change}),
+            );
+        }
+        let mut rows = entries(&tx)?;
+        if req.op == "list" {
+            let mut items = Vec::new();
+            if !rows.is_empty() {
+                let doc = Self::manuscript_from(&tx, &snapshot)?;
+
+                for row in rows {
+                    let pos = if row.status == "pending" {
+                        locate(&doc, &row.item.operation)
+                            .ok()
+                            .filter(|l| l.0 == row.anchor)
+                            .map(|l| l.1)
+                    } else {
+                        None
+                    };
+                    let text = row.original;
+                    let status = if row.status == "pending" && pos.is_none() {
+                        "stale"
+                    } else {
+                        &row.status
+                    };
+                    items.push(json!({"id":row.id,"kind":row.item.kind,"operation":row.item.operation,"original":text,"status":status,"frame":pos,"relocated":pos.is_some()&&(row.revision!=revision||row.change!=change)}));
+                }
+            }
+            return Ok(json!({"revision":revision,"change":change,"items":items}));
+        }
+        let ids = req
+            .ids
+            .filter(|v| !v.is_empty() && v.len() <= 100)
+            .ok_or_else(invalid)?;
+        let selected = ids.iter().copied().collect::<HashSet<_>>();
+        rows.retain(|r| selected.contains(&r.id) && r.status == "pending");
+        if rows.len() != ids.len() {
+            return Err(conflict());
+        }
+        if req.op == "dismiss" {
+            update(&tx, &rows, "dismissed")?;
+            tx.commit()?;
+            return Ok(json!({"revision":revision,"change":change,"ids":ids}));
+        }
+        let plan = match req.op.as_str() {
+            "apply" => Some(req.plan.as_deref().ok_or_else(invalid)?),
+            "preview" => None,
+            _ => return Err(invalid()),
+        };
+        tx.commit()?;
+        let operations = rows
+            .iter()
+            .map(|r| serde_json::from_value(serde_json::to_value(&r.item.operation)?))
+            .collect::<serde_json::Result<Vec<_>>>()?;
+        self.run_patch(
+            Patch {
+                base_revision: revision,
+                base_change: change,
+                operations,
+            },
+            false,
+            plan,
+            output,
+            Some(&rows),
+        )
+    }
+
+    pub(crate) fn suggestion_audio(&self, input: Value, edited: bool) -> Result<Vec<u8>> {
+        if input["op"] != "preview" || input["ids"].as_array().is_none_or(|ids| ids.len() != 1) {
+            return Err(invalid());
+        }
+        let dir = tempfile::tempdir().map_err(|_| invalid())?;
+        let path = dir.path().join("compare");
+        self.suggestions(input, Some(&path))?;
+        std::fs::read(path.join(if edited {
+            "01-after.wav"
+        } else {
+            "01-before.wav"
+        }))
+        .map_err(|_| Error::new("OUTPUT_IO", "无法读取剪口试听。"))
+    }
+}
+
+pub(super) fn bind_review(hash: &mut Sha256, rows: &[Entry]) {
+    hash.update(b"suggestions");
+    for row in rows {
+        hash.update(row.id.to_le_bytes());
+        hash.update(row.anchor.as_bytes());
+    }
+}

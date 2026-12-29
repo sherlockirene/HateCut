@@ -220,6 +220,17 @@ impl Store {
         apply_plan: Option<&str>,
         output: Option<&Path>,
     ) -> Result<serde_json::Value> {
+        self.run_patch(patch, check, apply_plan, output, None)
+    }
+
+    pub(super) fn run_patch(
+        &self,
+        patch: crate::manuscript::Patch,
+        check: bool,
+        apply_plan: Option<&str>,
+        output: Option<&Path>,
+        review: Option<&[super::suggestions::Entry]>,
+    ) -> Result<serde_json::Value> {
         use sha2::{Digest, Sha256};
         if patch.operations.is_empty()
             || (check && (apply_plan.is_some() || output.is_some()))
@@ -239,6 +250,9 @@ impl Store {
         )?);
         hash.update(crate::agent::identity(&self.0)?);
         hash.update(serde_json::to_vec(&patch)?);
+        if let Some(rows) = review {
+            super::suggestions::bind_review(&mut hash, rows);
+        }
         let mut fingerprint = String::with_capacity(64);
         for byte in hash.finalize() {
             use std::fmt::Write;
@@ -282,6 +296,9 @@ impl Store {
             if incremental && operation.scoped() {
                 transcript = Self::manuscript_from(&transaction, &snapshot)?;
                 incremental = false;
+            }
+            if let Some(rows) = review {
+                rows[index].validate(&transcript, operation)?;
             }
             let mut edit = match transcript.resolve_patch(operation, sequence.frame_count()) {
                 Ok(edit) => edit,
@@ -382,8 +399,12 @@ impl Store {
             }
         }
         let snapshot = if apply_plan.is_some() {
-            self.write_as("cli", |state, _| {
+            let actor = if review.is_some() { "desktop" } else { "cli" };
+            self.write_edit(actor, review.is_some(), None, |state, db| {
                 validate(&state.current)?;
+                if let Some(rows) = review {
+                    super::suggestions::accept(db, &self.0, rows)?;
+                }
                 state.apply(snapshot.draft);
                 Ok(true)
             })?
@@ -436,7 +457,7 @@ impl Store {
         )
     }
 
-    fn manuscript_from(
+    pub(super) fn manuscript_from(
         connection: &Connection,
         snapshot: &Snapshot,
     ) -> Result<crate::manuscript::Manuscript> {
@@ -450,7 +471,7 @@ impl Store {
     }
 }
 
-fn check_manuscript_version(state: &Snapshot, revision: u64, change: u64) -> Result<()> {
+pub(super) fn check_manuscript_version(state: &Snapshot, revision: u64, change: u64) -> Result<()> {
     check_revision(state, revision)?;
     if state.change != change {
         return Err(Error::new(

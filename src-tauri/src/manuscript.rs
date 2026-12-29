@@ -774,7 +774,7 @@ impl Manuscript {
         Ok(result)
     }
 
-    fn quote(&self, anchor: &Quote) -> Result<&[Word]> {
+    pub(crate) fn quote(&self, anchor: &Quote) -> Result<&[Word]> {
         let (text, offsets) = self.quote_text();
         let (from, to) = self.locate(&text, &offsets, anchor)?;
         let alignment_error = || {

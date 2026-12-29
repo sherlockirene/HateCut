@@ -95,7 +95,7 @@ fn invalid(message: impl ToString) -> Error {
     Error::new("SNAPSHOT_INVALID", message.to_string())
 }
 
-fn exists(db: &Connection, table: &str) -> Result<bool> {
+pub(super) fn exists(db: &Connection, table: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
         [table],
@@ -665,4 +665,10 @@ impl Store {
         tx.commit()?;
         Ok(freed as u64)
     }
+}
+
+pub(super) fn before_suggestions(db: &Connection, path: &Path) -> Result<()> {
+    let pack = capture(db, path)?.pack()?;
+    let checkpoint = save(db, "应用剪辑建议前", pack, head(db)?.map(|h| h.snapshot))?;
+    set_head(db, checkpoint.id, checkpoint.change)
 }

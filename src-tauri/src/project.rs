@@ -20,6 +20,7 @@ pub(crate) mod snapshots;
 mod speech_delta;
 pub(crate) mod speech_jobs;
 pub(crate) mod store;
+mod suggestions;
 pub(crate) mod text_delete;
 mod text_regions;
 mod timeline_edits;
