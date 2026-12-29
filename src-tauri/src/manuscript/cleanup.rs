@@ -109,6 +109,18 @@ impl<'a> Cleanup<'a> {
             end += 1
         }
         let t = &self.tokens[i..end];
+        // AABB is a single expression even if the individual AA / BB
+        // halves are absent from the dictionary.
+        if t.len() >= 2
+            && t[0] == t[1]
+            && ((t.len() >= 4 && t[2] == t[3] && t[2] != t[0] && DICT.has_word(&t[..4].concat()))
+                || (i >= 2
+                    && self.tokens[i - 2] == self.tokens[i - 1]
+                    && joined(&self.words[i - 1], w)
+                    && DICT.has_word(&self.tokens[i - 2..i + 2].concat())))
+        {
+            return None;
+        }
         let repeat = |len, reason| Hit {
             len,
             kind: "repeated_start",
@@ -140,7 +152,22 @@ impl<'a> Cleanup<'a> {
                     )
                     || (size > 1
                         && DICT.tag(&phrase, false).iter().any(|p| {
-                            p.word == phrase && matches!(p.tag, "nr" | "ns" | "a" | "m" | "t")
+                            p.word == phrase
+                                && (matches!(p.tag, "nr" | "ns" | "a" | "m" | "t")
+                                    || (p.tag.starts_with('v')
+                                        && size == 2
+                                        && i > 0
+                                        && matches!(
+                                            self.tokens[i - 1].as_str(),
+                                            "想" | "先"
+                                                | "帮"
+                                                | "再"
+                                                | "来"
+                                                | "要"
+                                                | "他"
+                                                | "我"
+                                                | "你"
+                                        )))
                         })))
             {
                 continue;
@@ -157,7 +184,71 @@ impl<'a> Cleanup<'a> {
             }
             return Some(repeat(len, "连续重复，保留最后一次。"));
         }
-        self.filler(i)
+        self.repair(i, t).or_else(|| self.filler(i))
+    }
+    // A restart must return to the same opening. Fuzzy matches also require a
+    // break and a common prefix, not just similar words in nearby sentences.
+    fn repair(&self, i: usize, t: &[String]) -> Option<Hit> {
+        if self.level == Strength::Conservative || t.len() < 4 {
+            return None;
+        }
+        let hit = |len| {
+            Some(Hit {
+                len,
+                kind: "repeated_start",
+                reason: "改口或重录，保留后一次表达。",
+            })
+        };
+        if t[0] == t[2]
+            && !protected(&t[..2].concat())
+            && t[0].chars().count() == 1
+            && !self.words[i..i + 2].iter().any(boundary)
+        {
+            // 发过 / 发表过. Both final units must be present in the repair.
+            if t.len() >= 5 && t[1] == t[4] && t[1] == "过" && DICT.has_word(&t[2..4].concat()) {
+                return hit(2);
+            }
+            // A clipped verb between two pronouns, preceded by a stutter.
+            if i > 0
+                && joined(&self.words[i - 1], &self.words[i])
+                && self.tokens[i - 1] == t[0]
+                && DICT.tag(&t[0], false).iter().any(|p| p.tag == "r")
+                && DICT
+                    .tag(&t[1], false)
+                    .iter()
+                    .any(|p| p.tag.starts_with('v'))
+            {
+                return hit(2);
+            }
+        }
+        for n in 5..=20.min(t.len() / 2) {
+            if t[0] != t[n]
+                || t[1] != t[n + 1]
+                || !boundary(&self.words[i + n - 1])
+                || self.words[i..i + n - 1].iter().any(boundary)
+            {
+                continue;
+            }
+            let first = t[..n].concat();
+            if protected(&first) || first.chars().count() < 6 {
+                continue;
+            }
+            let threshold = if self.level == Strength::Aggressive {
+                0.75
+            } else {
+                0.86
+            };
+            for size in n - 1..=(n + 1).min(t.len() - n) {
+                let second = t[n..n + size].concat();
+                if !protected(&second)
+                    && strsim::normalized_levenshtein(&first, &second) >= threshold
+                    && (second.ends_with(&t[n - 1]) || self.level == Strength::Aggressive)
+                {
+                    return hit(n);
+                }
+            }
+        }
+        None
     }
     fn filler(&self, i: usize) -> Option<Hit> {
         let w = &self.words[i];
@@ -194,12 +285,21 @@ impl<'a> Cleanup<'a> {
         let (marker, len) = self.marker(i)?;
         let after = self.words.get(i + len)?;
         let last = &self.words[i + len - 1];
-        if !continuous(last, after) || !edge(last, after) {
+        if !continuous(last, after) {
             return None;
         }
         let frequent = self.counts[&(w.source_id.as_str(), marker)] >= 3;
-        if (before && (frequent || self.level == Strength::Aggressive))
-            || (frequent
+        let hesitation = matches!(self.tokens[i - 1].as_str(), "嗯" | "呃" | "唔" | "额");
+        let after_edge = edge(last, after);
+        if (marker == "就是" && hesitation && (frequent || self.level == Strength::Aggressive))
+            || (self.level == Strength::Aggressive
+                && frequent
+                && before
+                && marker == "就是"
+                && !matches!(self.tokens[i - 1].as_str(), "这" | "那" | "也" | "可"))
+            || (after_edge && before && (frequent || self.level == Strength::Aggressive))
+            || (after_edge
+                && frequent
                 && self.level == Strength::Aggressive
                 && !matches!(marker, "这个" | "那个"))
         {
