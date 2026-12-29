@@ -22,9 +22,7 @@ Check your chip or processor under **Apple menu → About This Mac**. For a manu
 
 ## Try the sample
 
-Choose **体验示例** (Try the sample) to compare the original, rough cut and fine cut of a five-minute Mandarin interview, or try editing it yourself.
-
-No recording, speech models or Codex connection needed. Switch cuts in **版本** (Versions), see what was cut or moved in **剪辑痕迹** (Edit traces), and find the outline and quotes in the sidebar. [Sample walkthrough in Chinese](docs/first-edit.md)
+Choose **体验示例** (Try the sample) on the home screen to open the sample interview. Switch between the original, rough cut and fine cut in **版本** (Versions) to hear the difference, or try editing it yourself. [Sample walkthrough in Chinese](docs/first-edit.md)
 
 ![The sample project’s version menu, with the original, rough and fine cuts](docs/screenshots/readme-example.png)
 
