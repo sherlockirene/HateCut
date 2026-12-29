@@ -22,6 +22,7 @@ pub(crate) struct TimelineDocument {
     timeline: timeline::TimelineView,
     can_undo: bool,
     can_redo: bool,
+    smooth: bool,
     desktop_can_undo: bool,
     desktop_can_redo: bool,
 }
@@ -457,6 +458,7 @@ impl Store {
             timeline: timeline::TimelineView::new(snapshot, &sequence, None),
             can_undo: snapshot.can_undo,
             can_redo: snapshot.can_redo,
+            smooth: sequence.smooth,
             desktop_can_undo,
             desktop_can_redo,
         })

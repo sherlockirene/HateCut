@@ -23,6 +23,7 @@ struct Request {
     plan: Option<String>,
     enabled: Option<bool>,
     pauses: Option<bool>,
+    external: Option<bool>,
     automatic: Option<bool>,
     fillers: Option<bool>,
     repeats: Option<bool>,
@@ -535,6 +536,9 @@ impl Store {
         }
         let mut rows = entries(&tx)?;
         if req.op == "list" {
+            if req.external == Some(true) {
+                rows.retain(|row| !row.generated);
+            }
             let mut items = Vec::new();
             if !rows.is_empty() {
                 let doc = Self::manuscript_from(&tx, &snapshot)?;

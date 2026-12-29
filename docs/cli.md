@@ -699,3 +699,5 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 通过 document suggestions --input FILE 发送 {"op":"fine","revision":3,"change":9,"cleanup":"balanced","fillers":true,"repeats":true,"pauses":true,"enhance":false}。沿用 analyze 的节奏参数，pauses 默认开启，fillers 和 repeats 需显式开启。同步返回 appliedCount、savedMs、revision、change、vadReady、muted、enhancement、calibratedFillers 和 ticket。无原生组件、存在静音区时不执行删除。按原工程版本一次提交，生成“自动精剪前”快照，edit undo 可撤销。不创建待审建议。
 
 并行调用 {"op":"fine_status"} 读取最近任务 phase（idle、prepare、models、model、scan、traces、saving、done、stopped、failed、interrupted），运行时含 ticket 及可用的 processed、total、count。{"op":"fine_stop","ticket":"当前任务编号"} 使未提交的任务失效，下一检查点退出。已有任务返回 FINE_BUSY，停止或票据过期返回 FINE_STOPPED。连接中断后先查状态，勿重复提交。旧 analyze 和 submit 等接口不变。
+
+list 可选 external 为 true 时仅返回外部提交的建议，省去自动建议的逐条重定位。timeline document 新增 smooth，表示当前工程是否开启剪口平滑。

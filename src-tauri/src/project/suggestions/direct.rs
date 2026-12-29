@@ -105,7 +105,10 @@ impl Store {
         let job = Job::start(self.connect(false)?)?;
         let doc = Self::manuscript_from(&tx, &snapshot)?;
         tx.commit()?;
-        let mut sequence = snapshot.draft.project_sequence(&snapshot.assets)?.into_owned();
+        let mut sequence = snapshot
+            .draft
+            .project_sequence(&snapshot.assets)?
+            .into_owned();
         let cache = crate::pcm_cache::directory(&self.0);
         job.progress("models", 0, 0, 0)?;
         let mut detector = quiet::Detector::new();
@@ -238,5 +241,37 @@ impl Store {
             result["change"] = written.change.into();
             Ok(result)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stop_invalidates_only_the_current_ticket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("task.sqlite");
+        let open = || Connection::open(&path).unwrap();
+        let job = Job::start(open()).unwrap();
+        assert!(matches!(
+            Job::start(open()),
+            Err(Error {
+                code: "FINE_BUSY",
+                ..
+            })
+        ));
+        let store = Store(path.clone());
+        let read = || store.fine_status(&json!({"op":"fine_status"})).unwrap();
+        job.progress("scan", 128, 256, 3).unwrap();
+        assert_eq!(read()["processed"], 128);
+        let stop = json!({"op":"fine_stop","ticket":job.ticket});
+        assert_eq!(store.fine_status(&stop).unwrap()["phase"], "stopped");
+        let next = Job::start(open()).unwrap();
+        assert!(store.fine_status(&stop).is_err());
+        assert!(job.set(&open(), json!({"phase":"done"}), false).is_err());
+        drop(job);
+        assert_eq!(read()["ticket"], next.ticket);
+        drop(next);
+        assert_eq!(read()["phase"], "failed");
     }
 }
