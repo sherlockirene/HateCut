@@ -7,6 +7,7 @@ use std::{io::Write, path::Path};
 pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
     let command = args.subcommand.as_str();
     Ok(match command {
+        "plan" => store.processing_status()?,
         "handoff" => {
             if args
                 .flags
@@ -121,4 +122,40 @@ pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
         }
         _ => return Err(unknown_command()),
     })
+}
+
+pub(super) fn import_recording(args: &Args) -> Result<Value> {
+    use podcast_desktop_lib::agent;
+    if args.flags.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "--input" | "--output" | "--name" | "--no-speech" | "--processing"
+        )
+    }) {
+        return Err(Error::new(
+            "INVALID_ARGUMENT",
+            "新录音只接受一个输入文件、可选保存位置和名称。",
+        ));
+    }
+    let processing = args
+        .flags
+        .get("--processing")
+        .map(|s| {
+            serde_json::from_str::<Value>(s)
+                .map_err(|_| Error::new("INVALID_ARGUMENT", "请传入处理计划 JSON。"))
+        })
+        .transpose()?;
+    if processing.is_some() && args.flags.contains_key("--no-speech") {
+        return Err(Error::new(
+            "INVALID_ARGUMENT",
+            "处理计划不能与 --no-speech 同时使用。",
+        ));
+    }
+    agent::from_audio_with_plan(
+        Path::new(args.required("--input")?),
+        args.flags.get("--output").map(Path::new),
+        args.flags.get("--name").map(String::as_str),
+        !args.flags.contains_key("--no-speech"),
+        processing,
+    )
 }

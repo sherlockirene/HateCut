@@ -76,7 +76,7 @@ impl Drop for Job {
 }
 
 impl Store {
-    pub(super) fn fine_status(&self, input: &Value) -> Result<Value> {
+    pub(in crate::project) fn fine_status(&self, input: &Value) -> Result<Value> {
         let db = self.connect(false)?;
         if !snapshots::exists(&db, "fine_task")? {
             return Ok(json!({"phase":"idle"}));
@@ -109,6 +109,19 @@ impl Store {
     }
 
     pub(crate) fn prepare_fine(&self, input: Value) -> Result<impl FnOnce() -> Result<Value> + '_> {
+        self.prepare_fine_internal(input, false)
+    }
+    pub(in crate::project) fn prepare_import_fine(
+        &self,
+        input: Value,
+    ) -> Result<impl FnOnce() -> Result<Value> + '_> {
+        self.prepare_fine_internal(input, true)
+    }
+    fn prepare_fine_internal(
+        &self,
+        input: Value,
+        import: bool,
+    ) -> Result<impl FnOnce() -> Result<Value> + '_> {
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
         if req.op != "fine" {
             return Err(invalid());
@@ -255,6 +268,14 @@ impl Store {
                     state.apply(draft);
                     result["revision"] = state.current.revision.into();
                     result["change"] = (state.current.change + 1).into();
+                }
+                if import
+                    && tx.execute(
+                        "UPDATE import_plan SET phase=?1 WHERE expected=?2 AND phase='speech'",
+                        params![if ready { "done" } else { "missing" }, change as i64],
+                    )? != 1
+                {
+                    return Err(stopped());
                 }
                 job.set(tx, result.clone(), false)?;
                 Ok(saved > 0)

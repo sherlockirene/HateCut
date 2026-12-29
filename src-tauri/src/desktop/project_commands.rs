@@ -125,15 +125,20 @@ pub async fn project_create_in(
     append: bool,
     retain_playback: Option<bool>,
     cache_budget_mib: Option<u32>,
+    processing: Option<serde_json::Value>,
 ) -> Result<PathBuf> {
     task(move || {
-        Store::create_with_cache(
+        if let Some(input) = &processing {
+            Store::validate_processing(input.clone())?;
+        }
+        Store::create_staged(
             &folder,
             &title,
             items,
             append,
             retain_playback.unwrap_or(false),
             cache_budget_mib,
+            (true, processing),
         )
     })
     .await

@@ -22,7 +22,10 @@ pub(super) async fn action(
 ) -> Http<Json<Value>> {
     let client = lease::client(&headers, &peer)?;
     let write = match &action {
-        Action::Cues | Action::ReviewDetail { .. } | Action::Issues { limit: 1..=100, .. } => false,
+        Action::Plan
+        | Action::Cues
+        | Action::ReviewDetail { .. }
+        | Action::Issues { limit: 1..=100, .. } => false,
         op if op.needs_edit_lease() => true,
         _ => return Err(StatusCode::BAD_REQUEST.into()),
     };

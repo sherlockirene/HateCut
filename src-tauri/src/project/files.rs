@@ -81,13 +81,22 @@ impl Store {
         retain: bool,
         cache_budget_mib: Option<u32>,
     ) -> Result<PathBuf> {
-        Self::create_staged(parent, title, items, append, retain, cache_budget_mib, true)
+        Self::create_staged(
+            parent,
+            title,
+            items,
+            append,
+            retain,
+            cache_budget_mib,
+            (true, None),
+        )
     }
 
     pub(crate) fn create_single_recording(
         parent: &Path,
         title: &str,
         input: PathBuf,
+        processing: Option<serde_json::Value>,
     ) -> Result<(PathBuf, bool)> {
         let (_, target) = project_location(parent, title.trim())?;
         let result = Self::create_staged(
@@ -101,7 +110,7 @@ impl Store {
             true,
             false,
             None,
-            false,
+            (false, processing),
         );
         match result {
             Ok(path) => Ok((path, false)),
@@ -128,14 +137,14 @@ impl Store {
         }
     }
 
-    fn create_staged(
+    pub(crate) fn create_staged(
         parent: &Path,
         title: &str,
         items: Vec<ImportMedia>,
         append: bool,
         retain: bool,
         cache_budget_mib: Option<u32>,
-        prepare_speech: bool,
+        speech: (bool, Option<serde_json::Value>),
     ) -> Result<PathBuf> {
         let budget = super::retention::budget_mib(cache_budget_mib)?;
         let title = title.trim();
@@ -156,8 +165,15 @@ impl Store {
             let stage = tempfile::tempdir_in(&folder).map_err(io)?;
             let store = Self::create_empty(&stage.path().join("new.podedit"))?;
             store.rename_project(title)?;
-            store.ingest_media_with_speech(items, append, prepare_speech)?;
+            let (prepare, plan) = speech;
+            let active = append && !items.is_empty();
+            store.ingest_media_with_speech(items, append, prepare && plan.is_none())?;
             store.set_initial_cache(retain, budget)?;
+            if let Some(plan) = plan
+                && active
+            {
+                store.install_processing(plan)?;
+            }
             store.save_copy(&output, Some(&folder))?;
             Ok(output)
         })();

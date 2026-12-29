@@ -273,6 +273,15 @@ impl Store {
             return Ok(());
         }
         let queued: bool = db.query_row(&runnable_sql(), [], |row| row.get(0))?;
+        let plan = super::super::processing::read(&db)?;
+        if !queued && until.is_none() && !seam_repair::pending(&db)? {
+            if let Some((revision, change)) = self.finish_import(&db)? {
+                emit(SpeechEvent::TranscriptSaved { revision, change });
+            }
+            if plan.is_some_and(|p| !p.transcribe) {
+                return Ok(());
+            }
+        }
         if !queued
             && (!keep_warm || self.snapshot()?.assets.is_empty())
             && !seam_repair::pending(&db)?
@@ -294,6 +303,16 @@ impl Store {
                 return Err(error);
             }
         };
+        let mut drained = !queued;
+        let configure = |profiles: &mut Profiles| {
+            if let Some(p) = plan {
+                profiles.asr_only |= !p.align;
+                if !p.punctuate {
+                    profiles.punctuate = None;
+                }
+            }
+        };
+        configure(&mut profiles);
         profiles.bind_timings();
         // The project lock is held, and every spawned lane will be joined
         // before this scope ends, even on a failed publication.
@@ -381,6 +400,12 @@ impl Store {
                         _ => {} // still runnable, or no definitive snapshot
                     }
                 }
+                if !queued && !drained && until.is_none() && !seam_repair::pending(&db)? {
+                    drained = true;
+                    if let Some((revision, change)) = self.finish_import(&db)? {
+                        emit(SpeechEvent::TranscriptSaved { revision, change });
+                    }
+                }
                 if !queued && let Some(work) = desktop {
                     work.speech
                         .store(false, std::sync::atomic::Ordering::Release);
@@ -396,6 +421,7 @@ impl Store {
                     )?;
                 if keep_warm
                     && !queued
+                    && !profiles.asr_only
                     && !prewarm_attempted
                     && !profiles.align.missing
                     && alignment.is_none()
@@ -464,7 +490,11 @@ impl Store {
                 },
             );
             // A warm editor worker can outlive component installation.
-            if let Ok(current) = Profiles::load() {
+            drained = false;
+            if let Ok(mut current) = Profiles::load() {
+                if !punctuation_job {
+                    configure(&mut current);
+                }
                 if profiles.punctuate != current.punctuate {
                     punc = None;
                 }

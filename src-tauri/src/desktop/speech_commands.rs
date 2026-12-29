@@ -8,6 +8,7 @@ use tauri::ipc::Channel;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Action {
+    Plan,
     Status,
     Timings,
     Models,
@@ -121,6 +122,7 @@ pub async fn speech_action(
 pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action) -> Result<Value> {
     match action {
         Action::Models => return Store::speech_models(),
+        Action::Plan => return store.processing_status(),
         Action::Status => {}
         Action::Timings => return Ok(crate::speech::timing::snapshot(path)),
         Action::Cues => return Ok(serde_json::to_value(store.speech_cues()?)?),

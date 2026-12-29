@@ -286,7 +286,7 @@ fn configured(store: &Store, require_speech: bool) -> Result<HandoffState> {
     if state != HandoffState::Queued {
         return Ok(state);
     }
-    match Store::speech_handoff_models() {
+    match store.speech_handoff_models() {
         Ok(()) => Ok(state),
         Err(error)
             if matches!(
@@ -316,6 +316,19 @@ pub fn from_audio(
     name: Option<&str>,
     transcribe: bool,
 ) -> Result<Value> {
+    from_audio_with_plan(input, output, name, transcribe, None)
+}
+pub fn from_audio_with_plan(
+    input: &Path,
+    output: Option<&Path>,
+    name: Option<&str>,
+    transcribe: bool,
+    processing: Option<Value>,
+) -> Result<Value> {
+    let transcribe = match &processing {
+        Some(p) => Store::validate_processing(p.clone())?,
+        None => transcribe,
+    };
     let input = input
         .canonicalize()
         .map_err(|_| Error::new("MEDIA_NOT_FOUND", "找不到指定的本地录音。"))?;
@@ -334,7 +347,7 @@ pub fn from_audio(
     let creating = (!directory.exists())
         .then(|| super::work::Task::start("preparing"))
         .flatten();
-    let created = Store::create_single_recording(&root, title, input.clone());
+    let created = Store::create_single_recording(&root, title, input.clone(), processing.clone());
     if let Some(task) = creating {
         task.finish(
             if created.is_ok() {
@@ -346,6 +359,15 @@ pub fn from_audio(
         );
     }
     let (path, reused) = created?;
+    if let Some(input) = processing {
+        let store = Store::open(&path)?;
+        if reused && store.processing_status()?["plan"] != input {
+            return Err(Error::new(
+                "VERSION_CONFLICT",
+                "已有工程的处理计划不同，请更换项目名称。",
+            ));
+        }
+    }
     let request = Request {
         project_id: identity(&path)?,
         path,
@@ -530,7 +552,7 @@ pub(crate) fn start_background(path: &Path, project_id: &str) -> Result<()> {
     };
     let store = request.store()?;
     if checked_state(&store)? == HandoffState::Queued {
-        Store::speech_handoff_models()?;
+        store.speech_handoff_models()?;
         if let Some(work) = background::handoff(path, "main")? {
             let journal = work.clone();
             store.speech_run_with_events(&work, move |event| {

@@ -73,7 +73,7 @@ impl Args {
                 | "--keep-streams" | "--word" | "--cursor" | "--section" | "--mark"
                 | "--emotion" | "--type" | "--origin" | "--text" | "--apply-plan"
                 | "--operation-id" | "--after" | "--id" | "--cue" | "--stage" | "--state"
-                | "--thread" | "--name" => {
+                | "--thread" | "--name" | "--processing" => {
                     let value = items
                         .next()
                         .filter(|value| !value.starts_with("--"))
@@ -167,6 +167,12 @@ fn unknown_command() -> Error {
 
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
+    if args.flags.contains_key("--processing") && action != ("project", "from-audio") {
+        return Err(Error::new(
+            "INVALID_ARGUMENT",
+            "--processing 仅用于 project from-audio。",
+        ));
+    }
     if args.command == "remote" {
         return remote::run(args);
     }
@@ -312,23 +318,7 @@ fn run(args: Args) -> Result<Value> {
         ))?)?);
     }
     if action == ("project", "from-audio") {
-        if args.flags.keys().any(|key| {
-            !matches!(
-                key.as_str(),
-                "--input" | "--output" | "--name" | "--no-speech"
-            )
-        }) {
-            return Err(Error::new(
-                "INVALID_ARGUMENT",
-                "新录音只接受一个输入文件、可选保存位置和名称。",
-            ));
-        }
-        return agent::prepare_recording(
-            Path::new(args.required("--input")?),
-            args.flags.get("--output").map(Path::new),
-            args.flags.get("--name").map(String::as_str),
-            !args.flags.contains_key("--no-speech"),
-        );
+        return speech::import_recording(&args);
     }
     if action == ("project", "create")
         && (args.flags.contains_key("--output") || args.flags.contains_key("--name"))

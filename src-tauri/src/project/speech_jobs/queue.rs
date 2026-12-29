@@ -26,6 +26,10 @@ pub(super) fn enqueue_refinement(db: &Connection, chunk: &Chunk, words: Vec<Word
 
 impl Store {
     pub fn speech_prepare(&self) -> Result<()> {
+        let plan = super::super::processing::read(&self.connect(false)?)?;
+        if plan.is_some_and(|p| !p.transcribe) {
+            return Ok(());
+        }
         let snapshot = self.snapshot()?;
         // Save As produces a self-contained DELETE-mode file. Resume concurrent
         // reads and writes before launching background processing on that copy.
@@ -49,7 +53,8 @@ impl Store {
             ));
         }
         let mut first_error = None;
-        let punctuation = Profiles::load().is_ok_and(|p| p.punctuate.is_some());
+        let punctuation = plan.is_none_or(|p| p.punctuate)
+            && Profiles::load().is_ok_and(|p| p.punctuate.is_some());
         for (asset, stream) in targets {
             if let Err(error) = self.speech_enqueue(asset, stream).and_then(|()| {
                 if punctuation {
@@ -102,7 +107,9 @@ impl Store {
         }
         let mut added_asr = false;
         if !annotate && asset.aligned_streams.contains(&stream) {
-            if Profiles::load().is_ok_and(|p| p.asr_only) {
+            if super::super::processing::read(&tx)?.is_some_and(|p| !p.align)
+                || Profiles::load().is_ok_and(|p| p.asr_only)
+            {
                 return Ok(());
             }
             let doc = Self::read_track_document(&tx, id, stream)?;

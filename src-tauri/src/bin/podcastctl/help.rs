@@ -38,7 +38,8 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   project delete-file --apply             旧命令，永久删除单个项目文件，不删除所在文件夹
   project relink --input FOLDER
   project rename --text NAME
-  project from-audio --input AUDIO [--output DIRECTORY] [--name TITLE] [--no-speech]
+  project from-audio --input AUDIO [--output DIRECTORY] [--name TITLE] [--no-speech | --processing JSON]
+  speech plan --project FILE
       准备一段本地录音。默认只取主音轨，交给桌面打开并转写。
       desktop.delivery 表示交接状态，projectOpened 为 true 才确认桌面已打开。
   project ingest --input items.json [--apply] [--no-speech]  register referenced media (apply also appends)

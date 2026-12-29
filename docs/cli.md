@@ -701,3 +701,14 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 并行调用 {"op":"fine_status"} 读取最近任务 phase（idle、prepare、models、model、scan、traces、saving、done、stopped、failed、interrupted），运行时含 ticket 及可用的 processed、total、count。{"op":"fine_stop","ticket":"当前任务编号"} 使未提交的任务失效，下一检查点退出。已有任务返回 FINE_BUSY，停止或票据过期返回 FINE_STOPPED。连接中断后先查状态，勿重复提交。旧 analyze 和 submit 等接口不变。
 
 list 可选 external 为 true 时仅返回外部提交的建议，省去自动建议的逐条重定位。timeline document 新增 smooth，表示当前工程是否开启剪口平滑。
+
+### 新建录音的处理计划
+
+`project from-audio` 可选 `--processing JSON`，与 `--no-speech` 互斥。省略时保持原有 Codex 交接。七个布尔字段依次控制转写、标点、字级对齐、口癖、重复、长停顿和口癖模型辅助。标点和对齐依赖转写，后三种剪辑依赖对齐，增强依赖口癖。不符合依赖返回 INVALID_ARGUMENT。重用同名项目时不覆盖既有计划，计划不同返回 VERSION_CONFLICT。
+
+```sh
+podcastctl project from-audio --input talk.wav --processing '{"transcribe":true,"punctuate":true,"align":true,"fillers":true,"repeats":true,"pauses":true,"enhance":true}'
+podcastctl --project talk.podedit speech plan
+```
+
+`speech plan` 查询 phase、plan、jobs 和 fine。旧项目仅返回 legacy 阶段。off 表示不自动处理，speech 表示语音及后续精剪待完成，具体暂停、失败和精剪进度见 jobs 和 fine。done 表示已完成，edited、multitrack、stopped、missing、failed 分别表示编辑冲突、多轨限制、停止、缺少组件及精剪失败。沿用 speech run、pause、resume、retry-failed 和 document suggestions 的 fine_stop。完成后不会再次自动落剪。

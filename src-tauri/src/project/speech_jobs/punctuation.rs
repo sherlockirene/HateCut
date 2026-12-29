@@ -267,7 +267,7 @@ impl Store {
         let mut updated = Vec::new();
         let mut stale = false;
         let mut changed = false;
-        let snapshot = self.write_transaction(|state, tx| {
+        let snapshot = self.publish_speech(|state, tx| {
             let running = tx.query_row(
                 "SELECT status='running' FROM speech_chunks WHERE id=?1",
                 [chunk.id],

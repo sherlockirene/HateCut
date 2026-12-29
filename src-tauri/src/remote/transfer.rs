@@ -204,6 +204,13 @@ pub(super) async fn upload(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let processing = headers
+        .get("x-processing")
+        .map(|h| serde_json::from_slice::<serde_json::Value>(h.as_bytes()).map_err(|_| INVALID))
+        .transpose()?;
+    if let Some(input) = &processing {
+        Store::validate_processing(input.clone()).map_err(|_| INVALID)?;
+    }
     let reservation = match upload_receipt::reserve(&s, &headers, &device.id) {
         Ok(Outcome::Start(ticket)) => ticket,
         other => {
@@ -264,8 +271,8 @@ pub(super) async fn upload(
         if !device.valid() || !original.valid() {
             return Err(StatusCode::GONE.into());
         }
-        let (path, _) =
-            Store::create_single_recording(folder.path(), &title, file).map_err(|_| INVALID)?;
+        let (path, _) = Store::create_single_recording(folder.path(), &title, file, processing)
+            .map_err(|_| INVALID)?;
         let access = original.project(path, true).map_err(|_| IO)?;
         // Finish registration even if the response socket disappeared during creation.
         let mut children = original.child.lock().unwrap();
@@ -298,7 +305,7 @@ pub(super) async fn run_speech(new: Shared, mut prepare: bool) {
                 let store = Store::open(&worker.path)?;
                 // Only a new upload needs an initial project-wide enqueue.
                 if prepare {
-                    Store::speech_handoff_models()?;
+                    store.speech_handoff_models()?;
                     store.speech_prepare()?;
                 }
                 store.speech_run()

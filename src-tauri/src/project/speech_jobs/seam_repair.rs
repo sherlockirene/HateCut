@@ -269,7 +269,7 @@ impl Store {
             return Ok(false);
         }
         let mut saved = false;
-        let snapshot = self.write_transaction(|state, tx| {
+        let snapshot = self.publish_speech(|state, tx| {
             let valid = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM speech_asr_conflicts f JOIN speech_chunks c ON c.id=f.chunk
                  WHERE f.chunk=?1 AND f.cue=?2 AND f.candidate=?3 AND c.status='review')",

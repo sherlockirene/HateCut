@@ -146,7 +146,7 @@ impl Store {
         } = output;
         let planned = version != 0;
         let mut changed = false;
-        let snapshot = self.write_transaction(|state, tx| {
+        let snapshot = self.publish_speech(|state, tx| {
             let running: bool = tx.query_row(
                 "SELECT status='running' FROM speech_chunks WHERE id=?1",
                 [chunk.id],
@@ -338,7 +338,7 @@ impl Store {
         }
         let cues = &pending;
         let mut published = false;
-        let snapshot = self.write_transaction(|state, tx| {
+        let snapshot = self.publish_speech(|state, tx| {
             let running: bool = tx.query_row(
                 "SELECT status='running' FROM speech_chunks WHERE id=?1",
                 [chunk.id],

@@ -197,7 +197,8 @@ impl Store {
                     pipe.prepare(self, db, &asset, chunk, profiles, vad);
                     // Start loading the one alignment model during the first ASR.
                     // No input is sent until a real cue has been published.
-                    if alignment.is_none()
+                    if !profiles.asr_only
+                        && alignment.is_none()
                         && !asset.aligned_streams.contains(&chunk.stream)
                         && !crate::pcm_cache::urgent(cache)
                     {

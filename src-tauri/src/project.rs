@@ -13,6 +13,7 @@ pub(crate) mod legacy;
 mod manuscript;
 mod manuscript_changes;
 pub(crate) mod model;
+mod processing;
 pub(crate) mod render;
 mod restore_alignment;
 pub(crate) mod retention;

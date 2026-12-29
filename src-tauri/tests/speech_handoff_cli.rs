@@ -193,3 +193,44 @@ fn single_audio_intake_keeps_only_primary_mix_and_reuses_the_same_project() {
         "PROJECT_FOLDER_EXISTS"
     );
 }
+
+#[test]
+fn custom_processing_is_persistent_and_does_not_override_reused_projects() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let audio = home.join("plan.wav");
+    assert!(
+        Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "sine=duration=0.25"])
+            .arg(&audio)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut plan = json!({"transcribe":false,"align":false,"punctuate":false,"fillers":false,"pauses":false,"enhance":false,"repeats":false});
+    let create = |input: &Value| {
+        cli(
+            &home,
+            &[
+                "project",
+                "from-audio",
+                "--input",
+                audio.to_str().unwrap(),
+                "--processing",
+                &input.to_string(),
+            ],
+        )
+    };
+    let first = create(&plan);
+    let path = first["result"]["path"].as_str().unwrap();
+    let speech = |op| cli(&home, &["--project", path, "speech", op])["result"].clone();
+    assert_eq!(speech("plan")["plan"], plan);
+    speech("prepare");
+    assert_eq!(speech("status"), json!([]));
+    assert_eq!(create(&plan)["result"]["reused"], true);
+    plan["align"] = true.into();
+    assert_eq!(create(&plan)["error"]["code"], "INVALID_ARGUMENT");
+    plan["transcribe"] = true.into();
+    assert_eq!(create(&plan)["error"]["code"], "VERSION_CONFLICT");
+    assert_eq!(speech("plan")["phase"], "off");
+}

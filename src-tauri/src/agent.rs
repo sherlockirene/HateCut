@@ -28,7 +28,9 @@ pub(crate) mod speech_handoff;
 #[cfg(any(windows, test))]
 pub(crate) mod windows_bundle;
 pub use skill_version::{RestoredSkill, SkillVersion, open_skill, restore_skill, skill_status};
-pub use speech_handoff::{from_audio as prepare_recording, handoff as request_speech_handoff};
+pub use speech_handoff::{
+    from_audio as prepare_recording, from_audio_with_plan, handoff as request_speech_handoff,
+};
 pub mod debug;
 #[cfg(all(target_os = "macos", debug_assertions))]
 pub mod demo;
