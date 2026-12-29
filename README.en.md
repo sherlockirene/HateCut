@@ -2,9 +2,7 @@
 
 [简体中文](README.md) · [**Download for Windows or macOS**](https://github.com/sherlockirene/HateCut/releases/latest) · [Try the sample interview](#try-the-sample)
 
-**Delete a sentence from the transcript and it’s cut from the edited audio.**
-
-Did the host stop halfway through a question and start over? Delete the false start and press play to hear the cut:
+**Stop hunting through the waveform for “let me try that again.” Edit your podcast like a draft: cut the false starts, move the best answer to the opening, and press play to hear the result.**
 
 > ~~So the first time, how did you… Let me start over.~~ What did you hear?
 

@@ -2,9 +2,7 @@
 
 [English](README.en.md) · [**下载 Windows / macOS 桌面版**](https://github.com/sherlockirene/HateCut/releases/latest) · [跟着示例剪一次](docs/first-edit.md)
 
-**在文稿里删掉一句话，剪出来的音频就少了这一句。**
-
-主持人问到一半，决定重新问一遍？把没说完的半句划掉，按播放就能听到改动：
+**别在波形里找那句「我重说」了。像改稿一样剪播客：删掉口误，把精彩的回答挪到开头，改完就能听。**
 
 > ~~那你第一次是怎么……我重新问。~~ 你当时听见了什么？
 
