@@ -144,6 +144,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             remote::remote_addresses,
             components::cloudflare::cloudflare_component,
+            components::cloudflare::cloudflare_progress,
             remote::remote_start,
             remote::remote_stop,
             remote::remote_status,

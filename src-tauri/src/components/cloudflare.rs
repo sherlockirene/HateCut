@@ -3,6 +3,30 @@ use super::*;
 use crate::storage::check;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+static CURRENT: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+pub(crate) struct Activity {
+    quick: bool,
+}
+impl Activity {
+    pub(crate) fn phase(&self, phase: &str) {
+        self.report(phase, 0, 0);
+    }
+    fn report(&self, phase: &str, received: u64, speed: u64) {
+        *CURRENT.lock().unwrap() = Some(
+            json!({"phase":phase,"received":received,"total":PACKAGE.1,"speed":speed,"quick":self.quick}),
+        );
+    }
+}
+impl Drop for Activity {
+    fn drop(&mut self) {
+        *CURRENT.lock().unwrap() = None;
+    }
+}
+#[tauri::command]
+pub fn cloudflare_progress() -> Option<Value> {
+    CURRENT.lock().unwrap().clone()
+}
+
 const VERSION: &str = "2026.12.2";
 const PACKAGE: (&str, u64, &str, &str) = if cfg!(windows) {
     (
@@ -47,7 +71,7 @@ fn verify(file: &Path) -> Result<bool> {
     Ok(file.is_file() && digest(file)? == PACKAGE.3)
 }
 
-fn install(file: &Path, cancel: &AtomicBool) -> Result<()> {
+fn install(file: &Path, cancel: &AtomicBool, activity: &Activity) -> Result<()> {
     let dir = file.parent().ok_or_else(invalid)?;
     let tmp = tempfile::tempdir_in(dir).map_err(io)?;
     let archive = tmp.path().join(if cfg!(windows) {
@@ -57,6 +81,8 @@ fn install(file: &Path, cancel: &AtomicBool) -> Result<()> {
     });
     let (name, bytes, hash, _) = PACKAGE;
     let mut curl = github::system_curl()?;
+    let started = std::time::Instant::now();
+    activity.phase("download");
     let mut child = curl
         .current_dir(tmp.path())
         .args([
@@ -106,8 +132,15 @@ fn install(file: &Path, cancel: &AtomicBool) -> Result<()> {
             }
             break;
         }
+        let received = size(&archive);
+        activity.report(
+            "download",
+            received,
+            (received as f64 / started.elapsed().as_secs_f64().max(0.1)) as u64,
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
+    activity.phase("verify");
     if size(&archive) != bytes || digest(&archive)? != hash {
         return Err(Error::new("TUNNEL_DIGEST", "网络组件校验失败，未安装。"));
     }
@@ -156,13 +189,15 @@ fn install(file: &Path, cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn prepare(cancel: &AtomicBool) -> Result<(PathBuf, File)> {
+pub(crate) fn prepare(cancel: &AtomicBool, quick: bool) -> Result<(PathBuf, Activity, File)> {
     let file = path()?;
     let lock = exclusive(&file)?;
+    let activity = Activity { quick };
+    activity.phase("check");
     if !verify(&file)? {
-        install(&file, cancel)?;
+        install(&file, cancel, &activity)?;
     }
-    Ok((file, lock))
+    Ok((file, activity, lock))
 }
 
 fn exclusive(file: &Path) -> Result<File> {
@@ -188,7 +223,7 @@ pub fn action(op: &str) -> Result<Value> {
     match op {
         "status" => {}
         "install" => {
-            prepare(&AtomicBool::new(false))?;
+            prepare(&AtomicBool::new(false), false)?;
         }
         "remove" => {
             let _lock = exclusive(&file)?;

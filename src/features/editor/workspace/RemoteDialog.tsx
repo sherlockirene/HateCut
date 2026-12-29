@@ -4,6 +4,7 @@ import { readRecentProjects, sourcePrefix } from "../../projects/recent/recentPr
 import { projectName } from "../../projects/projectFiles";
 import { writeClipboardText } from "../../../platform/nativeEditorHandoff";
 import { remoteAddresses } from "../../../platform/nativeRemote";
+import { NetworkProgress } from "../../components/NetworkProgress";
 import { EditLease } from "./EditLease";
 import { previousOptions, useRemoteSharing } from "./useRemoteSharing";
 import "./RemoteDialog.css";
@@ -76,7 +77,7 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
   return <>
     {path && link?.paired && !expired && shared.includes(path) && <EditLease path={path} />}
     <button type="button" title={titles[state]} aria-label="网页访问" aria-description={titles[state]}
-      aria-haspopup="dialog" data-sharing={state} className="editor-icon remote-trigger" onClick={open}>
+      aria-haspopup="dialog" data-sharing={connecting ? "waiting" : state} className="editor-icon remote-trigger" onClick={open}>
       <MonitorSmartphone size={17} aria-hidden />
     </button>
     <dialog ref={dialog} className="remote-dialog" aria-label="网页访问">
@@ -86,7 +87,8 @@ export function RemoteDialog({ path, onChange, onOpen }: Props) {
       {connecting ? <section className="remote-hero" role="status">
         <RefreshCw size={28} aria-hidden />
         <h3>正在开启外网访问</h3>
-        <p>首次使用会下载并校验 cloudflared，然后检查公网连接。可以关闭窗口，稍后回来扫码。</p>
+        <NetworkProgress />
+        <button className="remote-primary" onClick={() => dialog.current?.close()}>后台继续</button>
         <button className="remote-stop" onClick={() => change()}>取消连接</button>
       </section> : !link || !previous ? <>
         <p>在手机或另一台电脑上继续剪辑</p>

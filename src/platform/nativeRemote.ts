@@ -28,3 +28,11 @@ export async function editLease(path: string, action: "check" | "take" | "releas
   if (remote) return (await request(path, "lease", action, AbortSignal.timeout(4500))).text();
   return invoke<string>("remote_lease", { path, action });
 }
+
+export type NetworkActivity = {
+  phase: "check" | "download" | "verify" | "register" | "probe" | "retry";
+  total: number; received: number; speed: number; quick: boolean;
+};
+export function networkProgress() {
+  return invoke<NetworkActivity | null>("cloudflare_progress");
+}

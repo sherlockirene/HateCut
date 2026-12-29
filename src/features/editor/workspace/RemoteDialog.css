@@ -126,3 +126,6 @@ dialog.remote-dialog .remote-stop:hover:enabled { background: var(--confirmation
 }
 
 .remote-dialog .remote-network p { margin: 6px 0 0; }
+
+.network-progress { display: grid; gap: 6px; width: 100%; margin: 10px 0; }
+.network-progress progress { width: 100%; accent-color: var(--accent-text); }

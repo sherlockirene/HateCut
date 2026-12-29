@@ -18,6 +18,9 @@ export function previousOptions(link: RemoteLink): SharingOptions {
   };
 }
 
+// The dialog can move between home and editor while the native command is pending.
+let pendingQuick: Promise<RemoteLink> | undefined;
+
 export function useRemoteSharing(onChange: () => Promise<void>) {
   const [link, setLink] = useState<RemoteLink | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -39,7 +42,16 @@ export function useRemoteSharing(onChange: () => Promise<void>) {
       checking = true;
       const version = generation.current;
       try {
-        const next = await remoteStatus();
+        let next: RemoteLink | null;
+        const pending = pendingQuick;
+        if (pending) {
+          setConnecting(true);
+          try { next = await pending; }
+          catch (e) {
+            if (alive && version === generation.current) setError((e as Error)?.message || "外网启动失败");
+            return;
+          } finally { if (alive && version === generation.current) setConnecting(false); }
+        } else next = await remoteStatus();
         if (!alive || version !== generation.current) return;
 
         setLink(old => next ?? (old && { ...old, remaining: 0, online: false }));
@@ -74,13 +86,18 @@ export function useRemoteSharing(onChange: () => Promise<void>) {
     setError("");
     try {
       if (link || connecting) {
+        pendingQuick = undefined;
         await stopRemote();
         if (request !== generation.current) return;
         setLink(options && link ? { ...link, remaining: 0, online: false } : null);
       }
       if (options) {
         const { path, projects, lan, tunnel, address } = options;
-        const next = await startRemote(path, lan, tunnel, address, projects, options.quick);
+        const start = startRemote(path, lan, tunnel, address, projects, options.quick);
+        if (options.quick) pendingQuick = start;
+        let next: RemoteLink;
+        try { next = await start; }
+        finally { if (pendingQuick === start) pendingQuick = undefined; }
         if (request !== generation.current) return;
         setLink(next);
       }

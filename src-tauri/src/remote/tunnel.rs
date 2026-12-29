@@ -49,7 +49,8 @@ struct Session {
 }
 
 fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Session)> {
-    let (exe, lock) = crate::components::cloudflare::prepare(cancel)?;
+    let (exe, activity, lock) = crate::components::cloudflare::prepare(cancel, true)?;
+    activity.phase("register");
     if cancel.load(Ordering::Acquire) {
         return Err(failure("已取消连接。"));
     }
@@ -76,6 +77,7 @@ fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Se
             && let Some(base) = &address
             && Instant::now() >= next
         {
+            activity.phase(if misses == 0 { "probe" } else { "retry" });
             if probe(base, expected) {
                 return Ok((
                     base.clone(),
@@ -92,6 +94,7 @@ fn connect(port: u16, expected: &str, cancel: &AtomicBool) -> Result<(String, Se
                 && start.elapsed() < Duration::from_secs(35)
                 && !cancel.load(Ordering::Acquire)
             {
+                activity.phase("retry");
                 drop(process);
                 address = None;
                 registered = false;
