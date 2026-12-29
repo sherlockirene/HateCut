@@ -1,0 +1,124 @@
+// Run with a development CLI borrowing installed native models.
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+
+const cli=process.argv[2]??"src-tauri/target/debug/podcastctl";
+const dir=mkdtempSync(join(tmpdir(),"hc-auto-"));
+const project=join(dir,"a.podedit");
+const run=(...args)=>JSON.parse(execFileSync(cli,["--project",project,...args],{timeout:240000})).result;
+const file=join(dir,"input.json");
+const doc=()=>run("timeline","document");
+const list=()=>run("document","suggestions");
+const act=input=>{
+  writeFileSync(file,JSON.stringify(input));
+  return run("document","suggestions","--input",file);
+};
+const wav=name=>{
+  const output=join(dir,name+".wav");
+  run("timeline","export","--base-revision",String(list().revision),"--output",output);
+  return readFileSync(output);
+};
+try {
+  const input=join(dir,"test.wav"),subtitle=join(dir,"test.srt");
+  if(process.env.HATECUT_TEST_EDGE){
+    // Delay the first tone's tail 400 ms beyond its transcript boundary.
+    execFileSync("ffmpeg",["-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration=5:sample_rate=48000","-af","volume=0:enable='between(t,1.4,4)'",input]);
+    writeFileSync(subtitle,"1\n00:00:00,000 --> 00:00:01,000\n我\n\n2\n00:00:04,000 --> 00:00:05,000\n好\n");
+    writeFileSync(file,JSON.stringify([{input,subtitle}]));
+    run("project","create");
+    run("project","ingest","--apply","--no-speech","--input",file);
+    const {revision,change}=list();
+    const raw=wav("input");
+    const result=act({op:"analyze",automatic:true,revision,change});
+    assert.equal(result.alignmentChecks,1);
+    const after=wav("protected");
+    assert(raw.subarray(raw.indexOf("data")+8,raw.indexOf("data")+8+48000*4*1.4)
+      .equals(after.subarray(after.indexOf("data")+8,after.indexOf("data")+8+48000*4*1.4)));
+    console.log("400 毫秒尾音冲突局部对齐",result);
+  }else if(process.env.HATECUT_TEST_SPEECH){
+    execFileSync("ffmpeg",["-loglevel","error","-i",process.env.HATECUT_TEST_SPEECH,"-filter_complex",
+      "[0:a]asplit=2[a][b];[a]atrim=end=9.05,asetpts=PTS-STARTPTS,apad=pad_dur=3[x];[b]atrim=start=9.05:end=19,asetpts=PTS-STARTPTS[y];[x][y]concat=n=2:v=0:a=1[out]","-map","[out]",input]);
+    writeFileSync(file,JSON.stringify([{input}]));
+    run("project","create");
+    run("project","ingest","--apply","--input",file);
+    run("speech","run");
+    const before=doc(),raw=wav("original");
+    assert(before.words.some(w=>w.characterTimed),JSON.stringify(before.words.slice(0,1)));
+    const {revision,change}=list();
+    const result=act({op:"analyze",automatic:true,revision,change});
+    console.log("真人录音",before.words.length,result);
+    assert(result.appliedCount>0);
+    const after=doc(),out=wav("edited");
+    assert.equal(after.words.length,before.words.length);
+    const stride=(raw.length-raw.indexOf("data")-8)/before.timeline.sampleCount;
+    assert(Number.isInteger(stride));
+    for(const [i,w] of after.words.entries()){
+      const prior=before.words[i];
+      for(const k of ["id","sourceStartFrame","sourceEndFrame","text","characterTimed"])assert.equal(w[k],prior[k]);
+      const at=(b,f)=>b.indexOf("data")+8+f*stride;
+      assert(raw.subarray(at(raw,prior.startFrame),at(raw,prior.endFrame)).equals(out.subarray(at(out,w.startFrame),at(out,w.endFrame))));
+    }
+    run("edit","undo","--base-revision",String(result.revision));
+    assert.deepEqual(doc().words,before.words);
+    assert(wav("undo").equals(raw));
+    console.log("原生转写、对齐、精剪、逐字音频及撤销通过");
+  }else{
+  const n=102;
+  const stamp=n=>new Date(n*1000).toISOString().slice(11,23).replace(".",",");
+  execFileSync("ffmpeg",["-loglevel","error","-f","lavfi","-i","sine=frequency=440:duration="+(3*n)+":sample_rate=48000","-af","volume=0:enable='gt(mod(t,3),1)'",input]);
+  writeFileSync(subtitle,Array.from({length:n},(_,i)=>[i+1,stamp(3*i)+" --> "+stamp(3*i+1),String.fromCodePoint(0x4e00+i)].join("\n")).join("\n\n")+"\n");
+  writeFileSync(file,JSON.stringify([{input,subtitle}]));
+  run("project","create");
+  run("project","ingest","--apply","--no-speech","--input",file);
+  const before=doc(),raw=wav("before");
+  const {revision,change}=list();
+  const request={op:"analyze",revision,change,automatic:true};
+  const result=act(request);
+  assert.equal(result.vadReady,true);
+  assert.equal(result.appliedCount,n-1);
+  assert.equal(result.savedMs,(n-1)*1300);
+  const after=doc();
+  assert.equal(after.timeline.sampleCount,before.timeline.sampleCount-result.savedMs*48);
+  assert.equal(after.words.length,n);
+  for(const [i,w] of after.words.entries()){
+    assert.equal(w.startFrame,i*1700*48);
+    assert.equal(w.endFrame,w.startFrame+48000);
+    for(const k of ["id","wordId","sourceId","sourceStartFrame","sourceEndFrame","text"])
+      assert.equal(w[k],before.words[i][k]);
+  }
+  const edited=wav("auto");
+  const stride=(raw.length-raw.indexOf("data")-8)/before.timeline.sampleCount;
+  assert(Number.isInteger(stride));
+  for(let i=0;i<n;i++){
+    const original=raw.indexOf("data")+8+stride*i*3*48000;
+    const start=edited.indexOf("data")+8+stride*i*1700*48;
+    assert(edited.subarray(start,start+stride*48000).equals(raw.subarray(original,original+stride*48000)));
+  }
+  assert.throws(()=>act(request));
+  const smooth=act({op:"smooth",enabled:true,revision:result.revision,change:result.change});
+  assert.deepEqual(doc().words,after.words);
+  run("edit","undo","--base-revision",String(smooth.revision));
+  assert(wav("unsmooth").equals(edited));
+  const edit=op=>{
+    writeFileSync(file,JSON.stringify(op));
+    run("timeline","edit","--base-revision",String(list().revision),"--input",file);
+  };
+  const w=after.words[60];
+  edit({op:"delete_ranges",ranges:[{start:w.startFrame,end:w.endFrame}]});
+  const deleted=doc();
+  assert.equal(deleted.words.length,n-1);
+  const old=new Set(after.editTraces.map(t=>t.deleteId));
+  const trace=deleted.editTraces.find(t=>t.deleteId&&!old.has(t.deleteId));
+  edit({op:"restore_delete",deleteId:trace.deleteId});
+  assert.equal(doc().words.length,n);
+  assert(wav("restored").equals(edited));
+  for(let i=0;i<2;i++)run("edit","undo","--base-revision",String(list().revision));
+  run("edit","undo","--base-revision",String(list().revision));
+  assert.deepEqual(doc().words,before.words);
+  assert(wav("undo").equals(raw));
+  console.log("101 处原生 VAD 停顿、逐字 PCM、旧版本拒绝、整批撤销通过");
+  }
+} finally {rmSync(dir,{recursive:true,force:true});}

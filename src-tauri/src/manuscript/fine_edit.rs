@@ -66,15 +66,12 @@ impl Manuscript {
         &self,
         min_ms: u64,
         keep_ms: u64,
-        mut quiet: impl FnMut(&str, u64, u64) -> Result<bool>,
+        mut quiet: impl FnMut(&Word, &Word, u64) -> Result<Option<u64>>,
     ) -> Result<Vec<(&'static str, PatchOperation)>> {
         let mut rows = Vec::new();
-        let mut probes = 0;
+
         let mut skip = 0;
         for (i, w) in self.words.iter().enumerate() {
-            if rows.len() >= 100 {
-                break;
-            }
             if w.partial || w.text.is_empty() || w.end_frame <= w.start_frame {
                 continue;
             }
@@ -134,19 +131,15 @@ impl Manuscript {
             }
             let Some(right) = next else { continue };
             let gap = right.start_frame.saturating_sub(w.end_frame);
-            if probes >= 100 || gap < min_ms * 48 || gap > 20 * RATE || !continuous(w, right) {
+            if gap < min_ms * 48 || gap > 20 * RATE || !continuous(w, right) {
                 continue;
             }
             let Some(at) = self.anchor_for(i, 2) else {
                 continue;
             };
             let keep = keep_ms * 48;
-            probes += 1;
-            if quiet(
-                &w.source_id,
-                w.source_end_frame + keep / 2,
-                right.source_start_frame - (keep - keep / 2),
-            )? {
+
+            if let Some(keep) = quiet(w, right, keep)? {
                 rows.push((
                     "pause",
                     PatchOperation::Pause {
@@ -156,7 +149,7 @@ impl Manuscript {
                         reason: Some(format!(
                             "停顿 {} 毫秒，保留 {} 毫秒。请试听确认节奏。",
                             gap / 48,
-                            keep_ms
+                            keep.div_ceil(48)
                         )),
                     },
                 ));

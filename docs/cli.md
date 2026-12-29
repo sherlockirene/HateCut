@@ -678,4 +678,14 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 {"op":"smooth","revision":3,"change":9,"enabled":true}
 ```
 
-analyze 仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。每轮最多检查 100 个候选间隔、生成 100 条建议。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
+analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。全稿扫描，手动批次最多 100 项。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
+
+### 一键精剪
+
+`document suggestions --input request.json` 复用分析入口。
+
+```json
+{"op":"analyze","revision":3,"change":9,"style":"natural","automatic":true,"fillers":false,"repeats":false}
+```
+
+仅显式传入 automatic 为 true 才会自动应用。默认只压缩通过能量和原生 VAD 检查的停顿。fillers 和 repeats 分别允许删除具有完整字级定位的语气词和重复起句。未配置原生模型时只生成待审建议。返回局部校准尝试次数 alignmentChecks、vadReady、appliedCount、savedMs 及最新 revision、change。count 是新增建议数，可能包括已自动应用项。成功后可用 edit undo 整批撤销。断线或版本冲突时先读取工程和处理记录，不能直接重放。若提交前出错，可保留生成的建议，不会提交半批音频。

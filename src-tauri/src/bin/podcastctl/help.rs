@@ -234,7 +234,7 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document suggestions",
-        "无参数列出建议。analyze 按 style natural、compact 或 custom（minMs、keepMs）生成候选。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
+        "无参数列出建议。analyze 按 style natural、compact 或 custom（minMs、keepMs）生成候选。automatic=true 时一键压缩安全停顿，可用 fillers、repeats 开启删词。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
     ),
     (
         "document patch",

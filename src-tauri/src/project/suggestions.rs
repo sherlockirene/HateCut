@@ -21,6 +21,9 @@ struct Request {
     ids: Option<Vec<i64>>,
     plan: Option<String>,
     enabled: Option<bool>,
+    automatic: Option<bool>,
+    fillers: Option<bool>,
+    repeats: Option<bool>,
     style: Option<String>,
     #[serde(rename = "minMs")]
     min_ms: Option<u64>,
@@ -158,7 +161,7 @@ impl Store {
             return self.prepare_analysis(input)?();
         }
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
-        self.review_request(req, output, false)
+        self.review_request(req, output, None)
     }
     // Decode and run VAD outside the database transaction and the device lease.
     // The caller reacquires the lease before saving, then we recheck the version.
@@ -196,16 +199,18 @@ impl Store {
         let cache = crate::pcm_cache::directory(&self.0);
         let mut detector = super::speech_jobs::quiet::Detector::new();
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
-        let candidates = doc.fine_edit(min, keep, |source, start, end| {
-            let Some(asset) = snapshot.assets.iter().find(|a| a.id == source) else {
-                return Ok(false);
+        let candidates = doc.fine_edit(min, keep, |left, right, keep| {
+            let Some(asset) = snapshot.assets.iter().find(|a| a.id == left.source_id) else {
+                return Ok(None);
             };
             if asset.media.tracks.len() != 1 || !sequence.mutes.is_empty() {
-                return Ok(false);
+                return Ok(None);
             }
-            detector.quiet(&cache, asset, start, end)
+            detector.pause(&cache, asset, left, right, keep)
         })?;
 
+        let vad_ready = detector.ready();
+        let checks = detector.checks;
         req.op = "submit".into();
         let items: Vec<_> = candidates
             .into_iter()
@@ -221,15 +226,21 @@ impl Store {
         ));
         req.items = Some(items);
 
-        Ok(move || self.review_request(req, None, true))
+        Ok(move || {
+            let mut result = self.review_request(req, None, Some(vad_ready))?;
+            result["vadReady"] = vad_ready.into();
+            result["alignmentChecks"] = checks.into();
+            Ok(result)
+        })
     }
 
     fn review_request(
         &self,
         req: Request,
         output: Option<&Path>,
-        generated: bool,
+        verified: Option<bool>,
     ) -> Result<Value> {
+        let generated = verified.is_some();
         let mut db = self.connect(false)?;
         let tx =
             db.transaction_with_behavior(if matches!(req.op.as_str(), "submit" | "dismiss") {
@@ -274,7 +285,7 @@ impl Store {
                 .ok_or_else(invalid)?;
             let items = req
                 .items
-                .filter(|v| (generated || !v.is_empty()) && v.len() <= 100)
+                .filter(|v| generated || (!v.is_empty() && v.len() <= 100))
                 .ok_or_else(invalid)?;
             let doc = Self::manuscript_from(&tx, &snapshot)?;
             let types = dictionary()?;
@@ -314,6 +325,7 @@ impl Store {
                 }
             }
             let mut count = 0;
+            let mut direct = HashSet::new();
             if !generated && !old.is_empty() && old.len() != items.len() {
                 return Err(conflict());
             }
@@ -342,22 +354,92 @@ impl Store {
                 }
                 doc.resolve_patch(&item.operation, total)?;
                 let (anchor, _, original) = locate(&doc, &item.operation)?;
-                if generated
-                    && tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM edit_suggestions WHERE anchor=?1 AND item=?2 AND status!='superseded')",
-                        params![anchor, data],
-                        |r| r.get::<_, bool>(0),
+                let existing = if generated {
+                    tx.query_row(
+                        "SELECT max(id) FROM edit_suggestions WHERE anchor=?1 AND item=?2 AND status IN ('pending','dismissed')",
+                        params![anchor, data], |r| r.get::<_, Option<i64>>(0),
                     )?
-                {
-                    continue;
+                } else {
+                    None
+                };
+                let id = if let Some(id) = existing {
+                    id
+                } else {
+                    count += 1;
+                    tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
+                    tx.last_insert_rowid()
+                };
+                if verified == Some(true) && req.automatic == Some(true) {
+                    let eligible = match &item.operation {
+                        PatchOperation::Pause { .. } => true,
+                        PatchOperation::Delete { at, .. } => {
+                            let words = doc.suggestion_words(at)?;
+                            ((item.kind == "filler" && req.fillers == Some(true))
+                                || (item.kind == "repeated_start" && req.repeats == Some(true)))
+                                && words.iter().all(|w| {
+                                    w.character_timed
+                                        && !w.partial
+                                        && w.end_frame > w.start_frame
+                                        && w.clip_id == words[0].clip_id
+                                })
+                                && snapshot.assets.iter().any(|a| {
+                                    a.id == words[0].source_id && a.media.tracks.len() == 1
+                                })
+                                && snapshot
+                                    .draft
+                                    .project_sequence(&snapshot.assets)?
+                                    .mutes
+                                    .is_empty()
+                        }
+                        _ => false,
+                    };
+                    if eligible {
+                        direct.insert(id);
+                    }
                 }
-                count += 1;
-                tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
+            }
+            let mut result = json!({"batch":batch,"count":if generated{count}else{items.len()},"revision":revision,"change":change});
+            if generated {
+                result["appliedCount"] = 0.into();
+                result["savedMs"] = 0.into();
+            }
+            let mut selected = Vec::new();
+            if !direct.is_empty() {
+                for row in entries(&tx)? {
+                    if direct.contains(&row.id) && row.status == "pending" {
+                        let frame = row.resolve(&doc)?.1;
+                        selected.push((frame, row));
+                    }
+                }
             }
             tx.commit()?;
-            return Ok(
-                json!({"batch":batch,"count":if generated{count}else{items.len()},"revision":revision,"change":change}),
-            );
+            if !selected.is_empty() {
+                // Resolve from the end so earlier source offsets stay stable.
+                selected.sort_by_key(|(frame, _)| std::cmp::Reverse(*frame));
+                let rows: Vec<_> = selected.into_iter().map(|(_, row)| row).collect();
+                let patch = || Patch {
+                    base_revision: revision,
+                    base_change: change,
+                    operations: rows.iter().map(|r| r.item.operation.clone()).collect(),
+                };
+                let preview = self.run_patch(patch(), false, None, None, Some(&rows))?;
+                let applied = self.run_patch(
+                    patch(),
+                    false,
+                    Some(preview["plan"].as_str().ok_or_else(invalid)?),
+                    None,
+                    Some(&rows),
+                )?;
+                result["revision"] = applied["revision"].clone();
+                result["change"] = applied["change"].clone();
+                result["appliedCount"] = rows.len().into();
+                result["savedMs"] = (applied["beforeMs"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_sub(applied["afterMs"].as_u64().unwrap_or_default()))
+                .into();
+            }
+            return Ok(result);
         }
         let mut rows = entries(&tx)?;
         if req.op == "list" {
