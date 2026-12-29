@@ -24,6 +24,8 @@ jobs:
           test_public_macos_release.PublicRelease.test_windows_and_mac_share_one_signed_release
           test_public_macos_release.PublicRelease.test_windows_inventory_matches_the_release_commit
           test_ci_release_watchdog
+          test_release_recovery
+          test_public_macos_release.PublicRelease.test_release_gate_preserves_owner_and_permits_only_bot_reruns
       - run: pnpm test
       - run: pnpm run build
 

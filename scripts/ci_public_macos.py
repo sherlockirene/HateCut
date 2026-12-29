@@ -167,11 +167,34 @@ def artifact(kind, arch, names, origin=None):
     return package.zip_members(blob, set(names))
 
 
-def dmg(v, arch, commit):
+def check_pair(manifest, image, update):
+    require(image and update and manifest['sha256'] == package.sha(image)
+            and manifest['updateSha256'] == package.sha(update), 'DMG and update archive binding')
+
+
+def prepare(v, arch, commit):
+    require(arch in ARCHES and not channel.reference(), 'native stable archive')
+    folder = Path('release', v, arch)
+    image = folder / package.source_name(v, arch, identity()[0])
+    manifest = folder / 'manifest.json'
+    data = json.loads(manifest.read_bytes())
+    package.verify_manifest(data, v, commit, image.read_bytes(), arch, identifier=identity()[1])
+    target = folder / f'{arch}.app.tar.gz'
+    require(not target.exists() and not target.is_symlink(), 'fresh update archive')
+    package.archive_app(image, v, target, arch, identifier=identity()[1])
+    data['updateSha256'] = package.sha(target.read_bytes())
+    manifest.write_text(json.dumps(data))
+
+
+def restore(v, arch, commit, folder):
     product, identifier = identity()
     name = package.source_name(v, arch, product)
     origin = (channel.RECOVERY_RUN, RECOVERY_ATTEMPTS[arch], channel.RECOVERY_COMMIT) if channel.recovery() else None
-    files = artifact('release-dmg', arch, (name, 'manifest.json', 'checksums.txt', package.BUILD, package.MEDIA), origin)
+    names = (name, 'manifest.json', 'checksums.txt', package.BUILD, package.MEDIA)
+    archive = folder/f'{arch}.app.tar.gz'
+    if not channel.reference():
+        names += (archive.name,)
+    files = artifact('release-dmg', arch, names, origin)
     body = files[name]
     package.verify_manifest(json.loads(files['manifest.json']), v, commit, body, arch,
                             identifier=identifier, product=product)
@@ -179,16 +202,15 @@ def dmg(v, arch, commit):
             and package.sha(files[package.MEDIA]) == package.MEDIA_SHA
             and files[package.BUILD] == Path('scripts', package.BUILD).read_bytes(),
             'DMG digest and FFmpeg corresponding source')
-    return body, files[package.MEDIA], files[package.BUILD]
-
-
-def restore(v, arch, commit, folder):
-    app, media, recipe = dmg(v, arch, commit)
-    mounted = folder/f'{arch}.dmg'
-    mounted.write_bytes(app)
-    archive = folder/f'{arch}.app.tar.gz'
-    package.archive_app(mounted, v, archive, arch, identifier=identity()[1])
-    return archive, app, media, recipe
+    if channel.reference():
+        mounted = folder/f'{arch}.dmg'
+        mounted.write_bytes(body)
+        package.archive_app(mounted, v, archive, arch, identifier=identifier)
+    else:
+        update = files[archive.name]
+        check_pair(json.loads(files['manifest.json']), body, update)
+        archive.write_bytes(update)
+    return archive, body, files[package.MEDIA], files[package.BUILD]
 
 
 WINDOWS_BUILD = 'build-media-windows.sh'
@@ -219,7 +241,8 @@ def verify(v, arch):
         archive.write_bytes(windows_installer(v, commit))
     else:
         archive, _, _, _ = restore(v, arch, commit, folder)
-        (folder/f'{arch}.dmg').unlink()
+        if channel.reference():
+            (folder/f'{arch}.dmg').unlink()
     digest = package.sha(archive.read_bytes())
     with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
         print(f'sha_{arch}={digest}', file=out)
@@ -245,6 +268,8 @@ def assemble(v, commit, folder, signed_artifact=artifact, *, restore_build=None)
         name = archive_name('windows', v)
         installer = folder/name
         body = signed_artifact('unsigned', 'windows', (name,))[name]
+        if restore_build is restore:
+            require(body == windows_installer(v, commit), 'verified Windows installer input')
         installer.write_bytes(body)
         sig = signed_artifact('signature', 'windows', (name+'.sig',))[name+'.sig']
         package.verify_signature(installer, v, sig.decode(), arch='windows')
@@ -338,7 +363,9 @@ def releases():
 def run(action, arch=None):
     os.umask(0o077)
     v = context()
-    if action == 'gate':
+    if action == 'prepare':
+        prepare(v, arch, os.environ['GITHUB_SHA'])
+    elif action == 'gate':
         exact_commit(v)
         fresh(v, releases())
         check_catalogs()

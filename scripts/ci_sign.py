@@ -15,6 +15,12 @@ from zipfile import ZipFile
 # Exact native CLI from pnpm-lock.yaml, no package manager or lifecycle scripts.
 CLI = 'https://registry.npmjs.org/@tauri-apps/cli-darwin-arm64/-/cli-darwin-arm64-2.13.0.tgz'
 INTEGRITY = 'xqWG7E1j6HEcU0ZMXIxNP5MqtR3LKfvb+6iH5bvG6e3QgpaEP1Syz/j1fnX7M55Raqi6Rs4FJGTHlsG8C65Mtg=='
+LINUX_SHA = 'Riq+64bPGAFoLjgnqcslFIb0Rijnm5oCjLCX6xZETWClNPMADmHflCyNwLO7XO3s97Uv6ZX2yTnpwULAyII08A=='
+NATIVE = 'darwin-arm64'
+if sys.platform == 'linux':
+    NATIVE = 'linux-x64-gnu'
+    CLI = CLI.replace('darwin-arm64', NATIVE)
+    INTEGRITY = LINUX_SHA
 ARCHIVE = 'arm64.app.tar.gz'
 RUN = 'require(process.argv[1]).run(process.argv.slice(2),"tauri",err=>{if(err)process.exit(1)})'
 
@@ -24,12 +30,20 @@ def require(ok):
         raise ValueError('signer precondition failed')
 
 
-def install_cli(folder):
-    package = subprocess.check_output(['curl', '--proto', '=https', '--fail', '--silent',
-                                       '--show-error', '--retry', '2', CLI])
+def install_cli(folder, cache=None):
+    if sys.platform == 'linux':
+        require(os.uname().machine == 'x86_64')
+    if cache is not None and cache.is_file():
+        package = cache.read_bytes()
+    else:
+        package = subprocess.check_output(['curl', '-q', '--proto', '=https', '--fail', '--silent',
+                                          '--show-error', '--retry', '2', '--max-time', '90', CLI])
     require(sha512(package).digest() == base64.b64decode(INTEGRITY))
+    if cache is not None and not cache.exists():
+        with cache.open('xb') as stream:
+            stream.write(package)
     with tarfile.open(fileobj=io.BytesIO(package), mode='r:gz') as tar:
-        entry = tar.getmember('package/cli.darwin-arm64.node')
+        entry = tar.getmember(f'package/cli.{NATIVE}.node')
         require(entry.isfile())
         (folder/'cli.node').write_bytes(tar.extractfile(entry).read())
 
@@ -109,7 +123,7 @@ def fetch_unsigned(folder, arch='arm64', public=False):
         body = z.read(archive)
     require(sha256(body).hexdigest() == os.environ['ARCHIVE_SHA'])
     (folder/archive).write_bytes(body)
-    install_cli(folder)
+    install_cli(folder, folder.parent / "signing-cli.tgz" if public else None)
 
 
 def public(action):

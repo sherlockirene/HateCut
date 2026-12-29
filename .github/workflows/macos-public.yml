@@ -99,6 +99,7 @@ jobs:
           version="${TAG#v}"
           folder="release/$version/$ARCH"
           (cd "$folder"; shasum -a 256 -c checksums.txt; test "$(find . -type f | wc -l | tr -d ' ')" = 5; test -z "$(find . -type l)")
+          python3 -B scripts/ci_public_macos.py prepare "$ARCH"
           printf 'folder=%s\n' "$folder" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -111,7 +112,7 @@ jobs:
   verify:
     needs: [gate, package, windows]
     if: always() && needs.gate.result == 'success' && needs.package.result == 'success' && needs.windows.result == 'success'
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       actions: read
@@ -139,7 +140,7 @@ jobs:
           name: unsigned-arm64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/unsigned-arm64/arm64.app.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         id: artifact_x64
@@ -147,7 +148,7 @@ jobs:
           name: unsigned-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/unsigned-x64/x64.app.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         id: artifact_windows
@@ -155,14 +156,14 @@ jobs:
           name: unsigned-windows-${{ github.run_attempt }}
           path: ${{ runner.temp }}/unsigned-windows/HateCut_*_x64-setup.exe
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
 
   sign:
     needs: verify
     if: ${{ always() && !cancelled() && needs.verify.result == 'success' }}
     environment: public-release-signing
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       actions: read
@@ -241,24 +242,24 @@ jobs:
           name: signature-arm64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signed/arm64.app.tar.gz.sig
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signed/x64.app.tar.gz.sig
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: signature-windows-${{ github.run_attempt }}
           path: ${{ runner.temp }}/signed/HateCut_*_x64-setup.exe.sig
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   publish:
     needs: sign
     if: ${{ always() && !cancelled() && needs.sign.result == 'success' }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       actions: read
@@ -270,7 +271,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - name: Rebuild byte-identical archives, verify signatures and promote only a complete draft
+      - name: Compare verified archives, verify signatures and promote only a complete draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/ci_public_macos.py publish

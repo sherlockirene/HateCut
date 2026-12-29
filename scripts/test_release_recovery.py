@@ -68,3 +68,43 @@ class Recovery(unittest.TestCase):
                 patch.object(ci.subprocess,'run',side_effect=upload) as uploads:
             ci.upload_complete_draft(version,'abc',Path(d),files,source_check=lambda _: 'abc',resume=True)
             self.assertEqual(uploads.call_count,1)
+
+    def test_native_archive_bound_to_dmg(self):
+        manifest = {'sha256':ci.package.sha(b'image'), 'updateSha256':ci.package.sha(b'update')}
+        ci.check_pair(manifest,b'image',b'update')
+        for dmg, update in [(b'changed', b'update'), (b'image', b'bad')]:
+            with self.assertRaises(ValueError):
+                ci.check_pair(manifest,dmg,update)
+
+    def test_linux_signer_and_native_boundaries(self):
+        workflow = Path('.github/workflows/macos-public.yml').read_text()
+        self.assertEqual(workflow.count('runner: macos-'),2)
+        self.assertNotIn('runs-on: macos-',workflow)
+        self.assertIn('ci_public_macos.py prepare',workflow)
+        self.assertNotIn('retention-days: 1\n',workflow)
+        self.assertIn('sha512-'+ci_sign.LINUX_SHA,Path('pnpm-lock.yaml').read_text())
+
+    def test_signer_reuses_only_verified_package(self):
+        import io
+        import tarfile
+        import hashlib
+        import base64
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf,mode='w:gz') as tar:
+            info = tarfile.TarInfo(f'package/cli.{ci_sign.NATIVE}.node')
+            info.size = 3
+            tar.addfile(info,io.BytesIO(b'cli'))
+        blob = buf.getvalue()
+        digest = base64.b64encode(hashlib.sha512(blob).digest()).decode()
+        with tempfile.TemporaryDirectory() as d, patch.object(ci_sign,'INTEGRITY',digest), \
+                patch.object(ci_sign.subprocess,'check_output',return_value=blob) as get:
+            cache = Path(d)/'verified.tgz'
+            for name in ('first','second'):
+                folder = Path(d)/name
+                folder.mkdir()
+                ci_sign.install_cli(folder, cache)
+                self.assertEqual((folder/'cli.node').read_bytes(),b'cli')
+            self.assertEqual(get.call_count,1)
+            cache.write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                ci_sign.install_cli(folder, cache)

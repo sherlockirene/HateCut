@@ -1,6 +1,6 @@
-# 公开仓 macOS 发布准备
+# Windows 与 macOS 统一发布
 
-这个流程沿用经核实的签名顺序，扩展到 Intel 和 Apple Silicon：数字版号标签对应已审核的 `main` → 双架构在 GitHub 打包、正常启动入口、不接触私钥 → 只读挂载并重建确定性更新归档 → 独立签名工位签已校验的字节 → 再挂载重建、复核签名 → 两架构资产及来源校验齐全后才把草稿转正式。旧的单架构与私人草稿工作流不再能在公开仓发布。
+正式版号标签指向已审核的 main。两个 macOS 架构和 Windows x64 并行打包，通过独立校验、签名与发布步骤，共用同一个 Release。
 
 - **macOS 签名**仍为 ad-hoc，与原包一样；不等于 Developer ID 或 Apple 公证。应用内更新另外校验 Tauri 签名、架构及版本。
 - **Tauri 更新信任**属于当前发布仓。为首个公开版本创建独立更新密钥；将公开半部设置为仓库变量 `HATECUT_UPDATER_PUBLIC_KEY`，只把新私半存到受保护的 `public-release-signing` Environment 的 `HATECUT_PUBLIC_UPDATER_PRIVATE_KEY`。限制 Environment 的部署引用为已审核的正式标签，并要求维护者审核；不要复用历史签名材料。更新地址由 GitHub 当前仓库身份产生。
@@ -26,11 +26,11 @@
 
 当机器人重跑结果为 skipped 时，监控核对本次所有上游任务、三端签名步骤及产物。仅当上次同一提交的 publish 明确未获得 runner 且本次仅它被跳过时，提交本次 publish 的任务 ID。若 GitHub 将矩阵和上游一起跳过，单独重跑 publish 也可能重新编译。此时监控明确报错并停止写入。不可使用旧 attempt 的 job ID。
 
-### 最终发布迁移到 Ubuntu 的评估
+### 正式发布的运行器分工
 
-目前 publish 会在 restore 中重新挂载两个 DMG，用 hdiutil、codesign、plutil 检查应用并重建压缩包，再与签名输入逐字节核对。直接切换运行器会失败。建议保留 macOS 的 verify 和隔离签名，将重复挂载及重建比对放在 verify，记录同次运行、提交、架构和各 DMG、更新包、Windows 安装包的 SHA-256 与产物 ID。通过可信的 verify 输出绑定清单摘要。
+两个原生 macOS 构建任务各自只读挂载本机 DMG，检查 codesign、Info.plist、架构、内嵌更新公钥与组件来源，生成确定性归档。DMG 和更新归档在同一个不可变产物中，清单绑定版本、提交、架构和两份 SHA-256。Windows 使用原有安装和升级验收。
 
-Ubuntu 上的 publish 只下载对应产物，检查清单来源、摘要、三端 Tauri 签名和 FFmpeg 源码，复用现有 ZIP 组装、草稿上传、附件验证和正式发布。跨次重跑须从原成功的 verify 取回对应记录，禁止混用。切换前先在 Ubuntu 离线比较两套输出的十个文件名及逐文件摘要，覆盖错配、篡改、过期和缺失签名，全程不写 Release。
+verify、sign、publish 使用独立 Ubuntu x64 运行器。verify 检查产物来源与摘要，输出待签文件的产物 ID 和内容摘要。sign 只检出签名脚本，下载一次锁定的 Linux Tauri CLI 包，每次解包前检查 SHA-512。只有签名步骤可读取 Environment 私钥，不执行应用。publish 无私钥，比较三端待签文件和构建产物，验证签名、重建更新 ZIP、验证草稿全部附件后公开。签名及其输入保留 7 天。发布任务单独重跑可以复用签名。
 
 ### 从已签名的运行恢复
 
