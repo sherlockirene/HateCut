@@ -1,3 +1,4 @@
+import { CleanupComponentPanel } from "./CleanupComponentPanel";
 import { NetworkComponentPanel } from "./NetworkComponentPanel";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -733,7 +734,7 @@ export default function ComponentManager({ onReady, suggest, onSubtitle, welcome
         </>}
       </details>}
       </>}
-      {!onReady && <NetworkComponentPanel />}
+      {!onReady && <><CleanupComponentPanel /><NetworkComponentPanel /></>}
       <div className="component-bottom">
         {!unavailable && <button type="button" disabled={disabled} onClick={() => {
           if (windows) void request("list").then(setState).catch(report);

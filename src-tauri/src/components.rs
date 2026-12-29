@@ -2,6 +2,7 @@
 #[cfg(all(test, target_os = "macos"))]
 mod acceptance;
 mod batch;
+pub(crate) mod cleanup;
 pub mod cloudflare;
 mod coreml;
 pub(crate) mod dev_borrow;
@@ -739,6 +740,9 @@ pub(crate) fn operation_lock(dir: &Path) -> Result<File> {
 }
 
 pub fn action(op: &str, id: &str, input: Option<&str>) -> Result<Value> {
+    if id == "cleanup" {
+        return cleanup::action(op, input);
+    }
     if !MANAGED {
         return standalone::action(op, id, input);
     }

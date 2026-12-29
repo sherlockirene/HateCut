@@ -21,6 +21,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   components profiles                     查看本机推理后端与转写就绪状态
   components select --id HASH|apple-coreml|onnx-cpu|python|auto 切换推理后端或恢复自动（Core ML 只由兼容 Apple 芯片正式包提供）
   components activate --id apple-coreml|onnx-cpu  校验并启用已安装的转写模型，不自动下载
+  components inspect|install|remove --id cleanup  可选口癖模型，安装可传 --input DIRECTORY
   components inspect|install|update --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech [--input DIRECTORY_OR_URL]
   components pause|remove --id runtime|sensevoice|sensevoice-coreml|align|vad|punctuate|media|speech
   components install|repair|remove --id sensevoice|align  Windows 转写与对齐可分别维护，安装和修复可加 --input DIRECTORY
@@ -234,7 +235,7 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document suggestions",
-        "无参数列出建议。analyze 按 style natural、compact 或 custom（minMs、keepMs）生成候选。cleanup 选 conservative、balanced（默认）或 aggressive。automatic=true 时一键压缩安全停顿，可用 fillers、repeats 开启删词。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
+        "无参数列出建议。analyze 按 style natural、compact 或 custom（minMs、keepMs）生成候选。cleanup 选 conservative、balanced（默认）或 aggressive。enhance=true 启用可选本地口癖模型。automatic=true 时一键压缩安全停顿，可用 fillers、repeats 开启删词。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
     ),
     (
         "document patch",

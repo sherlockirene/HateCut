@@ -48,3 +48,8 @@ export type ReferenceModelLink = keyof typeof referenceModelLinks;
 export function openNativeReferenceModelLink(id: ReferenceModelLink) {
   return isTauri() ? invoke<void>("open_reference_model_link", { id }) : undefined;
 }
+
+export function cleanupComponent(op: "inspect" | "install" | "remove") {
+  return invoke<{ installed: boolean; present: boolean; version: string; bytes: number }>(
+    "component_action", { op, id: "cleanup", input: null });
+}
