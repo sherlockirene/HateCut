@@ -214,7 +214,10 @@ impl Store {
                         skipped_track += 1;
                         return Ok(false);
                     }
-                    if words.iter().any(|w| !w.character_timed) {
+                    // Single-track SRT gaps already have independent VAD verification.
+                    if (kind != "pause" || asset.media.tracks.len() > 1)
+                        && words.iter().any(|w| !w.character_timed)
+                    {
                         skipped_timing += 1;
                         return Ok(false);
                     }
