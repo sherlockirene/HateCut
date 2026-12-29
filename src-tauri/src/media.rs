@@ -169,6 +169,13 @@ pub(crate) fn read_track_srt(input: &Path, origin: i64) -> Result<TrackDocument>
 }
 
 impl Asset {
+    pub(crate) fn supports_fine(&self) -> bool {
+        self.media.tracks.len() == 1
+            || self
+                .track(self.media.primary_stream_index)
+                .is_ok_and(AudioTrack::is_mix)
+    }
+
     pub(crate) fn track(&self, stream: usize) -> Result<&AudioTrack> {
         self.media
             .tracks

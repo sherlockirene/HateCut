@@ -535,6 +535,13 @@ impl Sequence {
             }
             *piece = restored;
         }
+        if trace
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("自动精剪 · "))
+        {
+            self.restored_fine.extend(deletion.material.iter().cloned());
+        }
         self.place_restored(deletion, revision);
         // Remainders inherit the original cut's place in edit order. Later
         // neighbors can still be referenced by their sample anchors.

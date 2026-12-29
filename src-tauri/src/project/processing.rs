@@ -58,7 +58,7 @@ impl Store {
         let state = Self::read(&tx)?.current;
         let phase = if !plan.transcribe {
             "off"
-        } else if plan.fine() && state.assets.iter().any(|a| a.media.tracks.len() != 1) {
+        } else if plan.fine() && state.assets.iter().any(|a| !a.supports_fine()) {
             "multitrack"
         } else {
             "speech"
@@ -122,7 +122,7 @@ impl Store {
         }
         let blocked:bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM speech_pauses) OR EXISTS(
-                SELECT 1 FROM speech_chunks WHERE status IN ('queued','running','failed','cancelled'))",
+                SELECT 1 FROM speech_chunks WHERE status IN ('queued','running','cancelled') OR (status='failed' AND cues='[]'))",
             [],
             |row| row.get(0),
         )?;
@@ -142,7 +142,7 @@ impl Store {
             )?
         {
             return Ok(None);
-        } else if state.assets.iter().any(|a| a.media.tracks.len() != 1) {
+        } else if state.assets.iter().any(|a| !a.supports_fine()) {
             "multitrack"
         } else {
             ""

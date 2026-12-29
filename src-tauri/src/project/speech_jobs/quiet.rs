@@ -264,7 +264,7 @@ pub(in crate::project) fn filler_tail(
     w: &Word,
     next: &Word,
 ) -> Option<u64> {
-    if asset.media.tracks.len() != 1 {
+    if !asset.supports_fine() {
         return None;
     }
     let start = w.source_start_frame;

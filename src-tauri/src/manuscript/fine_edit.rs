@@ -152,6 +152,9 @@ impl Manuscript {
         tick(self.words.len(), self.words.len())
     }
 
+    pub(crate) fn untimed_count(&self) -> usize {
+        self.words.iter().filter(|w| !w.character_timed).count()
+    }
     pub(crate) fn protected_ids(&self) -> std::collections::HashSet<&str> {
         self.marks
             .iter()

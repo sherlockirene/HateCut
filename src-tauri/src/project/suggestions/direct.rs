@@ -158,6 +158,11 @@ impl Store {
             req.enhance == Some(true) && req.fillers == Some(true),
             |i, n| job.progress("model", i, n, 0),
         )?;
+        let clips: BTreeMap<_, _> = sequence.clips.iter().map(|c| (c.id.as_str(), c)).collect();
+        let mut candidates = 0usize;
+        let mut skipped_track = 0usize;
+        let mut skipped_timing = 0usize;
+        let mut skipped_restore = 0usize;
         let mut cuts = Vec::new();
         let protected = doc.protected_ids();
         let count = Cell::new(0);
@@ -171,6 +176,15 @@ impl Store {
                 scores,
                 |i, n| job.progress("scan", i, n, count.get()),
                 |words, i, kind, reason| {
+                    if !match kind {
+                        "pause" => req.pauses != Some(false),
+                        "filler" => req.fillers == Some(true),
+                        "repeated_start" => req.repeats == Some(true),
+                        _ => false,
+                    } {
+                        return Ok(false);
+                    }
+                    candidates += 1;
                     let first = &words[0];
                     let last = words.last().unwrap();
                     if words.iter().any(|w| {
@@ -185,14 +199,26 @@ impl Store {
                     let Some(asset) = snapshot
                         .assets
                         .iter()
-                        .find(|a| a.id == first.source_id && a.media.tracks.len() == 1)
+                        .find(|a| a.id == first.source_id && a.supports_fine())
                     else {
+                        skipped_track += 1;
                         return Ok(false);
                     };
+                    let Some(clip) = clips.get(first.clip_id.as_str()) else {
+                        return Ok(false);
+                    };
+                    if clip
+                        .stream
+                        .is_some_and(|s| s != asset.media.primary_stream_index)
+                    {
+                        skipped_track += 1;
+                        return Ok(false);
+                    }
+                    if words.iter().any(|w| !w.character_timed) {
+                        skipped_timing += 1;
+                        return Ok(false);
+                    }
                     let range = if kind == "pause" {
-                        if req.pauses == Some(false) {
-                            return Ok(false);
-                        }
                         let Some(k) = detector.pause(&cache, asset, first, last, keep * 48)? else {
                             return Ok(false);
                         };
@@ -201,13 +227,6 @@ impl Store {
                             end: last.start_frame - (k - k / 2),
                         }
                     } else {
-                        if (kind == "filler" && req.fillers != Some(true))
-                            || (kind == "repeated_start" && req.repeats != Some(true))
-                            || !matches!(kind, "filler" | "repeated_start")
-                            || words.iter().any(|w| !w.character_timed)
-                        {
-                            return Ok(false);
-                        }
                         let mut end = last.end_frame;
                         if kind == "filler"
                             && words.len() == 1
@@ -224,6 +243,19 @@ impl Store {
                             end,
                         }
                     };
+                    let root = sequence.root(clip);
+                    let source_start = first.source_start_frame + (range.start - first.start_frame);
+                    let source_end = source_start + range.end.saturating_sub(range.start);
+                    if sequence.restored_fine.iter().any(|r| {
+                        r.id == root
+                            && r.source_id == clip.source_id
+                            && r.stream == clip.stream
+                            && r.source_start_frame < source_end
+                            && r.source_end_frame > source_start
+                    }) {
+                        skipped_restore += 1;
+                        return Ok(false);
+                    }
                     if range.start >= range.end
                         || cuts.last().is_some_and(|r: &Range| r.end > range.start)
                     {
@@ -264,6 +296,8 @@ impl Store {
         let mut result = json!({
             "phase": "done", "ticket": job.ticket, "revision": revision, "change": change,
             "appliedCount": count.get(), "savedMs": saved / 48, "enhancement": enhancement,
+            "candidateCount":candidates,"skippedTrack":skipped_track,"skippedTiming":skipped_timing,
+            "skippedRestored":skipped_restore,"untimedCount":doc.untimed_count(),
             "calibratedFillers": calibrated, "vadReady": ready, "muted": !sequence.mutes.is_empty()
         });
         Ok(move || {

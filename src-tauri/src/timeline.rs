@@ -38,6 +38,8 @@ impl Clip {
 pub struct Sequence {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) smooth: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) restored_fine: Vec<Clip>,
     pub clips: Vec<Clip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mutes: Vec<Mute>,
@@ -201,6 +203,12 @@ impl Sequence {
         };
         let mut next = self.clone();
         next.reverse_smoothing(expected, desired)?;
+        if expected.restored_fine != desired.restored_fine {
+            if self.restored_fine != expected.restored_fine {
+                return Err(conflict());
+            }
+            next.restored_fine.clone_from(&desired.restored_fine);
+        }
         if expected.clips != desired.clips {
             let prefix = expected
                 .clips
