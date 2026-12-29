@@ -656,7 +656,7 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 ## 剪辑建议中心
 
-`podcastctl --project P document suggestions` 返回 revision、change、items。每条含 id、kind、operation、original、status、frame、relocated。frame 是成片采样帧。使用 `--input FILE` 提交以下单个 JSON 对象。除 list 外均要求同一次读取的 revision、change。
+`podcastctl --project P document suggestions` 返回 revision、change、items。每条含 id、kind、operation、original、status、frame、relocated。frame 是成片采样帧。使用 `--input FILE` 提交以下单个 JSON 对象。下列提交、试剪和决策均要求同一次读取的 revision、change。桌面与网页通过「自动精剪 → 核对外部建议」查看外部提交。
 
 ```json
 {"op":"submit","revision":3,"change":9,"batch":"pass-1","items":[{"kind":"filler","operation":{"op":"delete","at":{"quote":"呃","followedBy":"今天"},"reason":"清理口语填充"}}]}

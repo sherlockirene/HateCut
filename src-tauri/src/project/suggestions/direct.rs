@@ -25,8 +25,15 @@ impl Job {
     fn start(db: Connection) -> Result<Self> {
         db.execute_batch("CREATE TABLE IF NOT EXISTS fine_task(slot INTEGER PRIMARY KEY, ticket TEXT NOT NULL, active INTEGER NOT NULL, touched INTEGER NOT NULL, data TEXT NOT NULL)")?;
         let ticket: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-        if db.execute("INSERT INTO fine_task VALUES(1,?1,1,unixepoch(),?2) ON CONFLICT(slot) DO UPDATE SET ticket=?1,active=1,touched=unixepoch(),data=?2 WHERE active=0 OR touched<unixepoch()-600",
-        params![ticket,json!({"phase":"prepare"}).to_string()])?!=1{return Err(Error::new("FINE_BUSY","此工程已有精剪任务。"))}
+        let claimed = db.execute(
+            "INSERT INTO fine_task VALUES(1,?1,1,unixepoch(),?2)
+             ON CONFLICT(slot) DO UPDATE SET ticket=?1,active=1,touched=unixepoch(),data=?2
+             WHERE active=0 OR touched<unixepoch()-600",
+            params![ticket, json!({"phase":"prepare"}).to_string()],
+        )?;
+        if claimed != 1 {
+            return Err(Error::new("FINE_BUSY", "此工程已有精剪任务。"));
+        }
         Ok(Self {
             db,
             ticket,
@@ -34,7 +41,14 @@ impl Job {
         })
     }
     fn set(&self, db: &Connection, data: Value, active: bool) -> Result<()> {
-        if db.execute("UPDATE fine_task SET data=?1,active=?2,touched=unixepoch() WHERE slot=1 AND ticket=?3 AND active=1",params![data.to_string(),active,self.ticket])?!=1{return Err(stopped())}
+        let changed = db.execute(
+            "UPDATE fine_task SET data=?1,active=?2,touched=unixepoch()
+             WHERE slot=1 AND ticket=?3 AND active=1",
+            params![data.to_string(), active, self.ticket],
+        )?;
+        if changed != 1 {
+            return Err(stopped());
+        }
         Ok(())
     }
     fn progress(&self, phase: &str, processed: usize, total: usize, count: usize) -> Result<()> {
@@ -77,7 +91,11 @@ impl Store {
                 return Err(stopped());
             }
         }
-        let row:Option<(String,String,bool)>=db.query_row("SELECT ticket,data,active=1 AND touched<unixepoch()-600 FROM fine_task WHERE slot=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+        let row: Option<(String, String, bool)> = db.query_row(
+            "SELECT ticket,data,active=1 AND touched<unixepoch()-600 FROM fine_task WHERE slot=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional()?;
         let Some((ticket, data, expired)) = row else {
             return Ok(json!({"phase":"idle"}));
         };
@@ -222,7 +240,11 @@ impl Store {
         }
         let saved = before - sequence.frame_count();
         job.progress("saving", 0, 0, count.get())?;
-        let mut result = json!({"phase":"done","ticket":job.ticket,"revision":revision,"change":change,"appliedCount":count.get(),"savedMs":saved/48,"enhancement":enhancement,"calibratedFillers":calibrated,"vadReady":ready,"muted":!sequence.mutes.is_empty()});
+        let mut result = json!({
+            "phase": "done", "ticket": job.ticket, "revision": revision, "change": change,
+            "appliedCount": count.get(), "savedMs": saved / 48, "enhancement": enhancement,
+            "calibratedFillers": calibrated, "vadReady": ready, "muted": !sequence.mutes.is_empty()
+        });
         Ok(move || {
             let written = self.write_edit("desktop", true, None, |state, tx| {
                 check_manuscript_version(&state.current, revision, change)?;

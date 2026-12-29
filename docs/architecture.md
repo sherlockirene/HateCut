@@ -17,7 +17,7 @@ Windows 桌面和 CLI 经 `components/standalone.rs` 检测随包推理程序，
 
 `features/editor/suggestions/SuggestionsDialog.tsx` 通过 `platform/suggestions.ts` 调用桌面命令或已配对的 HTTP 路由。CLI 的 `document suggestions` 和两种宿主都使用 `project/suggestions.rs`。建议引用现有字典类别与文稿操作，独立于旧的整批意向。文稿侧的必留保护和段落重定位在 `manuscript/suggestions.rs`，预览、试听和提交共用 `project/manuscript.rs`。历史记录表示用户已经做过的决定，和撤销栈、快照恢复分开。参见[建议中心规格](spec/2026-12-29-suggestions-spec.md)。
 
-[自动精剪](spec/2026-12-29-fine-edit-spec.md) 通过同一入口提交建议。候选生成位于 `manuscript/fine_edit.rs`，静音判定复用 `project/speech_jobs/quiet.rs`。主序列在 `timeline/smoothing.rs` 定位剪口，在 `wave/smoothing.rs` 按绝对帧应用增益窗。
+[自动精剪](spec/2026-12-30-direct-fine-edit-spec.md) 使用 FineEditDialog 和状态栏共享任务。project/suggestions/direct.rs 在同一工程版本上分批收集字级范围、一次提交 DeleteRanges，提交前复查编辑权、任务票据和版本。外部建议按需进入 SuggestionsDialog，旧 analyze 仍可提交建议。候选生成位于 `manuscript/fine_edit.rs`，静音判定复用 `project/speech_jobs/quiet.rs`。主序列在 `timeline/smoothing.rs` 定位剪口，在 `wave/smoothing.rs` 按绝对帧应用增益窗。
 
 ## 目录与依赖规范
 

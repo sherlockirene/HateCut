@@ -36,12 +36,14 @@ export default function FineEditDialog(props: Props) {
   const [job, update] = useState<FineTask>({phase:"idle"});
   const [error, fail] = useState("");
   const [offline, disconnect] = useState(false);
+  const [submitting, submit] = useState(false);
   const [saving, wait] = useState(false);
   const [hidden, hide] = useState<string>();
   const live = useRef(true);
   const generation = useRef(0);
   const pending = useRef(false);
   const known = useRef("");
+  const previous = useRef("");
   const active = !!phases[job.phase];
   const finished = !active && job.phase !== "idle" && (job.ticket ?? job.phase) !== hidden;
   const current = job.revision === revision && job.change === change;
@@ -52,10 +54,10 @@ export default function FineEditDialog(props: Props) {
       const result = await fineStatus(path);
       if (!live.current || seq !== generation.current || !result) return;
       disconnect(false);
-      if (pending.current && !phases[result.phase] && (!result.ticket || result.ticket === known.current)) return;
+      if (pending.current && !phases[result.phase] && (!result.ticket || result.ticket === previous.current)) return;
       if (!known.current && !pending.current && !phases[result.phase]) hide(result.ticket ?? result.phase);
       known.current = result.ticket ?? "idle";
-      update(result);
+      update(old => old.phase === result.phase && old.ticket === result.ticket && !phases[old.phase] ? old : result);
     } catch {
       if (live.current && seq === generation.current) disconnect(true);
     }
@@ -84,7 +86,9 @@ export default function FineEditDialog(props: Props) {
   }
   async function start(settings: FineSettings) {
     if (active || pending.current) return;
+    submit(true);
     pending.current = true;
+    previous.current = known.current;
     generation.current++;
     fail(""); hide(undefined);
     update({phase:"prepare"});
@@ -102,7 +106,19 @@ export default function FineEditDialog(props: Props) {
       pending.current = false;
       fail(projectError(e));
       await read();
-    } finally { pending.current = false; }
+    } finally { pending.current = false; submit(false); }
+  }
+  async function cancel() {
+    if (!job.ticket) return;
+    const ticket = job.ticket;
+    try {
+      const result = await stopFine(path, ticket);
+      generation.current++;
+      if (live.current) update(result);
+    } catch (e) {
+      fail(projectError(e));
+      await read();
+    }
   }
   async function toggle() {
     wait(true); fail("");
@@ -129,7 +145,7 @@ export default function FineEditDialog(props: Props) {
         <progress aria-label="当前阶段进度" max={100} value={percent}/>
         <p>{!!job.total && <>{job.processed} / {job.total}　</>}{job.count ? "已找到 " + job.count + " 处" : "完成后统一应用，可整批撤销。"}</p>
         <footer><button disabled={!job.ticket || job.phase === "saving" || offline}
-          onClick={() => job.ticket && void stopFine(path,job.ticket).then(update).catch(e => fail(projectError(e)))}>停止精剪</button>
+          onClick={() => void cancel()}>停止精剪</button>
           <button className="fine-primary" onClick={close}>收起到状态栏</button></footer>
       </section>}
       {finished && <section>
@@ -141,7 +157,8 @@ export default function FineEditDialog(props: Props) {
         <footer><button onClick={reset}>调整后再剪</button><button className="fine-primary" onClick={() => {reset(); close();}}>完成</button></footer>
       </section>}
       <div hidden={active || finished}>
-        <FineEditView disabled={offline || saving} analyze={settings => void start(settings)} />
+        {submitting && <small role="status">正在结束上一次任务…</small>}
+        <FineEditView disabled={offline || saving || submitting} analyze={settings => void start(settings)} />
         <details><summary>工程音频</summary>
           <label>剪口平滑<input name="smooth" type="checkbox" disabled={saving || offline} checked={smooth} onChange={() => void toggle()}/></label>
           <small>立即应用于试听和导出。剪口两侧各淡化 3 毫秒，可撤销。</small>

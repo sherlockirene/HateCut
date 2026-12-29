@@ -86,6 +86,29 @@ try {
       await page.getByLabel("剪口平滑",{exact:true}).tap();
       await page.waitForFunction(()=>document.querySelector(".direct-fine input[name=smooth]")?.checked);
       assert.equal(list().smooth,true);
+      let running=true;
+      await page.route("**/suggestions", async route=>{
+        const op=route.request().postDataJSON().op;
+        const status={ticket:"sample",phase:running?"scan":"stopped",total:1000,processed:460,count:12};
+        if(op==="fine_status") return route.fulfill({json:status});
+        if(op==="fine_stop"){running=false;return route.fulfill({json:{...status,phase:"stopped"}})}
+        return route.continue();
+      });
+      await page.getByRole("button",{name:"关闭精剪"}).tap();
+      await open();
+      await page.getByText(/已找到 12 处/).waitFor();
+      await page.getByRole("button",{name:"收起到状态栏"}).tap();
+      await page.locator(".editor-status .fine-status").filter({hasText:"46%"}).tap();
+      for(const width of [320,390,1024]) {
+        await page.setViewportSize({width,height:720});
+        for(const dark of [true,false]){
+          await page.evaluate(value=>document.documentElement.classList.toggle("dark",value),dark);
+          assert(await page.locator(".direct-fine").evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().bottom<=innerHeight));
+        }
+      }
+      await page.getByRole("button",{name:"停止精剪"}).tap();
+      await page.getByText(/已停止，音频未改变/).waitFor();
+      assert(!calls.includes("list"));
       console.log("手机直剪、零列表请求、自定义参数与平滑开关通过");
     } finally {await browser.close();}
   }else{
