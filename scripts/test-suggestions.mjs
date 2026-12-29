@@ -132,7 +132,11 @@ async function mobile(url) {
     await rows.nth(4).waitFor();
     for (const [width,height] of [[375,740],[740,375],[1200,800]]) {
       await page.setViewportSize({width,height});
-      assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      for (const dark of [true,false]) {
+        await page.evaluate(value=>document.documentElement.classList.toggle("dark",value),dark);
+        assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+          el.getBoundingClientRect().bottom<=innerHeight && getComputedStyle(el).backgroundColor!==getComputedStyle(el).color));
+      }
     }
     await page.setViewportSize({width:375,height:740});
     for (const name of ["听原音","听试剪"]) {
@@ -145,6 +149,7 @@ async function mobile(url) {
     await rows.nth(2).getByRole("checkbox").check();
     await button("试剪所选（2）").tap();
     await button("确认应用").waitFor();
+    assert.deepEqual(await rows.locator("strong").allTextContents(),["甲","丙"]);
     await page.route("**/suggestions",async route=>{
       if(route.request().postDataJSON().op==="apply"){
         const res=await route.fetch();
