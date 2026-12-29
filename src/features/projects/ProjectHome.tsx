@@ -1,3 +1,4 @@
+import { useProcessingProgress } from "./recent/useProcessingProgress";
 import { RemoteDialog } from "../editor/workspace/RemoteDialog";
 import { HostContext, shortcut } from "../../platform/hostCapabilities";
 import { copyStartup, homeCommitted } from "../../platform/startup";
@@ -61,6 +62,7 @@ export function deletePrompt(name: string, preview?: DeletePreview, trashName = 
 }
 
 export default function ProjectHome({ projects, creating = false, capture, loading, error, onReload, onImport, onPick, onTryExample, onOpen, onManage, onPreviewDelete, onConnectCodex, skillVersion, foreground, updates, follow }: Props) {
+  const progress = useProcessingProgress(projects);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<string>();
   const host = useContext(HostContext);
@@ -267,7 +269,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
         <h2>还没有项目</h2><p>{onPick ? "把录音或项目文件拖到这里即可开始。" : "新建项目后添加录音即可开始剪辑。"}</p>
       </div>}
       {loading && !projects.length && <p className="project-empty" role="status">正在读取本地项目…</p>}
-      <RecentProjectsView projects={projects} canTrash={host?.trash} canClearCache={host?.storageCleanup} dateId={dateId} busy={busy} loading={loading}
+      <RecentProjectsView progress={progress} projects={projects} canTrash={host?.trash} canClearCache={host?.storageCleanup} dateId={dateId} busy={busy} loading={loading}
         menu={menu} renameId={rename?.id} nameValue={nameValue}
         onOpen={id => void act(() => onOpen(id))} onAction={(id, action) => void act(() => onManage(id, action))}
         onConfirmAction={(project, action) => void requestConfirmation(project, action)} onToggleMenu={(key, button) => {

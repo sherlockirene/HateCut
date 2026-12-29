@@ -244,8 +244,8 @@ export default function AppShell() {
     } finally { opening.current--; }
   }
 
-  async function createNative(name: string, items: ImportItem[], append: boolean, retainPlayback?: boolean, cacheBudgetMib?: number) {
-    const path = await createDesktopProject(name, items, append, retainPlayback, cacheBudgetMib);
+  async function createNative(name: string, items: ImportItem[], append: boolean, retainPlayback?: boolean, cacheBudgetMib?: number, processing?: import("../features/projects/import/processingPlan").ProcessingPlan) {
+    const path = await createDesktopProject(name, items, append, retainPlayback, cacheBudgetMib, processing);
     if (path) await openSourceProject(path, name);
   }
 

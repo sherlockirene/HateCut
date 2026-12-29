@@ -1,3 +1,5 @@
+import { ProcessingOptions, useProcessingOptions } from "./ProcessingOptions";
+import { speechOnly, type ProcessingPlan } from "./processingPlan";
 import { productName } from "../../../shared/product";
 import productIcon from "../../../../src-tauri/icons/128x128.png";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react";
@@ -18,7 +20,7 @@ type Props = {
   append?: boolean;
   initialPaths?: string[];
   onBack?: () => void;
-  onSubmit?: (name: string, items: ImportItem[], place: boolean, retainPlayback?: boolean, cacheBudgetMib?: number) => Promise<void>;
+  onSubmit?: (name: string, items: ImportItem[], place: boolean, retainPlayback?: boolean, cacheBudgetMib?: number, processing?: ProcessingPlan) => Promise<void>;
   onImport?: (media: ImportedMedia, audio: File, text?: File) => Promise<void> | void;
   onImportProject?: () => Promise<void>;
 };
@@ -159,14 +161,22 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
   const suggestedName = inputs[0] ? projectName(inputs[0].input) : "";
   const effectiveName = name?.trim() || suggestedName;
   const subtitleFor = (item: Input) => item.manualSubtitle ? item.subtitle : matchSidecar(item.input, sidecars);
+  const options = useProcessingOptions();
+  const limited = inputs.some(item => (item.media?.tracks.length ?? 0) > 1);
   const available = onSubmit ? (append ? inputs.length > 0 : Boolean(effectiveName)) && inputs.every((item) => item.media && !item.issue) : Boolean(browserAudio);
   async function submit() {
     if (!available || locked) return;
     setBusy(true);
     setError("");
     try {
-      if (onSubmit) await onSubmit(effectiveName, inputs.map((item) => ({ input: item.input, subtitle: subtitleFor(item), stream: item.stream })), place, creating && retain, creating ? cacheBudgetMib : undefined);
-      else if (browserAudio) await onImport?.(await readLocalMedia(browserAudio, browserSubtitle), browserAudio, browserSubtitle);
+      if (onSubmit) {
+        const items = inputs.map(item => ({ input: item.input, subtitle: subtitleFor(item), stream: item.stream }));
+        if (creating && place && items.length) {
+          await onSubmit(effectiveName, items, place, retain, cacheBudgetMib, limited ? speechOnly(options.value) : options.value);
+        } else {
+          await onSubmit(effectiveName, items, place, creating && retain, creating ? cacheBudgetMib : undefined);
+        }
+      } else if (browserAudio) await onImport?.(await readLocalMedia(browserAudio, browserSubtitle), browserAudio, browserSubtitle);
     } catch (failure) { setError(projectError(failure)); }
     finally { setBusy(false); }
   }
@@ -222,6 +232,7 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
           <span>也可以稍后添加</span>
           <button type="button" disabled={locked} onClick={() => void choose()}>选择素材…</button>
         </div>}
+        {inputs.length > 0 && place && <ProcessingOptions options={options} limited={limited} disabled={locked} />}
       </section>
       <footer>
         {messages}

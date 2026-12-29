@@ -6,6 +6,7 @@ import type { ProjectEntry } from "../platform/projects";
 import SharedSourceEditor from "../features/editor/SharedSourceEditor";
 import ProjectHome from "../features/projects/ProjectHome";
 import { pendingUpload, sendRecording, uploadReceipt } from "../platform/remoteUpload";
+import { ProcessingOptions, useProcessingOptions } from "../features/projects/import/ProcessingOptions";
 import "./remote.css";
 
 const host = hostCapabilities(false);
@@ -21,6 +22,8 @@ export default function RemoteSession() {
   const transfer = useRef<ReturnType<typeof sendRecording> | undefined>(undefined);
   const uploading = progress !== undefined;
   const generation = useRef(0);
+  const options = useProcessingOptions();
+  const [selected, select] = useState<File>();
   const file = useRef<HTMLInputElement>(null);
   const load = useCallback(async () => {
     if (transfer.current) return;
@@ -109,7 +112,7 @@ export default function RemoteSession() {
     setRetry(undefined);
     setError("");
     setProgress(0);
-    const task = transfer.current = sendRecording(input, id, setProgress);
+    const task = transfer.current = sendRecording(input, id, setProgress, options.value);
     try {
       const projectId = await task.done;
       if (version !== generation.current) return;
@@ -166,10 +169,17 @@ export default function RemoteSession() {
           <button onClick={() => setRetry(undefined)}>关闭</button>
         </>)}
       </div>}
+      {selected && <dialog className="new-project-sheet upload-options" aria-label="导入录音"
+        ref={node => { if (node && !node.open) node.showModal(); }} onCancel={() => select(undefined)}>
+        <strong>{selected.name}</strong>
+        <ProcessingOptions options={options} />
+        <footer><button onClick={() => select(undefined)}>取消</button>
+          <button onClick={() => { select(undefined); void upload(selected); }}>上传并创建</button></footer>
+      </dialog>}
       <input hidden ref={file} type="file" accept=".wav,.mp3,.m4a,.flac" onChange={event => {
         const input = event.target.files?.[0];
         event.target.value = "";
-        if (input) void upload(input);
+        if (input) select(input);
       }} />
     </>}
   </HostContext.Provider>;

@@ -4,6 +4,7 @@ import type { ProjectAction } from "./manageRecentProject";
 import { formatCacheBytes } from "../projectFiles";
 
 type Props = {
+  progress?: Record<string, string>;
   projects: ProjectEntry[];
   canTrash?: boolean;
   canClearCache?: boolean;
@@ -23,7 +24,7 @@ type Props = {
   onCancelRename(): void;
 };
 
-export function RecentProjectsView({ projects, canTrash = true, canClearCache = true, dateId, busy, loading, menu, renameId, nameValue,
+export function RecentProjectsView({ progress, projects, canTrash = true, canClearCache = true, dateId, busy, loading, menu, renameId, nameValue,
   onOpen, onAction, onConfirmAction, onToggleMenu, onStartRename, onSubmitRename, onNameChange, onCancelRename }: Props) {
   if (!projects.length) return null;
   return <ul className="project-list" role="list" aria-label="最近项目列表" aria-busy={loading || busy}>
@@ -40,7 +41,7 @@ export function RecentProjectsView({ projects, canTrash = true, canClearCache = 
           <span className="project-symbol"><AudioLines size={18} strokeWidth={1.7} aria-hidden /></span>
           <span className="project-name-details">
             <span className="project-title-text">{name}</span>
-            {updated > 0 && <time dateTime={new Date(updated).toISOString()} id={timestampId}>
+            {progress?.[id] ? <small id={timestampId}>{progress[id]}</small> : updated > 0 && <time dateTime={new Date(updated).toISOString()} id={timestampId}>
               {new Date(updated).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })}
             </time>}
           </span>
