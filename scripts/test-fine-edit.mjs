@@ -54,7 +54,8 @@ try {
       await page.getByText(/缩短 2.30 秒/).waitFor();
       await page.getByRole("button",{name:"返回",exact:true}).last().tap();
       assert(await page.locator(".suggestion-center").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-      await page.getByLabel("剪口平滑",{exact:true}).check();
+      assert(await start.isVisible());
+      await page.getByLabel("剪口平滑",{exact:true}).tap();
       await page.waitForFunction(()=>document.querySelector(".fine-edit input[type=checkbox]")?.checked);
       assert.equal(list().smooth,true);
       console.log("手机精剪、自定义参数、停顿试剪和平滑开关通过");
@@ -65,7 +66,13 @@ try {
   assert.deepEqual(version(),initial);
   const {items}=list();
   assert.deepEqual(items.map(i=>i.kind).sort(),["filler","pause","repeated_start"]);
-  const pause=items.find(i=>i.kind==="pause");
+  act({...scan,style:"compact"});
+  assert.equal(list().items.filter(i=>i.kind==="pause").length,1);
+  assert.equal(list().items.find(i=>i.kind==="pause").operation.keep,450*48);
+  act({...scan,style:"custom",minMs:1200,keepMs:600});
+  assert.equal(list().items.find(i=>i.kind==="pause").operation.keep,600*48);
+  act(scan);
+  const pause=list().items.find(i=>i.kind==="pause");
   const batch={...initial,ids:[pause.id]};
   const preview=act({...batch,op:"preview"});
   assert.equal(preview.beforeMs-preview.afterMs,2300);

@@ -135,7 +135,7 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
     if !snapshots::exists(db, "edit_suggestions")? {
         return Ok(vec![]);
     }
-    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original FROM edit_suggestions ORDER BY id")?;
+    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original FROM edit_suggestions WHERE status!='superseded' ORDER BY id")?;
     let mut cursor = stmt.query([])?;
     let mut result = Vec::new();
     while let Some(r) = cursor.next()? {
@@ -154,12 +154,79 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
 
 impl Store {
     pub fn suggestions(&self, input: Value, output: Option<&Path>) -> Result<Value> {
+        if input["op"] == "analyze" && output.is_none() {
+            return self.prepare_analysis(input)?();
+        }
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
         self.review_request(req, output, false)
     }
+    // Decode and run VAD outside the database transaction and the device lease.
+    // The caller reacquires the lease before saving, then we recheck the version.
+    pub(crate) fn prepare_analysis(
+        &self,
+        input: Value,
+    ) -> Result<impl FnOnce() -> Result<Value> + '_> {
+        let mut req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
+        if req.op != "analyze" {
+            return Err(invalid());
+        }
+        let mut db = self.connect(false)?;
+        let tx = db.transaction()?;
+        let snapshot = Self::read(&tx)?.current.with_routes();
+        let (revision, change) = (snapshot.revision, snapshot.change);
+        check_manuscript_version(
+            &snapshot,
+            req.revision.ok_or_else(invalid)?,
+            req.change.ok_or_else(invalid)?,
+        )?;
+        let (min, keep) = match req.style.as_deref().unwrap_or("natural") {
+            "natural" => (1500, 700),
+            "compact" => (1000, 450),
+            "custom" => (
+                req.min_ms.ok_or_else(invalid)?,
+                req.keep_ms.ok_or_else(invalid)?,
+            ),
+            _ => return Err(invalid()),
+        };
+        if !(600..=10000).contains(&min) || !(250..=min - 200).contains(&keep) {
+            return Err(invalid());
+        }
+        let doc = Self::manuscript_from(&tx, &snapshot)?;
+        tx.commit()?;
+        let cache = crate::pcm_cache::directory(&self.0);
+        let mut detector = super::speech_jobs::quiet::Detector::new();
+        let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
+        let candidates = doc.fine_edit(min, keep, |source, start, end| {
+            let Some(asset) = snapshot.assets.iter().find(|a| a.id == source) else {
+                return Ok(false);
+            };
+            if asset.media.tracks.len() != 1 || !sequence.mutes.is_empty() {
+                return Ok(false);
+            }
+            detector.quiet(&cache, asset, start, end)
+        })?;
+
+        req.op = "submit".into();
+        let items: Vec<_> = candidates
+            .into_iter()
+            .map(|(kind, operation)| Item {
+                kind: kind.into(),
+                operation,
+            })
+            .collect();
+        let digest = Sha256::digest(serde_json::to_vec(&items)?);
+        req.batch = Some(format!(
+            "fine-{revision}-{change}-{:x}",
+            u128::from_le_bytes(digest[..16].try_into().unwrap())
+        ));
+        req.items = Some(items);
+
+        Ok(move || self.review_request(req, None, true))
+    }
+
     fn review_request(
         &self,
-        mut req: Request,
+        req: Request,
         output: Option<&Path>,
         generated: bool,
     ) -> Result<Value> {
@@ -200,52 +267,6 @@ impl Store {
             })?;
             return Ok(json!({"revision":result.revision,"change":result.change,"smooth":enabled}));
         }
-        if req.op == "analyze" {
-            let (min, keep) = match req.style.as_deref().unwrap_or("natural") {
-                "natural" => (1500, 700),
-                "compact" => (1000, 450),
-                "custom" => (
-                    req.min_ms.ok_or_else(invalid)?,
-                    req.keep_ms.ok_or_else(invalid)?,
-                ),
-                _ => return Err(invalid()),
-            };
-            if !(600..=10000).contains(&min) || !(250..=min - 200).contains(&keep) {
-                return Err(invalid());
-            }
-            let doc = Self::manuscript_from(&tx, &snapshot)?;
-            tx.commit()?;
-            let cache = crate::pcm_cache::directory(&self.0);
-            let mut detector = super::speech_jobs::quiet::Detector::new();
-            let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
-            let candidates = doc.fine_edit(min, keep, |source, start, end| {
-                let Some(asset) = snapshot.assets.iter().find(|a| a.id == source) else {
-                    return Ok(false);
-                };
-                if asset.media.tracks.len() != 1 || !sequence.mutes.is_empty() {
-                    return Ok(false);
-                }
-                detector.quiet(&cache, asset, start, end)
-            })?;
-            if candidates.is_empty() {
-                return Ok(json!({"count":0,"revision":revision,"change":change}));
-            }
-            req.op = "submit".into();
-            let items: Vec<_> = candidates
-                .into_iter()
-                .map(|(kind, operation)| Item {
-                    kind: kind.into(),
-                    operation,
-                })
-                .collect();
-            let digest = Sha256::digest(serde_json::to_vec(&items)?);
-            req.batch = Some(format!(
-                "fine-{revision}-{change}-{:x}",
-                u128::from_le_bytes(digest[..16].try_into().unwrap())
-            ));
-            req.items = Some(items);
-            return self.review_request(req, None, true);
-        }
         if req.op == "submit" {
             let batch = req
                 .batch
@@ -253,7 +274,7 @@ impl Store {
                 .ok_or_else(invalid)?;
             let items = req
                 .items
-                .filter(|v| !v.is_empty() && v.len() <= 100)
+                .filter(|v| (generated || !v.is_empty()) && v.len() <= 100)
                 .ok_or_else(invalid)?;
             let doc = Self::manuscript_from(&tx, &snapshot)?;
             let types = dictionary()?;
@@ -275,11 +296,25 @@ impl Store {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(stmt);
-            if generated && !old.is_empty() {
-                return Ok(json!({"count":0,"revision":revision,"change":change}));
+            if generated {
+                // Replace obsolete pause settings without changing existing IDs or
+                // making a concurrent approval refer to different audio.
+                let pauses: HashSet<String> = items
+                    .iter()
+                    .filter(|i| i.kind == "pause")
+                    .map(serde_json::to_string)
+                    .collect::<serde_json::Result<_>>()?;
+                for row in entries(&tx)? {
+                    if row.status == "pending"
+                        && row.item.kind == "pause"
+                        && !pauses.contains(&serde_json::to_string(&row.item)?)
+                    {
+                        update(&tx, &[row], "superseded")?;
+                    }
+                }
             }
             let mut count = 0;
-            if !old.is_empty() && old.len() != items.len() {
+            if !generated && !old.is_empty() && old.len() != items.len() {
                 return Err(conflict());
             }
             for (n, item) in items.iter().enumerate() {
@@ -299,7 +334,7 @@ impl Store {
                 {
                     return Err(invalid());
                 }
-                if let Some(previous) = old.get(n) {
+                if !generated && let Some(previous) = old.get(n) {
                     if previous != &(data, revision, change) {
                         return Err(conflict());
                     }
@@ -309,7 +344,7 @@ impl Store {
                 let (anchor, _, original) = locate(&doc, &item.operation)?;
                 if generated
                     && tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM edit_suggestions WHERE anchor=?1 AND item=?2)",
+                        "SELECT EXISTS(SELECT 1 FROM edit_suggestions WHERE anchor=?1 AND item=?2 AND status!='superseded')",
                         params![anchor, data],
                         |r| r.get::<_, bool>(0),
                     )?

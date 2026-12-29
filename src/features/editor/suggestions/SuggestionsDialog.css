@@ -60,6 +60,7 @@
   .suggestion-center[open] { display: block; overflow: auto; }
 }
 
+.suggestion-center .fine-panel { flex: none; }
 .suggestion-center .fine-edit {
   background: var(--surface-panel);
   border-radius: 12px;

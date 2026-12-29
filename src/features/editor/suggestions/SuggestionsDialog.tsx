@@ -181,8 +181,8 @@ function Review({ path, rate, revision, change, locate, refresh, close }: Props 
           <option key={t.code} value={t.code}>{t.label}</option>)}
       </select>
     </nav>
-    {!history && !checked && data && <FineEditView disabled={disabled} smooth={data.smooth}
-      analyze={settings => void run("analyze", [], settings)} toggle={() => void run("smooth", [])} />}
+    {data && <div hidden={history || !!checked} className="fine-panel"><FineEditView disabled={disabled} smooth={data.smooth}
+      analyze={settings => void run("analyze", [], settings)} toggle={() => void run("smooth", [])} /></div>}
     {notice && <p role="status">{notice}</p>}
     {(offline || error) && <p role="alert">{offline ? "暂时无法读取建议，恢复连接后将自动刷新。" : error}</p>}
     <section>

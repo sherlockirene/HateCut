@@ -13,6 +13,9 @@ pub async fn edit_suggestions(
         let store = Store::open(&path)?;
         if matches!(input["op"].as_str(), Some("list" | "preview")) {
             store.suggestions(input, None)
+        } else if input["op"] == "analyze" {
+            let save = store.prepare_analysis(input)?;
+            sharing.desktop_edit(&path, |_| save())
         } else {
             sharing.desktop_edit(&path, |_| store.suggestions(input, None))
         }

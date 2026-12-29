@@ -2,12 +2,14 @@
 use super::{Asset, Profiles, Result, Worker, instance, pcm_windows, speech_audio};
 use std::path::Path;
 pub(in crate::project) struct Detector {
+    _scope: pcm_windows::Scope,
     profile: Option<crate::speech::Profile>,
     worker: Option<Worker>,
 }
 impl Detector {
     pub(in crate::project) fn new() -> Self {
         Self {
+            _scope: pcm_windows::scope(),
             profile: Profiles::load()
                 .ok()
                 .filter(Profiles::managed_native)

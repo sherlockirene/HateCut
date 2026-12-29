@@ -152,12 +152,24 @@ pub(super) async fn suggestions(
         match input["op"].as_str() {
             Some("list" | "preview") => Ok(Json(store.suggestions(input, None)?)),
             Some("dismiss" | "apply" | "analyze" | "smooth") => {
+                let save = if input["op"] == "analyze" {
+                    peer.check()?;
+                    if !s.lease.lock().unwrap().available(&client) {
+                        return Err(StatusCode::LOCKED.into());
+                    }
+                    Some(store.prepare_analysis(input.clone())?)
+                } else {
+                    None
+                };
                 let mut guard = s.lease.lock().unwrap();
                 peer.check()?;
                 if !guard.available(&client) {
                     return Err(StatusCode::LOCKED.into());
                 }
-                let result = store.suggestions(input, None)?;
+                let result = match save {
+                    Some(save) => save()?,
+                    None => store.suggestions(input, None)?,
+                };
                 guard.claim(&client);
                 s.changed.store(true, Ordering::Release);
                 Ok(Json(result))
