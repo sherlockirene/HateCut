@@ -20,8 +20,19 @@ function message(job: FineTask) {
   if (job.muted) return "工程包含静音区，已跳过精剪。";
   const model = job.enhancement === "unavailable" ? "口癖模型不可用，已使用基础规则。" :
     job.enhancement === "active" ? "已使用口癖模型。" : "";
-  return model + (job.appliedCount ? "已处理 " + job.appliedCount + " 处，缩短 " + ((job.savedMs ?? 0) / 1000).toFixed(2) + " 秒。" :
-    "没有可直接处理的片段。多轨、必留或缺少字级定位的内容会跳过。");
+  const result = job.appliedCount
+    ? "已处理 " + job.appliedCount + " 处，缩短 " + ((job.savedMs ?? 0) / 1000).toFixed(2) + " 秒。"
+    : job.skippedTrack ? "请切换到合并音轨后再试。"
+    : job.skippedTiming ? "部分片段没有准确字界，可在语音处理详情中补做对齐。"
+    : job.candidateCount ? "候选片段均未通过剪辑检查。" : "本次没有找到符合设置的片段。";
+  const detail = [
+    job.candidateCount != null && `候选 ${job.candidateCount} 处`,
+    !!job.skippedTrack && `非混音轨跳过 ${job.skippedTrack} 处`,
+    !!job.skippedTiming && `字界不足跳过 ${job.skippedTiming} 处`,
+    !!job.skippedRestored && `保护已恢复内容 ${job.skippedRestored} 处`,
+  ].filter(Boolean).join(" · ");
+  return result + (detail ? " " + detail + "。" : "") + model;
+
 }
 type Props = {
   path: string; revision: number; change?: number; smooth: boolean; rate: number;
@@ -45,8 +56,9 @@ export default function FineEditDialog(props: Props) {
   const known = useRef("");
   const previous = useRef("");
   const active = !!phases[job.phase];
-  const finished = !active && job.phase !== "idle" && (job.ticket ?? job.phase) !== hidden;
   const current = job.revision === revision && job.change === change;
+  const finished = !active && job.phase !== "idle" && (job.ticket ?? job.phase) !== hidden &&
+    (job.phase !== "done" || current || submitting);
   const percent = job.total ? Math.floor(100 * (job.processed ?? 0) / job.total) : undefined;
   const read = useCallback(async () => {
     const seq = ++generation.current;

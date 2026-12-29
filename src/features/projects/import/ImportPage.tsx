@@ -163,7 +163,8 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
   const effectiveName = name?.trim() || suggestedName;
   const subtitleFor = (item: Input) => item.manualSubtitle ? item.subtitle : matchSidecar(item.input, sidecars);
   const options = useProcessingOptions();
-  const limited = inputs.some(item => (item.media?.tracks.length ?? 0) > 1);
+  const limited = inputs.some(({ media, stream }) => media && media.tracks.length > 1 &&
+    !media.tracks.some(track => track.streamIndex === (stream ?? media.primaryStreamIndex) && track.role === "mix"));
   const available = onSubmit ? (append ? inputs.length > 0 : Boolean(effectiveName)) && inputs.every((item) => item.media && !item.issue) : Boolean(browserAudio);
   async function submit() {
     if (!available || locked) return;
@@ -206,7 +207,8 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
     {sidecars.some((path) => !inputs.some((item) => subtitleFor(item) === path)) && <p className="import-note">有未配对的字幕。请在对应素材行手动选择。</p>}
     {error && <p role="alert" className="import-error">{error}</p>}
   </>;
-  const placeOption = onSubmit && inputs.length > 0 && <label className="import-insert"><input type="checkbox" checked={place} disabled={locked} onChange={(event) => setPlace(event.target.checked)} />加入主序列</label>;
+  const placeOption = onSubmit && inputs.length > 0 && <button type="button" className="new-project-cache-switch" role="switch" aria-checked={place}
+    disabled={locked} onClick={() => setPlace(!place)}>加入主序列<span className="new-project-switch-track" aria-hidden /></button>;
 
   if (creating) return <dialog ref={sheet} className="new-project-sheet" aria-label="新建项目"
     onCancel={event => { event.preventDefault(); if (!locked) onBack?.(); }}>

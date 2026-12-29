@@ -115,6 +115,9 @@ try {
   const direct=act({...scan,op:"fine",fillers:true,repeats:true});
   assert.equal(direct.appliedCount,0);
   assert.equal(direct.vadReady,false);
+  for(const key of ["candidateCount","skippedTrack","skippedTiming","skippedRestored","untimedCount"]) {
+    assert(Number.isSafeInteger(direct[key]) && direct[key]>=0,key);
+  }
   assert.equal(act({op:"fine_status"}).phase,"done");
   assert.equal(list().items.length,0);
   assert.deepEqual(initial,version());

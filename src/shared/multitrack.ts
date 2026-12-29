@@ -4,6 +4,7 @@ import type { ManuscriptClip, ManuscriptGroup, Workspace } from "./workspace";
 import type { Mark } from "../features/manuscript/annotations/marks";
 
 export type AudioTrack = {
+  role?: "mix" | "isolated" | "unknown";
   streamIndex: number;
   title: string | null;
   startUs: number | null;

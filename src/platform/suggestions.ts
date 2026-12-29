@@ -31,6 +31,7 @@ export async function suggestionAudio(path: string, batch: Batch, edited: boolea
 export type FineSettings = { pauses?: boolean; enhance?: boolean; cleanup: "conservative" | "balanced" | "aggressive"; automatic?: boolean; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
 export type FineTask = {
   phase: "idle" | "prepare" | "models" | "model" | "scan" | "traces" | "saving" | "done" | "stopped" | "failed" | "interrupted";
+  candidateCount?: number; skippedTrack?: number; skippedTiming?: number; skippedRestored?: number; untimedCount?: number;
   ticket?: string; processed?: number; total?: number; count?: number;
   revision?: number; change?: number; appliedCount?: number; savedMs?: number; vadReady?: boolean; muted?: boolean;
   enhancement?: "active" | "unavailable" | "off" | "conservative";

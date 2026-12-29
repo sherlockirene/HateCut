@@ -13,3 +13,10 @@ test("新建默认全部开启，多轨实际提交与界面一致", () => {
   expect(limited.match(/disabled=""/g)).toHaveLength(4);
   expect(Object.values(speechOnly(defaults)).filter(Boolean)).toHaveLength(3);
 });
+
+test("按语音与精剪分组并逐行解释", () => {
+  const html = renderToStaticMarkup(<ProcessingOptions options={{value: defaults, change: () => {}}} />);
+  expect(html).toContain("语音处理");
+  expect(html).toContain("自动精剪");
+  expect(html.match(/<small/g)).toHaveLength(7);
+});
