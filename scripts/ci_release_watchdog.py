@@ -65,10 +65,16 @@ def owned_push(run):
             and SHA.fullmatch(run.get("head_sha") or "") is not None)
 
 
+def bot_skip(run):
+    return (run.get("conclusion") == "skipped" and type(run.get("run_attempt")) is int
+            and run["run_attempt"] > 1
+            and (run.get("triggering_actor") or {}).get("login") == "github-actions[bot]")
+
+
 def eligible(run, now):
     match = VERSION.fullmatch(run.get("head_branch") or "")
     return (owned_push(run) and match is not None and tuple(map(int, match.groups())) >= FIRST_VERSION
-            and run.get("status") == "completed" and run.get("conclusion") == "failure"
+            and run.get("status") == "completed" and (run.get("conclusion") == "failure" or bot_skip(run))
             and type(run.get("run_attempt")) is int and 1 <= run["run_attempt"]
             and timedelta() <= now - date(run["created_at"]) < MAX_AGE)
 
@@ -96,7 +102,10 @@ def reused_artifacts(run, job, artifacts, now, prior_job, unified=False):
             and receipt["run_id"] == run["id"] and receipt["head_sha"] == run["head_sha"]):
         return False
     passed_steps = {s["name"] for s in receipt["steps"] if s["conclusion"] == "success"}
-    if not set(STEPS[stage]) <= passed_steps:
+    required = set(STEPS[stage])
+    if stage == "sign" and unified:
+        required.add("Sign only verified windows bytes")
+    if not required <= passed_steps:
         return False
     for stem in stems:
         expected = stem + str(producing)
@@ -153,6 +162,14 @@ def decide(run, jobs, artifacts, annotations, *, now, already_released=False,
         return Decision("Release already exists or another formal deployment is active.")
     if now - date(run["updated_at"]) < COOLDOWN:
         return Decision("Cooling down before any retry.")
+    if bot_skip(run):
+        # Retrying a skipped job with skipped prerequisites can rebuild everything.
+        if set(jobs) != set(JOB_NAMES) or not all(successful(jobs[n]) for n in JOB_NAMES if n != "publish"):
+            return Decision("::error::Bot rerun skipped prerequisites; manual recovery needed to avoid rebuilding.")
+        current = jobs["publish"]
+        if (current["conclusion"] != "skipped" or current["run_attempt"] != run["run_attempt"]
+                or current.get("runner_id") or current.get("runner_name") or current.get("steps")):
+            return Decision("Unexpected skipped release state.")
     if not successful(jobs.get("gate")) or not {ARM, X64} <= jobs.keys():
         return Decision("Initial release gate or package provenance missing.")
     for name, job in jobs.items():
@@ -168,7 +185,7 @@ def decide(run, jobs, artifacts, annotations, *, now, already_released=False,
         return Decision("Unexpected skipped Windows job.")
     failed = [jobs[name] for name in (ARM, X64, *WINDOWS, *FOLLOWING) if name in jobs
               and jobs[name]["conclusion"] not in {"success", "skipped"}]
-    if not failed:
+    if not failed and not bot_skip(run):
         return Decision("No eligible terminal job found.")
     if any(jobs[name]["conclusion"] == "skipped" for name in (ARM, X64)):
         return Decision("An architecture package did not execute.")
@@ -180,6 +197,15 @@ def decide(run, jobs, artifacts, annotations, *, now, already_released=False,
     for name, job in jobs.items():
         if name in STEPS and successful(job) and not reused_artifacts(run, job, artifacts, now, prior_job, unified):
             return Decision(f"{name} prerequisite artifact missing, stale or not verified.")
+    if bot_skip(run):
+        previous = prior_job(run["run_attempt"] - 1, "publish")
+        if not (previous and previous["name"] == "publish" and previous["run_id"] == run["id"]
+                and previous["head_sha"] == run["head_sha"] and previous["status"] == "completed"
+                and previous["run_attempt"] == run["run_attempt"] - 1
+                and previous["conclusion"] in {"failure", "cancelled"}
+                and allocation_failure(run, previous, annotations, prior_job)):
+            return Decision("Skipped publish lacks prior runner allocation evidence.")
+        return Decision("Previous publish never acquired a runner.", jobs["publish"]["id"], "publish")
     for job in failed:
         if (job["conclusion"] not in {"failure", "cancelled"}
                 or not allocation_failure(run, job, annotations, prior_job)):
@@ -345,7 +371,7 @@ def main():
     if env.get("GITHUB_STEP_SUMMARY"):
         with Path(env["GITHUB_STEP_SUMMARY"]).open("a") as report:
             print(message, file=report)
-    return 0
+    return int(message.startswith("::error::"))
 
 
 if __name__ == "__main__":

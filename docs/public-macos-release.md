@@ -19,3 +19,15 @@
 - 监控只检出受保护的默认分支，不读取失败 run 的代码或环境；使用仓库自带的 `GITHUB_TOKEN`，不使用 PAT，且仅有 [Actions 写入](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run)、[Checks 读取](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)和 Contents 读取权限。仍由原发布流水线重新校验产物、签名和发布。[GitHub 的重跑权限及引用规则](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)保留最初发起者和提交。
 
 维护时用 `python3 -B -m unittest discover -s scripts -p test_ci_release_watchdog.py` 离线复核。用过往失败记录重现判定不等于已在新正式版本上演练整个自动重跑；监控不会为了测试而触发额外发布。
+
+### 机器人重跑和跳过处理
+
+正式标签的原始发起人必须是仓库所有者。重跑人允许所有者，以及从第二次起的 GitHub Actions 机器人。原始标签上的工作流不会因后续 main 修改而改变。
+
+当机器人重跑结果为 skipped 时，监控核对本次所有上游任务、三端签名步骤及产物。仅当上次同一提交的 publish 明确未获得 runner 且本次仅它被跳过时，提交本次 publish 的任务 ID。若 GitHub 将矩阵和上游一起跳过，单独重跑 publish 也可能重新编译。此时监控明确报错并停止写入。不可使用旧 attempt 的 job ID。
+
+### 最终发布迁移到 Ubuntu 的评估
+
+目前 publish 会在 restore 中重新挂载两个 DMG，用 hdiutil、codesign、plutil 检查应用并重建压缩包，再与签名输入逐字节核对。直接切换运行器会失败。建议保留 macOS 的 verify 和隔离签名，将重复挂载及重建比对放在 verify，记录同次运行、提交、架构和各 DMG、更新包、Windows 安装包的 SHA-256 与产物 ID。通过可信的 verify 输出绑定清单摘要。
+
+Ubuntu 上的 publish 只下载对应产物，检查清单来源、摘要、三端 Tauri 签名和 FFmpeg 源码，复用现有 ZIP 组装、草稿上传、附件验证和正式发布。跨次重跑须从原成功的 verify 取回对应记录，禁止混用。切换前先在 Ubuntu 离线比较两套输出的十个文件名及逐文件摘要，覆盖错配、篡改、过期和缺失签名，全程不写 Release。

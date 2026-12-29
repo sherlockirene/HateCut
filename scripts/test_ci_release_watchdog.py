@@ -64,6 +64,39 @@ class Recovery(unittest.TestCase):
             now=NOW, **override,
         )
 
+    def test_publish_only_after_bot_skip_requires_intact_graph_and_prior_evidence(self):
+        run = completed_run("0.1.35", 4, conclusion="skipped", triggering_actor={"login":"github-actions[bot]"})
+        names = ("gate", watch.ARM, watch.X64, *watch.WINDOWS, "verify", "sign")
+        jobs = [passed_stage(name, i, 1) for i, name in enumerate(names, 1)]
+        jobs.append(done("publish", 19, 4, "skipped", None))
+        artifacts = [action_artifact(f"{kind}-{arch}-1")
+                     for kind in ("unsigned", "signature") for arch in ("arm64", "x64", "windows")]
+        artifacts += [action_artifact(n) for n in ("release-dmg-arm64-1", "release-dmg-x64-1", "release-nsis-windows-1")]
+        old = done("publish", 18, 3, "cancelled", None)
+        history = lambda attempt, name: old if (attempt, name) == (3, "publish") else None
+        def check():
+            return self.decide(run, jobs, artifacts, {18: infra()}, prior_job=history)
+        jobs[-2]["steps"].append({"name": "Sign only verified windows bytes", "conclusion": "success"})
+        self.assertEqual(check().job_id, 19)
+        self.assertIsNone(self.decide(run, jobs, artifacts, {}, prior_job=history).job_id)
+        for key, value in (("head_sha", "b"*40), ("runner_id", 1), ("conclusion", "skipped")):
+            saved = old[key]
+            old[key] = value
+            self.assertIsNone(check().job_id)
+            old[key] = saved
+        jobs[-2]["steps"][-1]["conclusion"] = "failure"
+        self.assertIsNone(check().job_id)
+        jobs[-2]["steps"][-1]["conclusion"] = "success"
+        artifacts[0]["expired"] = True
+        self.assertIsNone(check().job_id)
+        artifacts[0]["expired"] = False
+        run["triggering_actor"]["login"] = "somebody"
+        self.assertIsNone(check().job_id)
+        run["triggering_actor"]["login"] = "github-actions[bot]"
+        jobs[:] = [jobs[0], done("windows", 55, 4, "skipped", None), jobs[-1]]
+        self.assertIsNone(check().job_id)
+        self.assertIn("manual", check().reason)
+
     def test_scope_and_previous_release_exclusion(self):
         self.assertTrue(watch.eligible(completed_run(), NOW))
         for version in ("0.1.26", "0.1.27", "0.1.28", "0.1.29-reference", "00.01.29", "0.1.29-try"):
