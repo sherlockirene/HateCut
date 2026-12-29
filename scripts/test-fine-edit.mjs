@@ -23,12 +23,25 @@ try {
   const units=[["我",0,.5],["我",.5,1],["觉得",1,2],["今天",5,6],["呃",6,6.5],["很好",6.5,7],["结束",10,11]];
   const stamp=n=>new Date(n*1000).toISOString().slice(11,23).replace(".",",");
   writeFileSync(subtitle,units.map(([text,a,b],i)=>[i+1,stamp(a)+" --> "+stamp(b),text].join("\n")).join("\n\n")+"\n");
+  if(process.env.HATECUT_TEST_ADJACENT){
+    const sample="他呃我我觉得她呃喜欢他我我说话";
+    writeFileSync(subtitle,[...sample].map((text,i)=>[i+1,stamp(i*.4)+" --> "+stamp((i+1)*.4),text].join("\n")).join("\n\n")+"\n");
+  }
   writeFileSync(file,JSON.stringify([{input,subtitle}]));
   run("project","create");
   run("project","ingest","--apply","--no-speech","--input",file);
   const initial=version();
   const scan={op:"analyze",...initial,style:"natural"};
-  if(process.env.HATECUT_BROWSER_DRIVER){
+  if(process.env.HATECUT_TEST_ADJACENT){
+    act(scan);
+    const rows=list().items.filter(i=>i.kind!=="pause").sort((a,b)=>b.frame-a.frame);
+    assert.equal(rows.length,4);
+    const batch={...initial,ids:rows.map(i=>i.id)};
+    const preview=act({...batch,op:"preview"});
+    act({...batch,op:"apply",plan:preview.plan});
+    assert.equal(run("timeline","document").words.map(w=>w.text).join(""),"他我觉得她喜欢他我说话");
+    console.log("相邻语气词、重复字与上下文重定位通过");
+  }else if(process.env.HATECUT_BROWSER_DRIVER){
     host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
     const [line]=await once(createInterface({input:host.stdout}),"line",{signal:AbortSignal.timeout(8000)});
     const {chromium}=await import(process.env.HATECUT_BROWSER_DRIVER);

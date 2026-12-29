@@ -298,6 +298,11 @@ impl Store {
         let before_ms = frame_to_us(sequence.frame_count()) / 1000;
         let mut transcript = Self::manuscript_from(&transaction, &snapshot)?;
         let mut issues = Vec::new();
+        let batch_targets = review
+            .unwrap_or_default()
+            .iter()
+            .map(|row| row.batch_target(&transcript))
+            .collect::<Result<Vec<_>>>()?;
         let mut incremental = false;
         for (index, operation) in patch.operations.iter().enumerate() {
             if incremental && operation.scoped() {
@@ -306,7 +311,8 @@ impl Store {
             }
             let relocated;
             let operation = if let Some(rows) = review {
-                relocated = rows[index].resolve(&transcript)?.0;
+                relocated =
+                    rows[index].resolve_in_batch(&transcript, batch_targets[index].as_ref())?;
                 &relocated
             } else {
                 operation

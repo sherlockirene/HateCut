@@ -98,6 +98,43 @@ fn locate(doc: &Manuscript, op: &PatchOperation) -> Result<(Vec<u8>, u64, String
 }
 
 impl Entry {
+    // Record only targets resolved against the unedited batch. Never use this
+    // fallback on list/refresh, or to repair a stale target from another editor.
+    pub(super) fn batch_target(&self, doc: &Manuscript) -> Result<Option<(String, usize)>> {
+        if !self.generated {
+            return Ok(None);
+        }
+        let op = self.resolve(doc)?.0;
+        let at = match &op {
+            PatchOperation::Delete { at, .. } | PatchOperation::Pause { at, .. } => at,
+            _ => return Ok(None),
+        };
+        let words = doc.suggestion_words(at)?;
+        Ok(Some((words[0].id.clone(), words.len())))
+    }
+
+    pub(super) fn resolve_in_batch(
+        &self,
+        doc: &Manuscript,
+        target: Option<&(String, usize)>,
+    ) -> Result<PatchOperation> {
+        if let Ok((op, _)) = self.resolve(doc) {
+            return Ok(op);
+        }
+        let (id, len) = target.ok_or_else(conflict)?;
+        let mut op = self.item.operation.clone();
+        match &mut op {
+            PatchOperation::Delete { at, .. } | PatchOperation::Pause { at, .. } => {
+                *at = doc.relocated_quote(id, *len).ok_or_else(conflict)?;
+            }
+            _ => return Err(conflict()),
+        }
+        if locate(doc, &op)?.0 != self.anchor {
+            return Err(conflict());
+        }
+        Ok(op)
+    }
+
     // Paragraph numbers are presentation references. If they shifted,
     // allow only a unique global match with exactly the same source identity.
     pub(super) fn resolve(&self, doc: &Manuscript) -> Result<(PatchOperation, u64)> {
@@ -154,7 +191,7 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
                     parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
                         && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
                         && parts.next().is_some_and(|p| {
-                            p.len() == 32 && p.bytes().all(|b| b.is_ascii_hexdigit())
+                            (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
                         })
                         && parts.next().is_none()
                 }),

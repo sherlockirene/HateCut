@@ -40,10 +40,16 @@ impl Manuscript {
         })
     }
 
+    pub(crate) fn relocated_quote(&self, first: &str, len: usize) -> Option<Quote> {
+        let i = self.words.iter().position(|w| w.id == first)?;
+        self.words.get(i..i + len)?;
+        self.anchor_for(i, len)
+    }
+
     fn anchor_for(&self, index: usize, n: usize) -> Option<Quote> {
         let words = &self.words[index..index + n];
         let text = |slice: &[Word]| slice.iter().map(|w| w.text.as_str()).collect::<String>();
-        for radius in [0, 1, 3, 6] {
+        for radius in [0, 1, 3, 6, 12, 24] {
             let quote = Quote::Exact(Anchor {
                 paragraph: None,
                 quote: text(words),
@@ -78,14 +84,14 @@ impl Manuscript {
                 continue;
             }
             let next = self.words.get(i + 1);
-            if i < skip {
-                continue;
-            }
-            if let Some(super::cleanup::Hit {
-                len: n,
-                kind,
-                reason,
-            }) = engine.at(i)
+            // A pause shares its right word with the next pause. Skip only
+            // overlapping text deletions, never the gap after that word.
+            if i >= skip
+                && let Some(super::cleanup::Hit {
+                    len: n,
+                    kind,
+                    reason,
+                }) = engine.at(i)
                 && let Some(at) = self.anchor_for(i, n)
                 && self.words[..i]
                     .last()
