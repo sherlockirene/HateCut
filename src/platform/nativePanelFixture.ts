@@ -5,6 +5,7 @@ import { vi } from "vitest";
 // Minimal host for real React state and delegated events, not a browser layout test.
 export class TestElement extends EventTarget {
   nodeType = 1;
+  readonly style: Record<string, string> = {};
   tagName: string;
   namespaceURI = "http://www.w3.org/1999/xhtml";
   firstChild: TestElement | null = null;
