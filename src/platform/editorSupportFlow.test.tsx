@@ -16,6 +16,12 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: fixture.ipc, Channel: class { o
 vi.mock("../shared/confirmation/ConfirmationDialog", () => ({
   default: (props: Confirmation) => { fixture.confirm = props; return null; },
 }));
+type CanvasProps = ComponentProps<typeof import("../features/editor/sessions/VersionCanvas").default>;
+// The IPC fixture has no layout engine. Browser tests exercise the actual canvas.
+vi.mock("../features/editor/sessions/VersionCanvas", () => ({
+  default: ({ items, details }: CanvasProps) => <>{items.map(item =>
+    <div key={item.id}>{item.name}{details(item)}</div>)}</>,
+}));
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
@@ -47,7 +53,7 @@ it("快照恢复只使用确认时的版本，冲突不提交到界面，成功�
   });
   await panel.render(<ProjectSnapshots path="synthetic" revision={7} onRestore={onRestore} />);
   await act(async () => panel.toggle("工程快照列表", "open"));
-  await press("时间列表");
+  await act(async () => { await vi.dynamicImportSettled(); });
   expect(panel.element.allText).toContain("合成快照");
   await press("恢复");
   await panel.render(<ProjectSnapshots path="synthetic" revision={12} onRestore={onRestore} />);

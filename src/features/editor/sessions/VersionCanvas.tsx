@@ -78,6 +78,7 @@ export default function VersionCanvas({items, query, details, save, position}: {
           {nodes.map(n=>{
             const item = byId.get(n.id);
             return <button type="button" key={n.id} data-version={n.id} data-parent={n.parent}
+              data-active={item?.active || undefined} data-related={choice && path.has(n.id)}
               className="map-card" data-kind={item?"saved":n.id?"fold":"work"}
               aria-pressed={selected===n.id || n.hit} style={{left:n.x,top:n.y}}
               title={item?.name} onDoubleClick={()=>focus(n.id)}
@@ -121,6 +122,7 @@ export default function VersionCanvas({items, query, details, save, position}: {
       <button type="button" aria-label="关闭版本详情" onClick={()=>select(undefined)}><X size={14}/></button>
       <strong>#{choice.id}　{choice.name}</strong>
       <p>{choice.parentId ? "源自 #"+choice.parentId+" · "+(byId.get(choice.parentId)?.name??"上级已删除") : choice.lineageKnown?"起始版本":"来源未记录"}</p>
+      <p>保存于 {new Date(choice.createdMs).toLocaleString("zh-CN")}</p>
       {details(choice)}
     </aside>}
   </div>;

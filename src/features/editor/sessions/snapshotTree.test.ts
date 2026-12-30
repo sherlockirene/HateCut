@@ -1,22 +1,27 @@
 import { expect, it } from "vitest";
-import { snapshotTree } from "./snapshotTree";
+import { versionHistory } from "./snapshotTree";
+import { versionMap } from "./versionMap";
 
-it("keeps branches and identifies snapshots whose source was deleted", () => {
-  const nodes = snapshotTree([
-    { id: 5, parentId: 1 },
-    { id: 4, parentId: 3 },
-    { id: 3, parentId: 1 },
-    { id: 2, parentId: 99 },
-    { id: 1, parentId: null },
-  ]);
-  const root = nodes.find(node => node.item.id === 1);
-  expect(root?.children.map(node => node.item.id)).toEqual([5, 3]);
-  expect(root?.children[1].children[0].item.id).toBe(4);
-  expect(nodes.find(node => node.item.id === 2)?.missingParent).toBe(true);
+function layout(parents: (number | null)[]) {
+  return versionMap(parents.map((parentId,i) => ({
+    id:i+1, parentId, name:String(i+1), active:false,
+  })).reverse(), "", new Set([-1]));
+}
+
+it("keeps branches and separates snapshots whose source was deleted", () => {
+  const nodes = layout([null,99,1,3,1]);
+  expect(nodes.filter(n => n.parent === 1).map(n => n.id)).toEqual([3,5]);
+  expect(nodes.find(n => n.id === 4)?.parent).toBe(3);
+  expect(nodes.find(n => n.id === 2)?.parent).toBeNull();
 });
 
-it("keeps deep forks readable, searches by name or id and follows only the active path", async () => {
-  const { versionHistory } = await import("./snapshotTree");
+it("routes interleaved branches to their shared parent without overlapping", () => {
+  const nodes = layout([null,1,2,2,3]).filter(n => n.id > 0);
+  expect(nodes.sort((a,b) => a.id-b.id).map(n => n.parent)).toEqual([null,1,2,2,3]);
+  expect(new Set(nodes.map(n => [n.x,n.y].join())).size).toBe(5);
+});
+
+it("keeps deep forks readable, searches by name or id and follows only the active path", () => {
   const chain = Array.from({length: 2000}, (_, i) => ({id:i+1, parentId:i || null, name:"历史", active:i===1999}));
   const other = {id:2001,parentId:10,name:"另一版",active:false};
   const items = [other,...chain];
@@ -24,13 +29,4 @@ it("keeps deep forks readable, searches by name or id and follows only the activ
   expect(versionHistory(items, "另一", false)).toEqual([other]);
   expect(versionHistory(items, "#2001", false)).toEqual([other]);
   expect(versionHistory([{...other,active:true,parentId:2001}], "", true)).toHaveLength(1);
-});
-
-it("routes concurrent branches into their shared parent and releases lanes", async () => {
-  const { versionLanes } = await import("./snapshotTree");
-  const graph = versionLanes([5,4,3,2,1].map((id,i)=>({id,parentId:[3,2,2,1,null][i]})));
-  expect(graph.rows.map(row=>row.lane)).toEqual([0,1,0,0,0]);
-  expect(graph.rows[3].incoming).toEqual([0,1]);
-  expect(graph.rows[4].through).toEqual([]);
-  expect(versionLanes([{id:5,parentId:2}]).rows[0].out).toBe(false);
 });

@@ -121,7 +121,7 @@ if (scene === 'manuscript' || scene === 'outline') {
   result.otherPanels.push(agent);
 }
 if (scene === 'manuscript') {
-  result.otherPanels.push(await probe('[title="工程版本"]', '.project-snapshots-panel', false, '.version-entry'));
+  result.otherPanels.push(await probe('[title="工程版本"]', '.project-snapshots-panel', false, '.map-card'));
   result.otherPanels.push(await probe('[title="查看当前语音模型"]', '[aria-label="当前语音模型"].speech-model-panel'));
 }
 if (scene === 'transcribing') {

@@ -99,22 +99,27 @@ try {
       await versions.getByLabel("搜索快照").fill("#8");
       await card(8).tap();
       await versions.locator(".map-detail").waitFor();
+      await page.setViewportSize({width:375,height:740});
       await versions.getByLabel("关闭版本详情").tap();
       await versions.getByLabel("搜索快照").fill("");
-      await versions.getByRole("button",{name:"时间列表"}).tap();
-      await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).tap();
-      assert.equal(await versions.locator(".version-entry").count(),16);
+      assert.equal(await versions.getByText("时间列表").count(),0);
+      await versions.getByText("展开全部",{exact:true}).tap();
+      await versions.getByLabel("搜索快照").fill("#16");
+      await card(16).tap();
+      assert.equal(await versions.locator('[data-kind="saved"]').count(),16);
+      await versions.locator(".map-detail").getByText(/保存于/).waitFor();
       for(const width of [320,375,1100]){
         await page.setViewportSize({width,height:740});
         await page.emulateMedia({colorScheme:width===375?"dark":"light"});
         assert(await versions.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
           el.getBoundingClientRect().bottom<=innerHeight &&
-          [...el.querySelectorAll("summary")].every(row=>row.scrollWidth<=row.clientWidth+1)));
+          [...el.querySelectorAll(".map-detail, .map-card")].every(row=>row.scrollWidth<=row.clientWidth+1)));
         if(process.env.HATECUT_SNAPSHOT_PREVIEW) await versions.screenshot({path:join(process.env.HATECUT_SNAPSHOT_PREVIEW,width+".png")});
       }
       await page.setViewportSize({width:375,height:740});
+      await versions.getByLabel("关闭版本详情").tap();
       await versions.getByLabel("搜索快照").fill("#15");
-      await versions.locator("summary").tap();
+      await card(15).tap();
       await versions.getByRole("button",{name:"重命名"}).tap();
       await versions.getByLabel("新的快照名称").fill("保留原音");
       await versions.getByRole("button",{name:"保存",exact:true}).tap();
@@ -180,7 +185,8 @@ try {
       await page.getByRole("button",{name:"关闭精剪"}).tap();
       await page.unroute("**/suggestions");
       await page.getByRole("button",{name:"工程版本",exact:true}).tap();
-      await versions.getByText("保留原音",{exact:true}).tap();
+      await versions.getByLabel("搜索快照").fill("#15");
+      await card(15).tap();
       await versions.getByRole("button",{name:"恢复",exact:true}).tap();
       await page.getByRole("button",{name:"恢复快照",exact:true}).tap();
       await versions.locator("[data-active=true]").filter({hasText:"保留原音"}).waitFor();
@@ -188,8 +194,10 @@ try {
       await versions.getByLabel("快照名称",{exact:true}).fill("新分支");
       await versions.getByRole("button",{name:"保存快照",exact:true}).tap();
       await versions.getByText("新分支",{exact:true}).waitFor();
-      assert.equal(await versions.locator(".version-entry").filter({has:page.getByText("保留原音",{exact:true})}).locator("svg.version-graph path").count(),2);
-      await versions.getByText("新分支",{exact:true}).tap();
+      assert.equal(await versions.locator('.map-card[data-parent="15"]').count(),2);
+      await versions.getByText("展开全部",{exact:true}).tap();
+      await versions.getByLabel("搜索快照").fill("#18");
+      await card(18).tap();
       await versions.locator("[data-related=true]").first().waitFor();
       assert.equal(await versions.locator("[data-related=true]").count(),16);
       for(const width of [375,1100]){
@@ -201,7 +209,7 @@ try {
       await versions.getByRole("button",{name:"当前分支"}).tap();
       assert.equal(await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).count(),0);
       assert.equal(await versions.getByText("保留原音",{exact:true}).count(),1);
-      await versions.getByText("新分支",{exact:true}).tap();
+      await versions.locator(".map-detail").waitFor();
       await versions.getByRole("button",{name:"删除",exact:true}).tap();
       await page.getByRole("button",{name:"删除快照",exact:true}).tap();
       await versions.getByText("新分支",{exact:true}).waitFor({state:"detached"});
