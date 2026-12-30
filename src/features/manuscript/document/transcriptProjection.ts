@@ -57,7 +57,7 @@ export const TranscriptPiece = Mark.create({
     const kept = mark.attrs.kept;
     const foldable = trace === "delete" && traceId;
     if (cutEdges?.left || cutEdges?.right || kept || foldable) {
-      const edge = (side: "left" | "right", label: string) => cutEdges[side] ? [["button", {
+      const edge = (side: "left" | "right", label: string) => cutEdges?.[side] ? [["button", {
         type: "button", "data-cut-edge": side, "data-cut-target": cutEdges[side], class: "cut-edge", title: label,
         "aria-label": label, contenteditable: "false",
       }, ["http://www.w3.org/2000/svg svg", { viewBox: "0 0 12 22", "aria-hidden": "true", focusable: "false" },

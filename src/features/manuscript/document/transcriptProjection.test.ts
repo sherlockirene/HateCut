@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { Decoration } from "@tiptap/pm/view";
-import { changedTranscriptBlocks } from "./transcriptProjection";
+import { getSchema } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { TranscriptPiece, changedTranscriptBlocks } from "./transcriptProjection";
 import { selectionDecoration } from "./transcriptDecorations";
 
 const schema = new Schema({
@@ -53,4 +55,18 @@ it("does not use a stale slice to select a different piece with the same text an
   expect(selectionDecoration("new", 2, "同样", undefined, true)).toEqual(Decoration.inline(2, 4, {
     class: "selected", "data-selected-id": "new", "data-drag-piece": "new",
   }));
+});
+
+it("renders foldable deletions and kept audio without assuming both cut edges exist", () => {
+  const piece = getSchema([StarterKit, TranscriptPiece]).marks.sourcePiece;
+  const render = (attrs: Record<string, unknown>) => JSON.stringify(piece.spec.toDOM!(piece.create(attrs), true));
+  const deleted = { removed: true, trace: "delete", traceId: "x", deletion: { id: "x", canRestore: true } };
+  const folded = render(deleted);
+  expect(folded).toContain("trace-dot");
+  expect(folded).toContain('"data-delete-can-restore":"true"');
+  expect(folded).not.toContain("data-cut-edge");
+  expect(render({ kept: { start: 0, label: "原音" } })).toContain("data-kept-frame");
+  const right = render({ ...deleted, cutEdges: { right: "b" } });
+  expect(right).toContain("微调删段终点");
+  expect(right).not.toContain("微调删段起点");
 });
