@@ -17,7 +17,7 @@ export default function RemoteSession() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<number>();
-  const [retry, setRetry] = useState<{ input: File; id: string }>();
+  const [retry, setRetry] = useState<{ input: File; id: string; plan: import("../shared/processingPlan").ProcessingPlan }>();
   const [uncertain, setUncertain] = useState(false);
   const transfer = useRef<ReturnType<typeof sendRecording> | undefined>(undefined);
   const uploading = progress !== undefined;
@@ -104,7 +104,7 @@ export default function RemoteSession() {
     };
   }, [project]);
 
-  async function upload(input: File, id: string = crypto.randomUUID()) {
+  async function upload(input: File, id: string = crypto.randomUUID(), plan = options.value) {
     if (input.size > 512 * 1024 * 1024) return setError("请选择 512 MiB 以内的音频。");
     if (transfer.current || sessionStorage.getItem(pendingUpload)) return;
     const version = ++generation.current;
@@ -112,7 +112,7 @@ export default function RemoteSession() {
     setRetry(undefined);
     setError("");
     setProgress(0);
-    const task = transfer.current = sendRecording(input, id, setProgress, options.value);
+    const task = transfer.current = sendRecording(input, id, setProgress, plan);
     try {
       const projectId = await task.done;
       if (version !== generation.current) return;
@@ -121,7 +121,7 @@ export default function RemoteSession() {
     } catch (failure) {
       if (version !== generation.current) return;
       setProgress(101);
-      setRetry({ input, id });
+      setRetry({ input, id, plan });
       try {
         const receipt = await uploadReceipt(id, failure);
         if (version !== generation.current) return;
@@ -165,7 +165,7 @@ export default function RemoteSession() {
           <button onClick={() => transfer.current?.cancel()}>取消上传</button>
         </> : progress === 100 ? "正在创建项目…" : "正在核对上传结果…")}
         {!uploading && (uncertain ? <button onClick={load}>确认上传结果</button> : retry && <>
-          <button onClick={() => upload(retry.input, retry.id)}>重新上传</button>
+          <button onClick={() => upload(retry.input, retry.id, retry.plan)}>重新上传</button>
           <button onClick={() => setRetry(undefined)}>关闭</button>
         </>)}
       </div>}

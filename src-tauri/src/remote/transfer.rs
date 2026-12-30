@@ -211,7 +211,7 @@ pub(super) async fn upload(
     if let Some(input) = &processing {
         Store::validate_processing(input.clone()).map_err(|_| INVALID)?;
     }
-    let reservation = match upload_receipt::reserve(&s, &headers, &device.id) {
+    let reservation = match upload_receipt::reserve(&s, &headers, &device.id, processing.as_ref()) {
         Ok(Outcome::Start(ticket)) => ticket,
         other => {
             // HTTP/1 clients may lose the response to EPIPE if still writing.

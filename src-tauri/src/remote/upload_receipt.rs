@@ -7,6 +7,7 @@ pub(super) struct Uploads(Mutex<HashMap<String, Entry>>);
 struct Entry {
     name: String,
     size: Option<u64>,
+    processing: Option<Value>,
     project: Option<String>,
 }
 
@@ -41,7 +42,12 @@ pub(super) enum Outcome {
     Done(String),
 }
 
-pub(super) fn reserve(owner: &Shared, headers: &HeaderMap, device: &str) -> Http<Outcome> {
+pub(super) fn reserve(
+    owner: &Shared,
+    headers: &HeaderMap,
+    device: &str,
+    processing: Option<&Value>,
+) -> Http<Outcome> {
     let id = match headers.get("x-upload-id") {
         None => token()?,
         Some(raw) => raw
@@ -65,7 +71,7 @@ pub(super) fn reserve(owner: &Shared, headers: &HeaderMap, device: &str) -> Http
         .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
     let mut slots = owner.receipts.0.lock().unwrap();
     if let Some(entry) = slots.get(&id) {
-        if entry.name != name || entry.size != size {
+        if entry.name != name || entry.size != size || entry.processing.as_ref() != processing {
             return Err(Error::new("OPERATION_ID_CONFLICT", "上传内容不匹配").into());
         }
         return Ok(match &entry.project {
@@ -78,6 +84,7 @@ pub(super) fn reserve(owner: &Shared, headers: &HeaderMap, device: &str) -> Http
         Entry {
             name: name.to_owned(),
             size,
+            processing: processing.cloned(),
             project: None,
         },
     );
