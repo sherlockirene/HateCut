@@ -25,8 +25,9 @@ export function describeProcessing({ phase, jobs = [], fine }: Status) {
   const failed = jobs.find(job => job.failed);
   if (failed) return (failed.punctuation?.failed ? "补标点失败 · 已保留原文" :
     failed.alignment?.failed ? "字级对齐失败" : "语音处理失败") + " · 打开重试";
-  if (jobs.some(job => job.review) && (phase === "done" || phase === "legacy")) return "有片段待核对";
+  if (jobs.some(job => job.review) && (phase === "done" || phase === "legacy" || phase === "restored")) return "有片段待核对";
   return ({
+    restored: "已恢复版本 · 可按需重新处理",
     edited: "工程有修改，未自动精剪", stopped: "精剪已停止", missing: "精剪组件未就绪",
     failed: "精剪失败", multitrack: "多轨未精剪", speech: "等待处理", done: "处理完成",
   } as Record<string,string>)[phase] ?? "";

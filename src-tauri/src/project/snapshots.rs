@@ -655,7 +655,7 @@ impl Store {
             }
             if exists(tx, "import_plan")? {
                 tx.execute(
-                    "UPDATE import_plan SET phase='edited' WHERE phase='speech'",
+                    "UPDATE import_plan SET phase='restored' WHERE phase!='off'",
                     [],
                 )?;
             }
@@ -712,9 +712,10 @@ fn before_cleanup(db: &Connection, path: &Path, name: &str) -> Result<()> {
 fn restoring_version_clears_previous_fine_receipt() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store::create_empty(&tmp.path().join("snap.podedit")).unwrap();
+    store.install_processing(serde_json::json!({"transcribe":true,"align":true,"punctuate":true,"fillers":true,"pauses":true,"enhance":false,"repeats":true})).unwrap();
     let first = store.snapshot_create("初始").unwrap();
     let db = store.connect(false).unwrap();
-    db.execute_batch("CREATE TABLE fine_task(slot INTEGER); INSERT INTO fine_task VALUES(1);")
+    db.execute_batch("UPDATE import_plan SET phase='done'; CREATE TABLE fine_task(slot INTEGER); INSERT INTO fine_task VALUES(1);")
         .unwrap();
     store
         .write_transaction(|state, _| {
@@ -740,6 +741,12 @@ fn restoring_version_clears_previous_fine_receipt() {
     store
         .snapshot_restore(first.id, store.snapshot().unwrap().revision)
         .unwrap();
+    assert_eq!(
+        db.query_row("SELECT phase FROM import_plan", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "restored"
+    );
     assert_eq!(
         db.query_row("SELECT count(*) FROM fine_task", [], |r| r.get::<_, i64>(0))
             .unwrap(),

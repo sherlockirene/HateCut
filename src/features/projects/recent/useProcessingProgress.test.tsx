@@ -48,3 +48,7 @@ test("旧工程暂停时展示实际覆盖率，转写结束后区分核对与�
   expect(describeProcessing({phase:"legacy", jobs:[{...job, paused:false}]})).toContain("补标点失败");
   expect(describeProcessing({phase:"done", jobs:[{...job, paused:false, failed:0, review:2}]})).toContain("待核对");
 });
+
+test("恢复快照后不沿用旧精剪结果", () => {
+  expect(describeProcessing({phase:"restored", fine:{phase:"idle"}})).toContain("已恢复");
+});

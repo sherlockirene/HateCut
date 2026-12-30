@@ -276,7 +276,10 @@ impl Store {
             return Ok(status);
         }
         let db = self.connect(false)?;
-        if !snapshots::exists(&db, "fine_task")? {
+        Self::fine_status_from(&db, input)
+    }
+    pub(in crate::project) fn fine_status_from(db: &Connection, input: &Value) -> Result<Value> {
+        if !snapshots::exists(db, "fine_task")? {
             return Ok(json!({"phase":"idle"}));
         }
         if input["op"] == "fine_stop" {

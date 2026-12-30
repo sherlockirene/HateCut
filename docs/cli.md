@@ -688,7 +688,7 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 {"op":"smooth","revision":3,"change":9,"enabled":true}
 ```
 
-analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。全稿扫描，手动批次最多 100 项。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
+analyze 默认分析所有类别，fillers、repeats、pauses 可分别设为 false 关闭。外部批次名称不决定来源，旧工程无来源字段的历史记录按旧格式识别。analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。全稿扫描，手动批次最多 100 项。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
 
 ### 口癖模型与兼容参数
 
@@ -717,7 +717,7 @@ podcastctl project from-audio --input talk.wav --processing '{"transcribe":true,
 podcastctl --project talk.podedit speech plan
 ```
 
-`speech plan` 查询 phase、plan、jobs 和 fine。旧项目仅返回 legacy 阶段。off 表示不自动处理，speech 表示语音及后续精剪待完成，具体暂停、失败和精剪进度见 jobs 和 fine。done 表示已完成，edited、multitrack、stopped、missing、failed 分别表示编辑冲突、多轨限制、停止、缺少组件及精剪失败。沿用 speech run、pause、resume、retry-failed 和 document suggestions 的 fine_stop。完成后不会再次自动落剪。
+`speech plan` 查询 phase、plan、jobs 和 fine。旧项目返回 legacy 阶段及可用的语音任务。restored 表示已恢复快照，不自动重跑原精剪计划。off 表示不自动处理，speech 表示语音及后续精剪待完成，具体暂停、失败和精剪进度见 jobs 和 fine。done 表示已完成，edited、multitrack、stopped、missing、failed 分别表示编辑冲突、多轨限制、停止、缺少组件及精剪失败。沿用 speech run、pause、resume、retry-failed 和 document suggestions 的 fine_stop。完成后不会再次自动落剪。
 
 直接精剪回执还包含 modelCacheHits 和 modelInferences，分别为完整输入相同而复用的窗口数、本次实际推理窗口数（模型不可用时以 enhancement 为准）。模型窗口与剪口数量没有一一对应关系。只缓存经过组件校验的口癖模型得分。剪辑决定始终基于当前文稿、音频和人工标记重新计算。
 

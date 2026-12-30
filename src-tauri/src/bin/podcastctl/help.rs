@@ -39,7 +39,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   project relink --input FOLDER
   project rename --text NAME
   project from-audio --input AUDIO [--output DIRECTORY] [--name TITLE] [--no-speech | --processing JSON]
-  speech plan --project FILE
+  speech plan --project FILE  restored 表示已恢复版本，不自动重复精剪
       准备一段本地录音。默认只取主音轨，交给桌面打开并转写。
       desktop.delivery 表示交接状态，projectOpened 为 true 才确认桌面已打开。
   project ingest --input items.json [--apply] [--no-speech]  register referenced media (apply also appends)
@@ -238,7 +238,7 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document suggestions",
-        "无参数列出建议。analyze 按 style natural、compact 或 custom（minMs、keepMs）生成候选。cleanup 选 conservative、balanced（默认）或 aggressive。enhance=true 启用可选本地口癖模型。fine 直接应用并返回任务 ticket，兼容 analyze + automatic=true。pauses=false 关闭停顿，fillers、repeats 开启删词。fine_status 查询，check=true 附带语音任务和精剪可用性，fine_stop 传 ticket 停止。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
+        "无参数列出建议。analyze 默认分析全部类别，可分别传 false 关闭。按 style natural、compact 或 custom（minMs、keepMs）生成候选。cleanup 选 conservative、balanced（默认）或 aggressive。enhance=true 启用可选本地口癖模型。fine 直接应用并返回任务 ticket，兼容 analyze + automatic=true。pauses=false 关闭停顿，fillers、repeats 开启删词。fine_status 查询，check=true 附带语音任务和精剪可用性，fine_stop 传 ticket 停止。smooth 用 enabled 开关主序列剪口平滑。两者都需要 revision、change。--input 指定 op 为 submit、preview、apply 或 dismiss 的 JSON。写操作需要 revision、change。submit 使用 batch 和 items（kind、operation）；其余使用 ids。preview 可用 --output 新目录试听；apply 另需相同预览的 plan。冲突后重新读取，不自动重放。详见 docs/cli.md。",
     ),
     (
         "document patch",

@@ -76,10 +76,7 @@ impl Store {
     }
     pub(crate) fn peek_processing(path: &std::path::Path) -> Result<Value> {
         let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        if !snapshots::exists(&db, "import_plan")? {
-            return Self::legacy_progress(&db);
-        }
-        Self(path.to_owned()).processing_status()
+        Self::processing_from(db)
     }
     fn legacy_progress(db: &Connection) -> Result<Value> {
         if !snapshots::exists(db, "speech_chunks")? {
@@ -88,13 +85,17 @@ impl Store {
         Ok(json!({"phase":"legacy","jobs":Self::speech_status_from(db)?}))
     }
     pub fn processing_status(&self) -> Result<Value> {
-        let db = self.connect(false)?;
-        let Some(plan) = read(&db)? else {
-            return Self::legacy_progress(&db);
+        Self::processing_from(self.connect(false)?)
+    }
+    fn processing_from(mut db: Connection) -> Result<Value> {
+        let tx = db.transaction()?;
+        let Some(plan) = read(&tx)? else {
+            return Self::legacy_progress(&tx);
         };
-        let phase: String = db.query_row("SELECT phase FROM import_plan", [], |r| r.get(0))?;
-        let jobs = self.speech_status()?;
-        let fine = self.fine_status(&json!({"op":"fine_status"}))?;
+        let phase: String =
+            tx.query_row("SELECT phase FROM import_plan WHERE id=1", [], |r| r.get(0))?;
+        let jobs = Self::speech_status_from(&tx)?;
+        let fine = Self::fine_status_from(&tx, &json!({"op":"fine_status"}))?;
         Ok(json!({"phase":phase,"plan":plan,"jobs":jobs,"fine":fine}))
     }
     // Only publications by the original automatic queue advance the expected version.
