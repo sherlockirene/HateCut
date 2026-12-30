@@ -472,6 +472,20 @@ mod window_recovery_tests {
             &[word(60_000, 90_000)]
         ));
         assert!(!same_alignment_windows(&cue, &[], &[]));
+        let other = Word {
+            text: "啊".into(),
+            ..cue.clone()
+        };
+        assert!(!same_alignment_windows(
+            &cue,
+            std::slice::from_ref(&cue),
+            &[other]
+        ));
+        assert!(!same_alignment_windows(
+            &cue,
+            &[word(165_000, 180_000)],
+            &[word(110_000, 180_000)]
+        ));
     }
 }
 

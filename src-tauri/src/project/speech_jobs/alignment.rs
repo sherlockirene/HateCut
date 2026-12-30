@@ -215,7 +215,9 @@ pub(super) fn same_alignment_windows(cue: &Word, narrower: &[Word], wider: &[Wor
         && overlaps(narrower)
         && overlaps(wider)
         && narrower.iter().zip(wider).all(|(a, b)| {
-            a.start_us.abs_diff(b.start_us) <= 30_000 && a.end_us.abs_diff(b.end_us) <= 30_000
+            a.text == b.text
+                && a.start_us.abs_diff(b.start_us) <= 30_000
+                && a.end_us.abs_diff(b.end_us) <= 30_000
         })
 }
 

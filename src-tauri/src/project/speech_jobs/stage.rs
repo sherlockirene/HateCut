@@ -435,7 +435,9 @@ impl Store {
                     infer(local.clone())
                 };
                 let result = match result {
-                    Ok(Err(issue @ CueIssue::BeforeInput(1))) => {
+                    // A lost token at the input edge can also present as a
+                    // count mismatch. Require two independent, agreeing passes.
+                    Ok(Err(issue @ (CueIssue::BeforeInput(1) | CueIssue::UnitMismatch))) => {
                         let available = cue_context(cue, original_words, &track_bounds);
                         let window = |padding| {
                             cue.start_us.saturating_sub(padding).max(available.start)
@@ -443,7 +445,13 @@ impl Store {
                         };
                         let narrower = window(160_000);
                         let wider = window(400_000);
-                        if narrower != local && narrower != wider && !cancelled() {
+                        if narrower != local
+                            && narrower != wider
+                            && narrower.start <= local.start
+                            && narrower.end >= local.end
+                            && wider.end.abs_diff(wider.start) <= profiles.align.input_limit_us()
+                            && !cancelled()
+                        {
                             match infer(narrower) {
                                 Ok(Ok(first)) if !cancelled() => match infer(wider) {
                                     Ok(Ok(second))
