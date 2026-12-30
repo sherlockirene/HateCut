@@ -48,6 +48,9 @@ jobs:
           pnpm exec vitest run src/platform/hostCapabilities.test.ts src/platform/componentUpdateFlow.test.tsx
           src/platform/remoteMedia.test.ts src/platform/browserPlayback.test.ts
           src/features/projects/import/processingPlan.test.ts src/platform/editorSupportFlow.test.tsx
+          src/features/manuscript/document/transcriptProjection.test.ts src/features/manuscript/document/transcriptPositions.test.ts
+          src/features/editor/workspace/editorLayout.test.ts src/features/projects/import/ProcessingOptions.test.tsx
+          src/features/manuscript/speech/SpeechModels.test.tsx
           src/features/projects/recent/useProcessingProgress.test.tsx
           src/features/editor/sessions/versionHistory.test.ts src/features/editor/sessions/versionMap.test.ts
           src/features/editor/useEditorShortcuts.test.tsx src/platform/recentProjects.test.tsx

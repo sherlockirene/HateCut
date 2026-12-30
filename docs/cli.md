@@ -662,9 +662,11 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 `podcastctl remote serve --project PATH [--mode local|lan|cloudflare] [--input PROJECTS.json]` 前台共享已有项目。可追加 `--control` 开启本地标准输入控制，按行发送 JSON，例如 `{"op":"list"}`、`{"op":"invite"}`、`{"op":"cancel"}` 和 `{"op":"revoke","id":"设备ID"}`。返回 devices、remaining、invitation，invite 额外返回一次性 url。新邀请替换未使用的邀请，已配对设备独立授权，cancel 取消追加邀请。控制输入关闭时停止共享。可选的 JSON 文件是额外项目路径的数组，例如 `["/Users/me/其他.podedit"]`，同一项目只展示一次。默认只监听 127.0.0.1:8765，lan 绑定私网 IPv4 随机端口，使用临时 HTTPS 证书。cloudflare 使用官方 Quick Tunnel 临时公网地址（试用），首次自动下载验证组件，流量经过 Cloudflare，随机回环端口。短时断线尝试重连，异常退出或持续断开时终止共享并需要重新配对。首行 JSON 的 result 包含 url、fingerprint（证书 SHA-256）、qr（SVG）、paired。项目不可用返回 REMOTE_PROJECT。链接含一次性授权，五分钟内使用，勿转发或记录。会话最长十二小时，Ctrl+C 停止服务。
 
-## 剪辑建议中心
+## 核对外部建议
 
-`podcastctl --project P document suggestions` 返回 revision、change、items。每条含 id、kind、operation、original、status、frame、relocated。frame 是成片采样帧。使用 `--input FILE` 提交以下单个 JSON 对象。下列提交、试剪和决策均要求同一次读取的 revision、change。桌面与网页通过「自动精剪 → 核对外部建议」查看外部提交。
+桌面和网页在「自动精剪 → 核对外部建议」中查看外部提交的建议。需要直接剪辑时使用下方的 `fine`，无需先提交建议。
+
+`podcastctl --project P document suggestions` 返回 revision、change、items。每条含 id、kind、operation、original、status、frame、relocated。frame 是成片采样帧。使用 `--input FILE` 提交以下单个 JSON 对象。下列提交、试剪和决策均要求同一次读取的 revision、change。
 
 ```json
 {"op":"submit","revision":3,"change":9,"batch":"pass-1","items":[{"kind":"filler","operation":{"op":"delete","at":{"quote":"呃","followedBy":"今天"},"reason":"清理口语填充"}}]}
@@ -688,7 +690,7 @@ Codex 建项、查找原话、阅读正文、大纲和上报工作阶段时，�
 
 analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700 毫秒，紧凑模式 1000/450 毫秒。自定义阈值 600～10000，保留至少 250，缩短至少 200 毫秒。参数无效返回 INVALID_ARGUMENT。pause 只由分析器生成，不能手写提交或直接 patch。长停顿仅检查连续单音轨上最多 20 秒的间隔。全稿扫描，手动批次最多 100 项。smooth 是可撤销的工程主序列开关，默认关闭，影响试听和导出，不改变长度。关闭时传 false。
 
-### 一键精剪
+### 口癖模型与兼容参数
 
 使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型。优先从 dependencies 下载，失败后可从原始固定版本续传。用 `components progress --id cleanup` 查询 received、total、phase，无进度时返回 null。install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。calibratedFillers 为增强模式下对原定位为静音的孤立“呃”补充尾部范围的候选数。
 

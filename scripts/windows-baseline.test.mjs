@@ -317,6 +317,8 @@ test("Windows 和 macOS 使用同一网页服务回归脚本", () => {
 test("Windows 基线覆盖补处理、精剪票据、快照恢复和版本树", () => {
   const workflow = readFileSync(new URL("../.github/workflows/windows-baseline.yml", import.meta.url), "utf8");
   for (const suite of ["processingPlan.test.ts", "versionHistory.test.ts", "editorSupportFlow.test.tsx",
+    "transcriptProjection.test.ts", "transcriptPositions.test.ts", "editorLayout.test.ts",
+    "ProcessingOptions.test.tsx", "SpeechModels.test.tsx",
     "project::suggestions::direct::", "project::processing::", "restoring_version_clears_previous_fine_receipt",
     "idle_sweep_waits_for_readers", "components::cleanup::"]) {
     expect(workflow).toContain(suite);
