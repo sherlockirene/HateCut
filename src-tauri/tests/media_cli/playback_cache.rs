@@ -145,11 +145,17 @@ fn prepared_pcm_is_reused_across_processes_and_edit_revisions() {
     assert_eq!(prepare()["result"]["cacheHit"], true);
 
     let state = run(&["wave", "read", "--asset", "asset-1"]);
-    assert_eq!(run(&["wave","cache-budget","--mib","512"])["result"]["cacheLimit"],536870912);
-    assert_eq!(run(&["wave","cache-budget","--mib","1"])["error"]["code"],"PCM_INVALID_BUDGET");
-    let info=run(&["project","files"]);
-    assert_eq!(info["result"]["cacheLimit"],536870912);
-    assert_eq!(info["result"]["cacheUsage"]["pcm"],153600);
+    assert_eq!(
+        run(&["wave", "cache-budget", "--mib", "512"])["result"]["cacheLimit"],
+        536870912
+    );
+    assert_eq!(
+        run(&["wave", "cache-budget", "--mib", "1"])["error"]["code"],
+        "PCM_INVALID_BUDGET"
+    );
+    let info = run(&["project", "files"]);
+    assert_eq!(info["result"]["cacheLimit"], 536870912);
+    assert_eq!(info["result"]["cacheUsage"]["pcm"], 153600);
     let cleared = run(&["wave", "clear-cache"]);
     assert_eq!(cleared["result"]["removedBytes"], 153600, "{cleared}");
     assert_eq!(run(&["wave", "read", "--asset", "asset-1"]), state);
