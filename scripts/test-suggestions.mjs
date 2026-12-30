@@ -27,13 +27,14 @@ try {
   run("project","ingest","--apply","--no-speech","--input",path);
   const list = () => review({op:"list"});
   const {revision, change} = list();
-  const submit = {op:"submit", revision, change, batch:"first", items:[..."甲乙丙丁乙"].map(quote =>
+  const submit = {op:"submit", revision, change, batch:"fine-1-2-abc", items:[..."甲乙丙丁乙"].map(quote =>
     ({kind:"filler",operation:{op:"delete",at:{quote},reason:"测试建议"}}))};
   assert.throws(()=>review({...submit,items:[{...submit.items[0],tail:[480,"forged"]}]}));
   assert.equal(list().items.length,0);
   review(submit);
   review(submit);
   const rows = list().items;
+  assert.equal(review({op:"list",external:true}).items.length,5);
   assert.equal(rows.length,5);
   const ids = rows.map(r=>r.id);
   assert.equal(review({op:"preview",revision,change,ids:[ids[0]]},"--output",join(dir,"ab")).changes.length,1);

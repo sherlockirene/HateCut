@@ -204,17 +204,8 @@ pub(super) fn accept(db: &Connection, path: &Path, rows: &[Entry]) -> Result<()>
     snapshots::before_suggestions(db, path)
 }
 
-fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
-    if !snapshots::exists(db, "edit_suggestions")? {
-        return Ok(vec![]);
-    }
-    let mut stmt=db.prepare("SELECT id,anchor,item,status,revision,change_no,original,batch FROM edit_suggestions WHERE status!='superseded' ORDER BY id")?;
-    let mut cursor = stmt.query([])?;
-    let mut result = Vec::new();
-    while let Some(r) = cursor.next()? {
-        let generated = r
-            .get::<_, String>(7)?
-            .strip_prefix("fine-")
+fn legacy_generated(batch:&str)->bool {
+    batch.strip_prefix("fine-")
             .is_some_and(|suffix| {
                 let mut parts = suffix.split('-');
                 parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
@@ -223,7 +214,24 @@ fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
                         (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
                     })
                     && parts.next().is_none()
-            });
+            })
+}
+fn has_origin(db:&Connection)->rusqlite::Result<bool>{
+    db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('edit_suggestions') WHERE name='generated')",[],|r|r.get(0))
+}
+fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
+    if !snapshots::exists(db, "edit_suggestions")? {
+        return Ok(vec![]);
+    }
+    let origin=if has_origin(db)? {"generated"}else{"NULL"};
+    let mut stmt=db.prepare(&format!("SELECT id,anchor,item,status,revision,change_no,original,batch,{origin} FROM edit_suggestions WHERE status!='superseded' ORDER BY id"))?;
+    let mut cursor = stmt.query([])?;
+    let mut result = Vec::new();
+    while let Some(r) = cursor.next()? {
+        let generated = match r.get::<_,Option<bool>>(8)? {
+            Some(value)=>value,
+            None=>legacy_generated(&r.get::<_,String>(7)?),
+        };
         if external && generated {
             continue;
         }
@@ -388,11 +396,14 @@ impl Store {
                 .project_sequence(&snapshot.assets)?
                 .frame_count();
             tx.execute_batch("CREATE TABLE IF NOT EXISTS edit_suggestions(id INTEGER PRIMARY KEY,batch TEXT NOT NULL,anchor BLOB NOT NULL,item TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,change_no INTEGER NOT NULL,original TEXT NOT NULL);CREATE INDEX IF NOT EXISTS suggestion_batch ON edit_suggestions(batch)")?;
+            if !has_origin(&tx)? {
+                tx.execute_batch("ALTER TABLE edit_suggestions ADD COLUMN generated INTEGER")?;
+            }
             let mut stmt = tx.prepare(
-                "SELECT item,revision,change_no FROM edit_suggestions WHERE batch=?1 ORDER BY id",
+                "SELECT item,revision,change_no FROM edit_suggestions WHERE batch=?1 AND COALESCE(generated,?2)=?3 ORDER BY id",
             )?;
             let old = stmt
-                .query_map([&batch], |r| {
+                .query_map(params![batch,legacy_generated(&batch),generated], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, i64>(1)? as u64,
@@ -459,7 +470,7 @@ impl Store {
                 };
                 if existing.is_none() {
                     count += 1;
-                    tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
+                    tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original,generated) VALUES(?1,?2,?3,'pending',?4,?5,?6,?7)",params![batch,anchor,data,revision as i64,change as i64,original,generated])?;
                 }
             }
             let mut result = json!({"batch":batch,"count":if generated{count}else{items.len()},"revision":revision,"change":change});
