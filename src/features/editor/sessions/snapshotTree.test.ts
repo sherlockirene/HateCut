@@ -25,3 +25,12 @@ it("keeps deep forks readable, searches by name or id and follows only the activ
   expect(versionHistory(items, "#2001", false)).toEqual([other]);
   expect(versionHistory([{...other,active:true,parentId:2001}], "", true)).toHaveLength(1);
 });
+
+it("routes concurrent branches into their shared parent and releases lanes", async () => {
+  const { versionLanes } = await import("./snapshotTree");
+  const graph = versionLanes([5,4,3,2,1].map((id,i)=>({id,parentId:[3,2,2,1,null][i]})));
+  expect(graph.rows.map(row=>row.lane)).toEqual([0,1,0,0,0]);
+  expect(graph.rows[3].incoming).toEqual([0,1]);
+  expect(graph.rows[4].through).toEqual([]);
+  expect(versionLanes([{id:5,parentId:2}]).rows[0].out).toBe(false);
+});

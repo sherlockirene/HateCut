@@ -8,7 +8,7 @@ import ConfirmationDialog from "../../../shared/confirmation/ConfirmationDialog"
 import { projectError } from "../../projects/projectError";
 import { formatCacheBytes } from "../../projects/projectFiles";
 import { clockLabel } from "../../timeline/WorkspaceTimeline";
-import { versionHistory } from "./snapshotTree";
+import { versionHistory, versionLanes } from "./snapshotTree";
 import "./ProjectSnapshots.css";
 
 export default function ProjectSnapshots({ path, revision, onRestore }: {
@@ -72,11 +72,20 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
     return result;
   }, [items]);
   const dates = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
+  const graph = useMemo(() => versionLanes(visible), [visible]);
   function historyList() {
     return <ul className="version-tree">{visible.map((item, index) => {
+      const { lane, incoming, through, out } = graph.rows[index];
+      const x = (col: number) => 11 + col * 12;
       const parent = item.parentId && item.parentId < item.id ? byId.get(item.parentId) : undefined;
       const forked = parent && (forks.has(parent.id) || parent.id !== visible[index + 1]?.id);
       return <li key={item.id} className="version-entry" data-active={item.active || undefined} data-parent={parent?.id} data-fork={forked || undefined}>
+        <svg className="version-graph" width={graph.width} aria-hidden="true">
+          {through.map(col => <line key={col} x1={x(col)} x2={x(col)} y2="100%" />)}
+          {incoming.map(col => <path key={col} d={`M${x(col)} 0 C${x(col)} 17 ${x(lane)} 7 ${x(lane)} 24`} />)}
+          {out && <line x1={x(lane)} x2={x(lane)} y1="24" y2="100%" />}
+          <circle cx={x(lane)} cy="24" r={item.active ? 5 : 3.5} />
+        </svg>
         <details name={panelId + "-details"}>
           <summary>
             <span className="version-description">

@@ -67,22 +67,11 @@
 .version-filter button[aria-pressed=true] { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--border-control); }
 .version-tree-scroll { max-height: clamp(132px, calc(100dvh - 250px), 520px); overflow: auto; overscroll-behavior: contain; }
 .version-tree { margin: 0; padding: 6px 2px; list-style: none; }
-.version-entry { position: relative; padding: 2px 0 2px 22px; }
-.version-entry::before, .version-entry::after { content: ""; position: absolute; }
-.version-entry::before { left: 7px; top: 0; bottom: 0; width: 1px; background: var(--border-subtle); }
-.version-entry:first-child::before { top: 22px; }
-.version-entry:last-child::before { bottom: auto; height: 22px; }
-.version-entry:only-child::before { display: none; }
-.version-entry::after {
-  left: 4px;
-  top: 20px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--border-control);
-  box-shadow: 0 0 0 3px var(--surface-overlay);
-}
-.version-entry[data-active]::after { background: var(--text-primary); box-shadow: 0 0 0 4px var(--surface-hover); }
+.version-entry { display: flex; position: relative; content-visibility: auto; contain-intrinsic-height: auto 68px; }
+.version-graph { flex: none; align-self: stretch; height: auto; fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+.version-graph circle { fill: var(--surface-panel); stroke: var(--text-secondary); stroke-width: 2; }
+.version-entry[data-active] circle, .version-entry:has(details[open]) circle { fill: var(--text-primary); stroke: var(--text-primary); }
+.version-entry details { flex: 1; min-width: min(215px, 78%); margin-block: 2px; }
 .version-entry details { border-radius: 12px; }
 .version-entry details:hover, .version-entry[data-active] details { background: var(--surface-panel); }
 .version-entry details[open] { background: var(--surface-hover); }
@@ -113,7 +102,7 @@
   .project-snapshots-panel { inset: auto 6px max(6px, env(safe-area-inset-bottom)) auto; width: calc(100vw - 12px); padding: 12px; }
   .project-snapshots-panel button, .project-snapshots-panel input { min-height: 42px; }
   .project-snapshots-panel input { font-size: 16px; }
-  .version-entry { padding-inline-start: 17px; }
+
   .version-entry summary { padding-inline: 9px; }
   .version-actions { flex-wrap: wrap; gap: 5px; }
   .version-extra { padding-inline: 8px; }

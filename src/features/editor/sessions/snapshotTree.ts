@@ -39,3 +39,25 @@ export function versionHistory<T extends HistoryItem>(items: T[], query: string,
     (!term || (term.startsWith("#") ? term === "#" + item.id : item.name.toLowerCase().includes(term))))
     .sort((a, b) => b.id - a.id);
 }
+
+// Each live column waits for exactly one visible parent. Join at the parent,
+// never at a sibling, even when branches are interleaved by creation time.
+export function versionLanes(items: Version[]) {
+  const ids = new Set(items.map(item => item.id));
+  const pending: (number | null)[] = [];
+  const rows = items.map(({ id, parentId }) => {
+    const incoming: number[] = [], through: number[] = [];
+    pending.forEach((target, col) => {
+      if (target === id) {
+        incoming.push(col);
+        pending[col] = null;
+      } else if (target !== null) through.push(col);
+    });
+    const free = pending.indexOf(null);
+    const lane = incoming[0] ?? (free < 0 ? pending.length : free);
+    const out = parentId != null && parentId < id && ids.has(parentId);
+    pending[lane] = out ? parentId : null;
+    return { incoming, through, lane, out };
+  });
+  return { rows, width: pending.length * 12 + 12 };
+}
