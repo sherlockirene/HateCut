@@ -122,10 +122,12 @@ try {
   run("project","ingest","--apply","--no-speech","--input",file);
   const before=doc(),raw=wav("before");
   const {revision,change}=list();
+  if(direct) assert.equal(act({op:"fine_status",check:true}).readiness.vadReady,true);
   const request={op:direct?"fine":"analyze",revision,change,automatic:true};
   const result=act(request);
   assert.equal(result.vadReady,true);
   assert.equal(result.appliedCount,n-1);
+  if(direct) assert.equal(result.breakdown.pause,n-1);
   assert.equal(result.savedMs,(n-1)*1300);
   const after=doc();
   assert.equal(after.timeline.sampleCount,before.timeline.sampleCount-result.savedMs*48);
@@ -176,6 +178,22 @@ try {
   run("edit","undo","--base-revision",String(list().revision));
   assert.deepEqual(doc().words,before.words);
   assert(wav("undo").equals(raw));
+  if (direct && process.env.HATECUT_TEST_MUTE==="1") {
+    // Simulate a saved main sequence carrying an inherited mute. Wave edits
+    // alone would only affect the separate source sequence after import.
+    execFileSync("sqlite3",[project,`UPDATE project SET state=json_set(state,
+      '$.current.draft.main_sequence.mutes',
+      json('[{"source":{"start":72000,"end":115200},"stream":0,"keepStreams":[]}]'))`]);
+    const muted=doc();
+    const baseline=wav("muted");
+    const guarded=act({...request,revision:muted.revision,change:muted.change});
+    assert.equal(guarded.skippedMuted,1);
+    assert.equal(guarded.appliedCount,n-2);
+    assert.equal(doc().words[1].startFrame,muted.words[1].startFrame);
+    run("edit","undo","--base-revision",String(guarded.revision));
+    assert(wav("muted-undo").equals(baseline));
+    console.log("主序列局部静音保护、区外精剪、撤销音频一致");
+  }
   console.log("101 处原生 VAD 停顿、逐字 PCM、旧版本拒绝、整批撤销通过");
   }
 } finally {rmSync(dir,{recursive:true,force:true});}

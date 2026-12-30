@@ -28,7 +28,7 @@ export default function FineEditView({ disabled, analyze, modelReady }: {
   return <div className="fine-edit">
     <div className="fine-level" role="group" aria-label="口语清理强度">
       {strengths.map(([id, name]) => <button key={id} aria-pressed={cleanup === id}
-        disabled={disabled} onClick={() => setCleanup(id)}>{name}</button>)}
+        onClick={() => setCleanup(id)}>{name}</button>)}
     </div>
     <p>{[fillers && "口癖", repeats && "重复", pauses && (style === "natural" ? "自然停顿" : style === "compact" ? "紧凑停顿" : "自定停顿"), model && enhance && "模型增强"].filter(Boolean).join(" · ") || "请至少选择一项"}</p>
     <details>

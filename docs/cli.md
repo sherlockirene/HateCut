@@ -719,3 +719,5 @@ podcastctl --project talk.podedit speech plan
 
 ### 精剪前检查
 `speech models` 的 executable 按阶段标记程序是否存在且可执行，不代表已完成试推理。通过 document suggestions 发送 `{"op":"fine_status","check":true}` 按需获取 readiness。vadReady 为原生检测和对齐程序就绪，enhancement 为可用的辅助权重，jobs 沿用 speech status 的分轨进度。部分转写时仅处理已有文稿。普通轮询不检查模型。
+
+直接精剪沿用 phase=done 的终态，读取 outcome 区分 applied（已改）、empty（没有候选）、skipped（候选全部跳过）和 unavailable（未执行）。breakdown 按 filler、repeated_start、pause 汇总实际处理次数，sampleFrames 给出各类首个剪后剪口的帧位置，仅适用于回执对应的 revision 和 change。skippedMuted、skippedProtected 分别统计受静音和必留保护的候选。speech plan 对已有语音记录的旧工程也返回 jobs。

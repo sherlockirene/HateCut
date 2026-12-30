@@ -655,7 +655,10 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
     projectTitle={projectTitle}
     debugTools={showDebugMenu ? <AgentDebugMenu path={path} /> : undefined}
     fineEdit={mainMode && mainDocument ? (host, reveal) =>
-      <FineEditDialog key={path} host={host} reveal={reveal} smooth={Boolean(mainDocument.smooth)}
+      <FineEditDialog listen={seconds => {
+          const at = Math.round(seconds * 1_000_000);
+          void play(Math.max(0, at - 2_000_000), stream, false, false, Math.min(duration, at + 2_000_000));
+        }} key={path} host={host} reveal={reveal} smooth={Boolean(mainDocument.smooth)}
         undo={mainDocument.desktopCanUndo && !busy ? () => travelMain("undo") : undefined} path={path} rate={mainDocument.timeline.sampleRate}
         revision={mainDocument.revision} change={mainDocument.change} stop={stopForAudition} locate={seek}
         refresh={async result => {

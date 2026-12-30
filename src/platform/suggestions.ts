@@ -32,6 +32,9 @@ export type FineSettings = { pauses?: boolean; enhance?: boolean; cleanup: "cons
 export type FineTask = {
   phase: "idle" | "prepare" | "models" | "model" | "scan" | "traces" | "saving" | "done" | "stopped" | "failed" | "interrupted";
   readiness?: { vadReady: boolean; enhancement: boolean; jobs: import("../shared/speechQueue").SpeechJob[] };
+  outcome?: "applied" | "empty" | "unavailable" | "skipped";
+  breakdown?: Record<string, number>; sampleFrames?: Record<string, number>;
+  skippedMuted?: number; skippedProtected?: number;
   candidateCount?: number; skippedTrack?: number; skippedTiming?: number; skippedRestored?: number; untimedCount?: number;
   ticket?: string; processed?: number; total?: number; count?: number;
   revision?: number; change?: number; appliedCount?: number; savedMs?: number; vadReady?: boolean; muted?: boolean;

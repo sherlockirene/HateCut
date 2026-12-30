@@ -43,7 +43,7 @@
 
 ## 剪辑建议
 
-直接精剪时先读取 document suggestions 的 revision 和 change。用 document suggestions --input 文件传入 op=fine、同版 revision 和 change，按用户意图明确设置 pauses、fillers、repeats。确认 appliedCount、savedMs 和跳过原因，回执丢失查 fine_status，冲突后不自动重放。不得绕过人工恢复和必留保护。
+直接精剪时先读取 document suggestions 的 revision 和 change。用 document suggestions --input 文件传入 op=fine、同版 revision 和 change，按用户意图明确设置 pauses、fillers、repeats。确认 appliedCount、savedMs 和跳过原因，精剪前用 {"op":"fine_status","check":true} 检查 readiness.jobs 的转写范围和 vadReady。只处理部分录音时说明范围。完成后按 outcome 区分未执行、无候选和已跳过，按 breakdown 汇报实际处理。回执丢失查 fine_status，冲突后不自动重放。不得绕过人工恢复和必留保护。
 
 仅当用户明确要保存待审建议时使用下面的 submit。先用 document suggestions --help 核对支持，旧 CLI 不支持时只在对话中展示，不改用直接剪辑。用 document read 核对同版原话、上下文、必留标记。写 JSON 文件后用 document suggestions --input 文件提交。示例中的版本和原话需换成实值。
 

@@ -49,6 +49,11 @@ try {
   const legacy=plan.phase==="legacy" && process.env.HATECUT_TEST_LEGACY==="1";
   if (legacy) {
     const before=doc();
+    const {readiness}=input("suggestions",{op:"fine_status",check:true});
+    assert(readiness.vadReady && readiness.enhancement);
+    assert.deepEqual(readiness.jobs,run("speech","status"));
+    assert.deepEqual(plan.jobs,readiness.jobs);
+    assert.equal(records(),initial);
     const fine=input("suggestions",{op:"analyze",automatic:true,revision:before.revision,
       change:before.change,enhance:true,fillers:true,repeats:true,pauses:true,cleanup:"balanced"});
     assert.equal(fine.ticket,input("suggestions",{op:"fine_status"}).ticket);
@@ -60,6 +65,13 @@ try {
   assert.equal(plan.phase,"done");
   assert(plan.fine.appliedCount>0);
   const a=doc();
+  const report=plan.fine;
+  assert.equal(report.outcome,"applied");
+  assert.equal(Object.values(report.breakdown).reduce((sum,n)=>sum+n,0),report.appliedCount);
+  for (const [kind,n] of Object.entries(report.breakdown)) {
+    const frame=report.sampleFrames[kind];
+    assert(n>0 && Number.isSafeInteger(frame) && frame>=0 && frame<=a.timeline.sampleCount);
+  }
   const at=quoteFor(a.words);
   const change={...version(a),operations:[{op:"delete",at,reason:"自动化粗剪验收"}]};
   const preview=input("patch",change,"--brief");

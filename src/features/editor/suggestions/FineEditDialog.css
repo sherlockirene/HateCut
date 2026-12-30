@@ -119,3 +119,14 @@
   .direct-fine :is(button, label, summary) { min-height: 44px; }
   .direct-fine summary { line-height: 44px; }
 }
+.direct-fine .fine-breakdown {
+  margin-block: 12px;
+  padding-block: 6px;
+  border-block: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.direct-fine .fine-breakdown button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

@@ -10,6 +10,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{cell::Cell, collections::BTreeMap, time::Instant};
 
+fn touches_mute(mutes: &[crate::wave::Mute], start: u64, end: u64) -> bool {
+    mutes
+        .iter()
+        .any(|m| m.source.start < end && start < m.source.end)
+}
+
 fn stopped() -> Error {
     Error::new("FINE_STOPPED", "已停止精剪，音频未改变。")
 }
@@ -181,7 +187,11 @@ impl Store {
         let mut calibrated = 0;
         let mut removed = 0;
         let mut reasons = BTreeMap::new();
-        if ready && sequence.mutes.is_empty() {
+        let mut breakdown = BTreeMap::<String, usize>::new();
+        let mut samples = BTreeMap::<String, u64>::new();
+        let mut skipped_muted = 0;
+        let mut skipped_protected = 0;
+        if ready {
             doc.scan_cleanup(
                 min,
                 req.cleanup,
@@ -199,9 +209,12 @@ impl Store {
                     candidates += 1;
                     let first = &words[0];
                     let last = words.last().unwrap();
+                    if words.iter().any(|w| protected.contains(w.id.as_str())) {
+                        skipped_protected += 1;
+                        return Ok(false);
+                    }
                     if words.iter().any(|w| {
                         w.partial
-                            || protected.contains(w.id.as_str())
                             || w.clip_id != first.clip_id
                             || w.source_id != first.source_id
                             || w.start_frame >= w.end_frame
@@ -261,6 +274,10 @@ impl Store {
                     let root = sequence.root(clip);
                     let source_start = first.source_start_frame + (range.start - first.start_frame);
                     let source_end = source_start + range.end.saturating_sub(range.start);
+                    if touches_mute(sequence.mutes_for(clip), source_start, source_end) {
+                        skipped_muted += 1;
+                        return Ok(false);
+                    }
                     if sequence.restored_fine.iter().any(|r| {
                         r.id == root
                             && r.source_id == clip.source_id
@@ -276,6 +293,10 @@ impl Store {
                     {
                         return Ok(false);
                     }
+                    *breakdown.entry(kind.to_string()).or_default() += 1;
+                    samples
+                        .entry(kind.to_string())
+                        .or_insert(range.start - removed);
                     reasons.entry(range.start - removed).or_insert(reason);
                     removed += range.end - range.start;
                     cuts.push(range);
@@ -309,13 +330,15 @@ impl Store {
         let saved = before - sequence.frame_count();
         job.progress("saving", 0, 0, count.get())?;
         let mut result = json!({
-            "phase": "done", "ticket": job.ticket, "revision": revision, "change": change,
+            "phase": "done", "ticket": job.ticket,
+            "outcome":if !ready {"unavailable"} else if count.get()>0 {"applied"} else if candidates==0 {"empty"} else {"skipped"},
+            "breakdown":breakdown,"sampleFrames":samples,"skippedMuted":skipped_muted,"skippedProtected":skipped_protected, "revision": revision, "change": change,
             "appliedCount": count.get(), "savedMs": saved / 48, "enhancement": enhancement,
             "modelCacheHits":report.hits,"modelInferences":report.misses,
             "alignmentChecks":detector.checks,"count":0,"batch":job.ticket,
             "candidateCount":candidates,"skippedTrack":skipped_track,"skippedTiming":skipped_timing,
             "skippedRestored":skipped_restore,"untimedCount":doc.untimed_count(),
-            "calibratedFillers": calibrated, "vadReady": ready, "muted": !sequence.mutes.is_empty()
+            "calibratedFillers": calibrated, "vadReady": ready, "muted": false
         });
         Ok(move || {
             let written = self.write_edit("desktop", true, None, |state, tx| {
@@ -349,6 +372,33 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mute_guard_uses_source_frames_and_half_open_intervals() {
+        use crate::{
+            timeline::{Clip, Sequence},
+            wave::Mute,
+        };
+        let mut seq = Sequence::default();
+        seq.mutes.push(Mute {
+            source: Range {
+                start: 100,
+                end: 200,
+            },
+            stream: 1,
+            keep_streams: vec![],
+        });
+        let clip = Clip {
+            id: "a".into(),
+            source_id: "s".into(),
+            source_start_frame: 0,
+            source_end_frame: 500,
+            stream: None,
+        };
+        assert!(!touches_mute(seq.mutes_for(&clip), 50, 100));
+        assert!(touches_mute(seq.mutes_for(&clip), 99, 101));
+        assert!(touches_mute(seq.mutes_for(&clip), 110, 160));
+        assert!(!touches_mute(seq.mutes_for(&clip), 200, 300));
+    }
     #[test]
     fn restarted_import_reclaims_only_automatic_work() {
         let tmp = tempfile::tempdir().unwrap();

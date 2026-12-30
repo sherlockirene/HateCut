@@ -476,6 +476,15 @@ impl Sequence {
         self.lineage.get(&clip.id).unwrap_or(&clip.id)
     }
 
+    pub(crate) fn mutes_for(&self, clip: &Clip) -> &[Mute] {
+        if let Some(roots) = &self.mute_roots
+            && !roots.contains(self.root(clip))
+        {
+            return &[];
+        }
+        &self.mutes
+    }
+
     pub(crate) fn structure_key(&self, clip: &Clip, word_id: &str) -> String {
         word_occurrence_id(self.root(clip), word_id)
     }
@@ -831,15 +840,7 @@ impl Sequence {
                 &snapshot.assets[number],
                 request.stream.or(clip.stream),
                 source,
-                if self
-                    .mute_roots
-                    .as_ref()
-                    .is_none_or(|roots| roots.contains(self.root(clip)))
-                {
-                    &self.mutes
-                } else {
-                    &[]
-                },
+                self.mutes_for(clip),
             ));
         }
         Ok(PlaybackPlan {
