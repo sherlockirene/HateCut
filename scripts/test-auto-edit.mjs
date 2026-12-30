@@ -32,6 +32,12 @@ try {
     run("project","ingest","--apply","--input",file);
     run("speech","run");
     const before=doc(),raw=wav("original");
+    if (process.env.HATECUT_TEST_JOURNEY) {
+      const info=run("document","info");
+      assert.equal(info.transcriptionState,"ready");
+      assert(info.alignment.characterTimedUnits>0);
+      console.log("转写就绪，字级单元",info.alignment.characterTimedUnits,"待对齐字符",info.alignment.remainingChars);
+    }
     const words=new Map(before.words.map(w=>[w.id,w]));
     const stride=(raw.length-raw.indexOf("data")-8)/before.timeline.sampleCount;
     assert(Number.isInteger(stride)&&stride>0);
@@ -53,6 +59,11 @@ try {
         assert(pcm(edited,w).equals(pcm(raw,prior)),w.id);
       }
       if(direct){
+        if (process.env.HATECUT_TEST_JOURNEY && cleanup==="aggressive") {
+          execFileSync(process.execPath,["scripts/test-long-fine.mjs",project,cli],{
+            env:{...process.env,HATECUT_HISTORY_ONLY:"1"},stdio:"inherit",timeout:180000,
+          });
+        }
         assert.equal(list().items.length,0);
         const status=act({op:"fine_status"});
         assert.equal(status.ticket,result.ticket);

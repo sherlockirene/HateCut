@@ -44,7 +44,10 @@ try {
     console.log("相邻语气词、重复字与上下文重定位通过");
   }else if(process.env.HATECUT_BROWSER_DRIVER){
     for(let i=1;i<=16;i++) run("snapshot","create","--text",i===16?"自动精剪前 · 访谈初剪":i===15?"补录备份".repeat(23):"访谈 · 第 "+i+" 版");
-    host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
+    // This scenario verifies a host missing its VAD component even on a developer Mac.
+    host=spawn(cli,["--project",project,"remote","serve"],{
+      timeout:90000,env:{...process.env,HOME:dir,USERPROFILE:dir},
+    });
     const [line]=await once(createInterface({input:host.stdout}),"line",{signal:AbortSignal.timeout(8000)});
     const {chromium}=await import(process.env.HATECUT_BROWSER_DRIVER);
     const browser=await chromium.launch({channel:"chrome",headless:true});

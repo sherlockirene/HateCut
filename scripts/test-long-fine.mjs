@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { existsSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -41,9 +41,60 @@ function quoteFor(words) {
   }
   throw Error("No aligned sequence");
 }
+// Also exercise partially transcribed projects without dispatching new speech jobs.
+function verifyHistory() {
+  const before = doc(), initial = records();
+  const point = run("snapshot","create","--text","验收起点");
+  const at = quoteFor(before.words);
+  function audio(state,name) {
+    const out = join(dir,name+".wav");
+    input("export",{...version(state),at},"--output",out);
+    const bytes = readFileSync(out);
+    assert(bytes.length>44);
+    return bytes;
+  }
+  function same(state,expected) {
+    // Avoid printing private text in assertion diffs.
+    assert(state.revision>expected.revision);
+    assert.equal(state.timeline.revision,state.revision);
+    const content = d => JSON.stringify({...d.timeline,revision:undefined});
+    assert(content(state)===content(expected),"timeline content changed");
+    for (const key of ["words","editTraces","marks","smooth"]) {
+      assert(JSON.stringify(state[key])===JSON.stringify(expected[key]),key+" changed");
+    }
+    assert(records()===initial,"speech records changed");
+  }
+  const sourceAudio = audio(before,"before");
+  const request = {...version(before),operations:[{op:"delete",at,reason:"累积验收"}]};
+  const {plan} = input("patch",request,"--brief");
+  assert(plan);
+  input("patch",request,"--apply-plan",plan);
+  const cut = doc();
+  assert(cut.words.length < before.words.length);
+  verifyKept(before,cut);
+  undo(cut.revision);
+  const reverted = doc();
+  same(reverted,before);
+  run("edit","redo","--base-revision",String(reverted.revision));
+  const replay = doc();
+  same(replay,cut);
+  const child = run("snapshot","create","--text","验收剪后");
+  assert.equal(child.parentId,point.id);
+  run("snapshot","restore","--id",String(point.id),"--base-revision",String(replay.revision),"--base-change",String(replay.change));
+  const restored = doc();
+  same(restored,before);
+  assert(audio(restored,"restored").equals(sourceAudio));
+  console.log("真实副本剪辑、撤销、重做、快照、选段音频通过",before.timeline.sampleCount,before.words.length);
+}
 try {
   const database = existsSync(source+"-wal") ? resolve(source) : pathToFileURL(source).href+"?immutable=1";
   execFileSync("sqlite3", ["-readonly", database, ".backup verify.podedit"], {cwd:dir});
+  if (process.env.HATECUT_HISTORY_ONLY==="1") verifyHistory();
+  else verifyFine();
+} finally {
+  rmSync(dir,{recursive:true,force:true});
+}
+function verifyFine() {
   const initial=records();
   let plan=run("speech","plan");
   const legacy=plan.phase==="legacy" && process.env.HATECUT_TEST_LEGACY==="1";
@@ -136,6 +187,4 @@ try {
   }
   console.log(JSON.stringify({initial:plan.fine,repeat,original:original.words.length,
     kept:a.words.length,frames:a.timeline.sampleCount,restored:recovered.length,traces:a.editTraces.length}));
-} finally {
-  rmSync(dir,{recursive:true,force:true});
 }
