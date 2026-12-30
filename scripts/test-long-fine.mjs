@@ -88,7 +88,11 @@ try {
   assert.equal(records(),initial);
   const snapshot=run("snapshot","list").find(v=>v.name==="自动精剪前" && v.revision<a.revision);
   assert(snapshot);
-  run("snapshot","restore","--id",String(snapshot.id),"--base-revision",String(doc().revision));
+  const current=doc();
+  const args=["snapshot","restore","--id",String(snapshot.id),"--base-revision",String(current.revision),"--base-change"];
+  assert.throws(()=>run(...args,String(current.change+1)));
+  assert.deepEqual(doc().words,current.words);
+  run(...args,String(current.change));
   const original=doc();
   assert(original.timeline.sampleCount>a.timeline.sampleCount);
   verifyKept(original,a);

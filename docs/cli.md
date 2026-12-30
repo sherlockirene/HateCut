@@ -441,7 +441,8 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 | 命令 | 用途 |
 | --- | --- |
 | `speech handoff --project P --project-id ID` | 将主序列缺文稿的工程快速交给 HateCut 桌面端，使用现有桌面执行者和持久队列，不切换编辑窗口。不猜工程，不下载模型，不等待正文完成。返回 path、projectId、state、detail；只有 started 表示已被领取，queued 可能仍需在桌面打开该工程。其余结果为 ready、empty、pending、paused、failed 或 missingModels。重复请求不重排既有任务。 |
-| `speech prepare` | 为已有字幕的音轨补排对齐任务，并为主序列缺少任务的纯音频轨补排转写。已安装标点时为转写轨补排缺失的标点块，不改变已有任务状态。桌面打开共享工程会执行同一操作。 |
+| `speech prepare` | 为已有字幕的音轨补排对齐任务，并为主序列缺少任务的纯音频轨补排转写。已安装标点时为转写轨补排缺失的标点块，不改变已有任务状态。与桌面自动打开工程一样，遵循导入设置。 |
+| `speech supplement` | 主动补排缺少的转写、已有文稿的字级对齐及可用的转写标点。返回任务列表，不改导入设置，不重启取消或失败任务，不触发新一轮精剪。用 `speech run` 执行，指定单轨仍用 enqueue、align、punctuate。 |
 | `speech run` | 在当前进程执行队列，空闲时自动复核可验证的接缝冲突。同一候选在相同模型和修复策略下只自动复核一次。跨接缝复转写能验证单字与后文连续时，只补上缺失文字并排队对齐和补标点。另一进程正在执行时返回当前状态。 |
 | `speech run --keep-warm` | 预热已有素材工程的中文字级对齐模型。没有待处理任务时仍保留约 15 秒，便于验证后续请求复用；打开的桌面工程会续租。 |
 | `speech models` | 读取当前配置的转写、字级对齐、语音检测和标点模型标识（`transcribe`、`align`、`vad`、`punctuate`）。可选项未配置时为 null。它不启动模型，也不推断历史字幕来源。 |
@@ -485,7 +486,7 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 `snapshot list` 的 workspaceChanged 表示工作区相对于当前来源记录的变更编号已变化，仅当前来源可为真。
 
-`snapshot create --text NAME` 固定已提交的文稿、时间线、标记和语音进度。快照共用原素材和未变化的压缩文稿块。结果的 `addedBytes` 是本次新增的压缩数据量。用 `snapshot list` 查看快照，`parentId` 记录来源，`active` 标记当前来源，`lineageKnown` 区分历史未知节点。`snapshot rename --id ID --text NAME` 更名，不改文稿。`snapshot restore --id ID --base-revision N` 切换来源并恢复当前进度，有未保存的改动时先保存恢复点。发生切换时生成新修订，未完成的语音工作先保持暂停。用 `snapshot delete --id ID --apply` 删除快照，`releasedBytes` 是可由数据库复用的空间。
+`snapshot create --text NAME` 固定已提交的文稿、时间线、标记和语音进度。快照共用原素材和未变化的压缩文稿块。结果的 `addedBytes` 是本次新增的压缩数据量。用 `snapshot list` 查看快照，`parentId` 记录来源，`active` 标记当前来源，`lineageKnown` 区分历史未知节点。`snapshot rename --id ID --text NAME` 更名，不改文稿。`snapshot restore --id ID --base-revision N [--base-change N]`（建议同时传入文稿 change，拒绝确认期间发生的文稿变更） 切换来源并恢复当前进度，有未保存的改动时先保存恢复点。发生切换时生成新修订，未完成的语音工作先保持暂停。用 `snapshot delete --id ID --apply` 删除快照，`releasedBytes` 是可由数据库复用的空间。
 
 `timeline document` 的删除痕迹可提供 `deleteId` 和 `canRestore`。通过 `timeline edit` 应用 `{"op":"restore_delete","deleteId":"delete-3-0"}`，其余剪辑留在当前版本。带原音区间的删除可以独立恢复，无需先恢复相邻删除。原边界已被剪掉、插入或移开时，按痕迹随主序列更新后的位置放回。跨越其他删除的片段可以分别放回已恢复内容的两侧。旧版缺少原音记录时仍需从历史核对，重复素材冲突时拒绝恢复。已准确对齐的单段删除可附加 `"selection":{"start":1,"end":3}`（该痕迹内的 Unicode 字符范围，右端不包含）。剪口冲突返回 `DELETE_RESTORE_CONFLICT`，选区先匹配当前字幕及删除时保存的源帧。切入未细分字幕时可自动补齐边界，字幕写回会更新版本，仍缺少安全字界返回 `DELETE_RESTORE_ALIGNMENT_REQUIRED`，失败后重新读取版本再操作。同一成片接点用其中一条痕迹上的可选 `cutJoin` 标明左右端的 `deleteId`，原有痕迹和恢复编号仍独立。
 

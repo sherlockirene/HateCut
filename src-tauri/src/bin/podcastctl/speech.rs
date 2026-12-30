@@ -83,6 +83,10 @@ pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
         )?,
         "models" => Store::speech_models()?,
         "status" => serde_json::to_value(store.speech_status()?)?,
+        "supplement" => {
+            store.speech_supplement()?;
+            serde_json::to_value(store.speech_status()?)?
+        }
         "prepare" => {
             store.speech_prepare()?;
             serde_json::to_value(store.speech_status()?)?

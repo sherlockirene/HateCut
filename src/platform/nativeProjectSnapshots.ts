@@ -17,8 +17,8 @@ export function createProjectSnapshot(path: string, name: string) {
   return snapshot<ProjectSnapshot>(path, { op: "create", name });
 }
 
-export function restoreProjectSnapshot(path: string, id: number, revision: number) {
-  return snapshot<{ revision: number; change: number }>(path, { op: "restore", id, revision });
+export function restoreProjectSnapshot(path: string, id: number, revision: number, change?: number) {
+  return snapshot<{ revision: number; change: number }>(path, { op: "restore", id, revision, change });
 }
 
 export function renameProjectSnapshot(path: string, id: number, name: string) {

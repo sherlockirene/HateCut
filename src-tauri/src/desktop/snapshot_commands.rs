@@ -8,7 +8,7 @@ use std::path::PathBuf;
 pub enum Action {
     List,
     Create { name: String },
-    Restore { id: i64, revision: u64 },
+    Restore { id: i64, revision: u64, change: Option<u64> },
     Rename { id: i64, name: String },
     Delete { id: i64 },
 }
@@ -17,8 +17,8 @@ pub(crate) fn apply(store: &Store, action: Action) -> Result<Value> {
     Ok(match action {
         Action::List => serde_json::to_value(store.snapshot_list()?)?,
         Action::Create { name } => serde_json::to_value(store.snapshot_create(&name)?)?,
-        Action::Restore { id, revision } => {
-            let result = store.snapshot_restore(id, revision)?;
+        Action::Restore { id, revision, change } => {
+            let result = store.snapshot_restore_checked(id, revision, change)?;
             json!({"revision":result.revision,"change":result.change})
         }
         Action::Rename { id, name } => {

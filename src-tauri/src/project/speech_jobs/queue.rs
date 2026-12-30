@@ -26,13 +26,23 @@ pub(super) fn enqueue_refinement(db: &Connection, chunk: &Chunk, words: Vec<Word
 
 enum Request {
     Prepare,
+    Supplement,
     Annotate,
     Align,
 }
 
 impl Store {
     pub fn speech_prepare(&self) -> Result<()> {
-        let plan = super::super::processing::read(&self.connect(false)?)?;
+        self.prepare_tracks(false)
+    }
+
+    /// Explicit catch-up never changes automatic import preferences or retries failed jobs.
+    pub fn speech_supplement(&self) -> Result<()> {
+        self.prepare_tracks(true)
+    }
+
+    fn prepare_tracks(&self, explicit: bool) -> Result<()> {
+        let plan = super::super::processing::read(&self.connect(false)?)?.filter(|_| !explicit);
         if plan.is_some_and(|p| !p.transcribe) {
             return Ok(());
         }
@@ -62,7 +72,8 @@ impl Store {
         let punctuation = plan.is_none_or(|p| p.punctuate)
             && Profiles::load().is_ok_and(|p| p.punctuate.is_some());
         for (asset, stream) in targets {
-            if let Err(error) = self.speech_enqueue(asset, stream).and_then(|()| {
+            let request = if explicit {Request::Supplement} else {Request::Prepare};
+            if let Err(error) = self.enqueue_speech(asset, stream, request).and_then(|()| {
                 if punctuation {
                     self.queue_punctuation(asset, stream, false)
                 } else {
@@ -94,6 +105,7 @@ impl Store {
     }
 
     fn enqueue_speech(&self, id: &str, stream: usize, request: Request) -> Result<()> {
+        let supplement = matches!(request, Request::Supplement);
         let annotate = matches!(request, Request::Annotate);
         let align = matches!(request, Request::Align);
         let mut db = self.connect(false)?;
@@ -105,7 +117,7 @@ impl Store {
         let source = source_key(asset)?;
         let known: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM speech_chunks WHERE asset=?1 AND stream=?2 AND source=?3 AND status!='superseded' AND cues!=?5 AND (cues='null')=?4 AND (?6=0 OR cues!='[]' OR status!='done'))",
-            params![id, stream as i64, source, annotate, punctuation::CUES,align],
+            params![id, stream as i64, source, annotate, punctuation::CUES,align || supplement],
             |row| row.get(0),
         )?;
         if known {
@@ -126,7 +138,7 @@ impl Store {
         let mut added_asr = false;
         if !annotate && asset.aligned_streams.contains(&stream) {
             if !align
-                && (super::super::processing::read(&tx)?.is_some_and(|p| !p.align)
+                && ((!supplement && super::super::processing::read(&tx)?.is_some_and(|p| !p.align))
                     || Profiles::load().is_ok_and(|p| p.asr_only))
             {
                 return Ok(());

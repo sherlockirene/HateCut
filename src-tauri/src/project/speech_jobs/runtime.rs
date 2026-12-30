@@ -318,7 +318,7 @@ impl Store {
         };
         let mut drained = !queued;
         let configure = |profiles: &mut Profiles| {
-            if let Some(p) = plan {
+            if let Some(p) = plan.filter(|p| p.transcribe) {
                 profiles.asr_only |= !p.align;
                 if !p.punctuate {
                     profiles.punctuate = None;

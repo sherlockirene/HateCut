@@ -68,7 +68,7 @@ impl Args {
                 }
                 "--mib" | "--mode" | "--pipeline-matrix" | "--backend" | "--pairs"
                 | "--project-id" | "--project" | "--input" | "--preset" | "--intent"
-                | "--base-revision" | "--offset" | "--limit" | "--max-chars"
+                | "--base-revision" | "--base-change" | "--offset" | "--limit" | "--max-chars"
                 | "--primary-stream" | "--asset" | "--stream" | "--start-us" | "--end-us"
                 | "--before-us" | "--output" | "--keep-streams" | "--word" | "--cursor"
                 | "--section" | "--mark" | "--emotion" | "--type" | "--origin" | "--text"
@@ -167,6 +167,9 @@ fn unknown_command() -> Error {
 
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
+    if args.flags.contains_key("--base-change") && action != ("snapshot", "restore") {
+        return Err(Error::new("INVALID_ARGUMENT", "--base-change 仅用于 snapshot restore。"));
+    }
     if args.flags.contains_key("--processing") && action != ("project", "from-audio") {
         return Err(Error::new(
             "INVALID_ARGUMENT",
@@ -373,7 +376,7 @@ fn run(args: Args) -> Result<Value> {
             serde_json::to_value(store.snapshot_create(args.required("--text")?)?)?
         }
         ("snapshot", "restore") => serde_json::to_value(
-            store.snapshot_restore(args.number("--id")? as i64, args.number("--base-revision")?)?,
+            store.snapshot_restore_checked(args.number("--id")? as i64, args.number("--base-revision")?, args.flags.get("--base-change").map(|_|args.number("--base-change")).transpose()?)?,
         )?,
         ("snapshot", "rename") => {
             let id = args.number("--id")? as i64;
@@ -954,7 +957,7 @@ fn main() {
                 | ("timeline", "edit" | "compose")
                 | ("wave", "move" | "delete" | "mute" | "unmute")
                 | ("edit", "apply" | "undo" | "redo")
-                | ("speech", "enqueue" | "handoff") => true,
+                | ("speech", "enqueue" | "handoff" | "supplement") => true,
                 _ => false,
             };
             call.capture(qualifies);

@@ -8,10 +8,8 @@ import SuggestionsDialog from "./SuggestionsDialog";
 import FineEditView from "./FineEditView";
 import "./FineEditDialog.css";
 
-const phases: Record<string,string> = {
-  prepare: "准备文稿", models: "检查语音组件", model: "识别口癖", scan: "检查原文和音频",
-  traces: "生成剪辑痕迹", saving: "保存剪辑和快照",
-};
+import { finePhases as phases, finePercent } from "../../../shared/fineProgress";
+
 function message(job: FineTask) {
   if (job.phase === "stopped") return "已停止，音频未改变。";
   if (job.phase === "interrupted") return "任务中断，请重新开始。";
@@ -59,7 +57,7 @@ export default function FineEditDialog(props: Props) {
   const current = job.revision === revision && job.change === change;
   const finished = !active && job.phase !== "idle" && (job.ticket ?? job.phase) !== hidden &&
     (job.phase !== "done" || current || submitting);
-  const percent = job.total ? Math.floor(100 * (job.processed ?? 0) / job.total) : undefined;
+  const percent = finePercent(job);
   const read = useCallback(async () => {
     const seq = ++generation.current;
     try {

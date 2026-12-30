@@ -55,6 +55,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   speech focus --asset ID --stream INDEX --start-us N
   speech retry --asset ID --stream INDEX --cue ID[,ID...]   暂停时仍可对齐指定句，批量任务等待继续
   speech prepare|cues|models
+  speech supplement  主动补排缺少的转写、字界和可用标点，不改导入设置
   speech status                           manualQueued / manualRunning 为手动对齐片段数
   speech issues --asset ID --stream INDEX --stage STAGE --state review|failed [--offset N] [--limit N]
     转写接缝返回默认正文 current（如有）和候选 text。
@@ -72,7 +73,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   track waveform --asset ID --stream INDEX
   track preview --asset ID --stream INDEX --start-us N --end-us N --output WAV
   snapshot list | snapshot create --text NAME
-  snapshot restore --id ID --base-revision N
+  snapshot restore --id ID --base-revision N [--base-change N]
   snapshot rename --id ID --text NAME
   snapshot delete --id ID --apply
   project init --input project.json       create from aligned sample data

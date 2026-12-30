@@ -233,4 +233,7 @@ fn custom_processing_is_persistent_and_does_not_override_reused_projects() {
     plan["transcribe"] = true.into();
     assert_eq!(create(&plan)["error"]["code"], "VERSION_CONFLICT");
     assert_eq!(speech("plan")["phase"], "off");
+    assert_eq!(speech("supplement")[0]["queued"], 1);
+    assert_eq!(speech("supplement")[0]["queued"], 1);
+    assert_eq!(speech("plan")["phase"], "off");
 }

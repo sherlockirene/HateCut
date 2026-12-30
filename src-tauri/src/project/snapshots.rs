@@ -591,6 +591,10 @@ impl Store {
     }
 
     pub fn snapshot_restore(&self, id: i64, revision: u64) -> Result<Snapshot> {
+        self.snapshot_restore_checked(id, revision, None)
+    }
+
+    pub fn snapshot_restore_checked(&self, id: i64, revision: u64, change: Option<u64>) -> Result<Snapshot> {
         let mut db = self.connect(false)?;
         let read = db.transaction()?;
         let parts = load(&read, id)?;
@@ -600,7 +604,11 @@ impl Store {
         let previous = prior.pack()?;
         let saved: Snapshot = serde_json::from_slice(&parts["project"])?;
         let restored = self.write_transaction(|state, tx| {
-            check_revision(&state.current, revision)?;
+            if let Some(change) = change {
+                super::manuscript::check_manuscript_version(&state.current, revision, change)?;
+            } else {
+                check_revision(&state.current, revision)?;
+            }
             check_capture(tx, &self.0, &previous, active.as_ref())?;
             let name: Option<String> = tx
                 .query_row(
@@ -713,6 +721,9 @@ fn restoring_version_clears_previous_fine_receipt() {
             Ok(true)
         })
         .unwrap();
+    let current = store.snapshot().unwrap();
+    assert!(store.snapshot_restore_checked(first.id, current.revision, Some(current.change+1)).is_err());
+    assert_eq!(db.query_row("SELECT count(*) FROM fine_task", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     store
         .snapshot_restore(first.id, store.snapshot().unwrap().revision)
         .unwrap();

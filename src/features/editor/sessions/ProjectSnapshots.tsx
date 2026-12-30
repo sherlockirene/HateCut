@@ -12,8 +12,8 @@ import "./ProjectSnapshots.css";
 
 const VersionCanvas = lazy(() => import("./VersionCanvas"));
 
-export default function ProjectSnapshots({ path, revision, onRestore }: {
-  path: string; revision: number; onRestore(result: { revision: number; change: number }): Promise<void>;
+export default function ProjectSnapshots({ path, revision, change, onRestore }: {
+  path: string; revision: number; change?: number; onRestore(result: { revision: number; change: number }): Promise<void>;
 }) {
   const panelId = useId();
   const [items, setItems] = useState<Snapshot[]>([]);
@@ -21,7 +21,7 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
   const [rename, setRename] = useState<{ id: number; name: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [confirmation, setConfirmation] = useState<{ op: "restore" | "delete"; item: Snapshot; revision: number }>();
+  const [confirmation, setConfirmation] = useState<{ op: "restore" | "delete"; item: Snapshot; revision: number; change?: number }>();
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const confirmationTrigger = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -37,15 +37,15 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
   function requestConfirmation(op: "restore" | "delete", item: Snapshot, button: HTMLButtonElement) {
     confirmationTrigger.current = button;
     setError("");
-    setConfirmation({ op, item, revision });
+    setConfirmation({ op, item, revision, change });
   }
 
   async function confirm() {
     if (!confirmation) return;
-    const { op, item, revision } = confirmation;
+    const { op, item, revision, change } = confirmation;
     await run(async () => {
       if (op === "restore") {
-        const restored = await restoreProjectSnapshot(path, item.id, revision);
+        const restored = await restoreProjectSnapshot(path, item.id, revision, change);
         setConfirmation(undefined);
         await onRestore(restored);
       } else {

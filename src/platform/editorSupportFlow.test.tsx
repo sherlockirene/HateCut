@@ -51,17 +51,17 @@ it("快照恢复只使用确认时的版本，冲突不提交到界面，成功�
     if (fail) throw { code: "VERSION_CONFLICT", message: "合成版本冲突" };
     return { revision: 13, change: 15 };
   });
-  await panel.render(<ProjectSnapshots path="synthetic" revision={7} onRestore={onRestore} />);
+  await panel.render(<ProjectSnapshots path="synthetic" revision={7} change={9} onRestore={onRestore} />);
   await act(async () => panel.toggle("工程快照列表", "open"));
   await act(async () => { await vi.dynamicImportSettled(); });
   expect(panel.element.allText).toContain("合成快照");
   await press("恢复");
-  await panel.render(<ProjectSnapshots path="synthetic" revision={12} onRestore={onRestore} />);
+  await panel.render(<ProjectSnapshots path="synthetic" revision={12} change={14} onRestore={onRestore} />);
   await act(async () => fixture.confirm?.onConfirm());
   expect(fixture.confirm?.error).toBe("合成版本冲突");
   expect(calls("project_snapshot")).toEqual([
     { path: "synthetic", action: { op: "list" } },
-    { path: "synthetic", action: { op: "restore", id: 7, revision: 7 } },
+    { path: "synthetic", action: { op: "restore", id: 7, revision: 7, change: 9 } },
   ]);
   expect(onRestore).not.toHaveBeenCalled();
   fail = false;
@@ -70,7 +70,7 @@ it("快照恢复只使用确认时的版本，冲突不提交到界面，成功�
   await act(async () => fixture.confirm?.onConfirm());
   expect(onRestore).toHaveBeenCalledExactlyOnceWith({ revision: 13, change: 15 });
   expect(calls("project_snapshot").slice(-2)).toEqual([
-    { path: "synthetic", action: { op: "restore", id: 7, revision: 12 } },
+    { path: "synthetic", action: { op: "restore", id: 7, revision: 12, change: 14 } },
     { path: "synthetic", action: { op: "list" } },
   ]);
   expect(history).toEqual(["list", "restore", "restore", "read-document", "list"]);
