@@ -238,6 +238,9 @@ try {
   assert.equal(list().items.length,0);
   assert.deepEqual(initial,version());
   const baseline=run("timeline","document");
+  act({...scan,fillers:false,repeats:false,pauses:false});
+  assert.equal(list().items.filter(row=>row.status==="pending").length,0);
+  assert.equal(list().items.length,0);
   act({...scan,cleanup:"balanced"});
   const fallback=act({...scan,enhance:true});
   assert.equal(fallback.enhancement,"unavailable");

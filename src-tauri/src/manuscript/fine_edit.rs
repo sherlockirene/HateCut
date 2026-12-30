@@ -172,49 +172,33 @@ impl Manuscript {
         .then_some(next)
     }
 
-    pub(crate) fn fine_edit(
+    pub(crate) fn review_cut(
         &self,
-        min_ms: u64,
-        keep_ms: u64,
-        level: super::Strength,
-        keep_scores: Vec<f32>,
-        mut quiet: impl FnMut(&Word, &Word, u64) -> Result<Option<u64>>,
-    ) -> Result<Vec<(&'static str, PatchOperation)>> {
-        let mut rows = Vec::new();
-        self.scan_cleanup(
-            min_ms,
-            level,
-            keep_scores,
-            |_, _| Ok(()),
-            |words, i, kind, reason| {
-                let Some(at) = self.anchor_for(i, words.len()) else {
-                    return Ok(false);
-                };
-                let operation = if kind == "pause" {
-                    let gap = words[1].start_frame - words[0].end_frame;
-                    let Some(keep) = quiet(&words[0], &words[1], keep_ms * 48)? else {
-                        return Ok(false);
-                    };
-                    PatchOperation::Pause {
-                        at,
-                        gap,
-                        keep,
-                        reason: Some(format!(
-                            "停顿 {} 毫秒，保留 {} 毫秒。请试听确认节奏。",
-                            gap / 48,
-                            keep.div_ceil(48)
-                        )),
-                    }
-                } else {
-                    PatchOperation::Delete {
-                        at,
-                        reason: Some(reason.into()),
-                    }
-                };
-                rows.push((kind, operation));
-                Ok(true)
-            },
-        )?;
-        Ok(rows)
+        i: usize,
+        len: usize,
+        kind: &str,
+        reason: &str,
+        range: Range,
+    ) -> Option<PatchOperation> {
+        let at = self.anchor_for(i, len)?;
+        Some(if kind == "pause" {
+            let gap = self.words[i + 1].start_frame - self.words[i].end_frame;
+            let keep = gap - (range.end - range.start);
+            PatchOperation::Pause {
+                at,
+                gap,
+                keep,
+                reason: Some(format!(
+                    "停顿 {} 毫秒，保留 {} 毫秒。请试听确认节奏。",
+                    gap / 48,
+                    keep.div_ceil(48)
+                )),
+            }
+        } else {
+            PatchOperation::Delete {
+                at,
+                reason: Some(reason.into()),
+            }
+        })
     }
 }

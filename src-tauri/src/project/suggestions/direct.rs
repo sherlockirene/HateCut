@@ -16,6 +16,182 @@ fn touches_mute(mutes: &[crate::wave::Mute], start: u64, end: u64) -> bool {
         .any(|m| m.source.start < end && start < m.source.end)
 }
 
+#[derive(Default)]
+pub(super) struct Stats {
+    candidates: usize,
+    skipped_track: usize,
+    skipped_timing: usize,
+    skipped_restore: usize,
+    skipped_muted: usize,
+    skipped_protected: usize,
+}
+pub(super) struct Candidate {
+    pub index: usize,
+    pub len: usize,
+    pub range: Range,
+    pub kind: &'static str,
+    pub reason: &'static str,
+    pub tail: Option<(u64, String)>,
+}
+pub(super) struct Scan<'a> {
+    pub doc: &'a super::Manuscript,
+    pub assets: &'a [crate::media::Asset],
+    pub sequence: &'a crate::timeline::Sequence,
+    pub cache: &'a std::path::Path,
+    pub detector: &'a mut quiet::Detector,
+    pub enhanced: bool,
+    pub req: &'a Request,
+}
+impl Scan<'_> {
+    pub(super) fn review(
+        self,
+        scores: Vec<f32>,
+        accept: impl FnMut(Candidate) -> Result<bool>,
+    ) -> Result<()> {
+        self.run(scores, None, accept).map(|_| ())
+    }
+    fn run(
+        self,
+        scores: Vec<f32>,
+        job: Option<&Job>,
+        mut accept: impl FnMut(Candidate) -> Result<bool>,
+    ) -> Result<Stats> {
+        let Self {
+            doc,
+            assets,
+            sequence,
+            cache,
+            detector,
+            enhanced,
+            req,
+        } = self;
+        let direct = job.is_some();
+        let (min, keep) = req.timing()?;
+        let mut stats = Stats::default();
+        let clips: BTreeMap<_, _> = sequence.clips.iter().map(|c| (c.id.as_str(), c)).collect();
+        let protected = doc.protected_ids();
+        let mut last_end = 0;
+        let count = Cell::new(0);
+        doc.scan_cleanup(
+            min,
+            req.cleanup,
+            scores,
+            |i, n| job.map_or(Ok(()), |j| j.progress("scan", i, n, count.get())),
+            |words, i, kind, reason| {
+                if !match kind {
+                    "pause" => req.pauses != Some(false),
+                    "filler" => req.fillers.unwrap_or(!direct),
+                    "repeated_start" => req.repeats.unwrap_or(!direct),
+                    _ => false,
+                } {
+                    return Ok(false);
+                }
+                stats.candidates += 1;
+                let first = &words[0];
+                let last = words.last().unwrap();
+                if words.iter().any(|w| protected.contains(w.id.as_str())) {
+                    stats.skipped_protected += 1;
+                    return Ok(false);
+                }
+                if words.iter().any(|w| {
+                    w.partial
+                        || w.clip_id != first.clip_id
+                        || w.source_id != first.source_id
+                        || w.start_frame >= w.end_frame
+                }) {
+                    return Ok(false);
+                }
+                let Some(asset) = assets
+                    .iter()
+                    .find(|a| a.id == first.source_id && a.supports_fine())
+                else {
+                    stats.skipped_track += 1;
+                    return Ok(false);
+                };
+                let Some(clip) = clips.get(first.clip_id.as_str()) else {
+                    return Ok(false);
+                };
+                if clip
+                    .stream
+                    .is_some_and(|s| s != asset.media.primary_stream_index)
+                {
+                    stats.skipped_track += 1;
+                    return Ok(false);
+                }
+                // Single-track SRT gaps already have independent VAD verification.
+                if (asset.media.tracks.len() > 1 || (direct && kind != "pause"))
+                    && words.iter().any(|w| !w.character_timed)
+                {
+                    stats.skipped_timing += 1;
+                    return Ok(false);
+                }
+                let mut tail_info = None;
+                let range = if kind == "pause" {
+                    let Some(k) = detector.pause(cache, asset, first, last, keep * 48)? else {
+                        return Ok(false);
+                    };
+                    Range {
+                        start: first.end_frame + k / 2,
+                        end: last.start_frame - (k - k / 2),
+                    }
+                } else {
+                    let mut end = last.end_frame;
+                    if kind == "filler"
+                        && words.len() == 1
+                        && enhanced
+                        && let Some(next) = doc.delayed_neighbor(i)
+                        && let Some(tail) = quiet::filler_tail(cache, asset, first, next)
+                        && tail < next.start_frame - end
+                    {
+                        end += tail;
+                        tail_info = Some((tail, next.id.clone()));
+                    }
+                    Range {
+                        start: first.start_frame,
+                        end,
+                    }
+                };
+                let root = sequence.root(clip);
+                let source_start = first.source_start_frame + (range.start - first.start_frame);
+                let source_end = source_start + range.end.saturating_sub(range.start);
+                if touches_mute(sequence.mutes_for(clip), source_start, source_end) {
+                    stats.skipped_muted += 1;
+                    return Ok(false);
+                }
+                if sequence.restored_fine.iter().any(|r| {
+                    r.id == root
+                        && r.source_id == clip.source_id
+                        && r.stream == clip.stream
+                        && r.source_start_frame < source_end
+                        && r.source_end_frame > source_start
+                }) {
+                    stats.skipped_restore += 1;
+                    return Ok(false);
+                }
+                if range.start >= range.end || last_end > range.start {
+                    return Ok(false);
+                }
+
+                let end = range.end;
+                if !accept(Candidate {
+                    index: i,
+                    len: words.len(),
+                    range,
+                    kind,
+                    reason,
+                    tail: tail_info,
+                })? {
+                    return Ok(false);
+                }
+                last_end = end;
+                count.set(count.get() + 1);
+                Ok(true)
+            },
+        )?;
+        Ok(stats)
+    }
+}
+
 fn stopped() -> Error {
     Error::new("FINE_STOPPED", "已停止精剪，音频未改变。")
 }
@@ -148,7 +324,7 @@ impl Store {
         if req.op != "fine" {
             return Err(invalid());
         }
-        let (min, keep) = req.timing()?;
+        req.timing()?;
         let revision = req.revision.ok_or_else(invalid)?;
         let change = req.change.ok_or_else(invalid)?;
         let mut db = self.connect(false)?;
@@ -176,135 +352,53 @@ impl Store {
             |i, n| job.progress("model", i, n, 0),
         )?;
         let (enhancement, scores) = (report.state, report.keep);
-        let clips: BTreeMap<_, _> = sequence.clips.iter().map(|c| (c.id.as_str(), c)).collect();
-        let mut candidates = 0usize;
-        let mut skipped_track = 0usize;
-        let mut skipped_timing = 0usize;
-        let mut skipped_restore = 0usize;
         let mut cuts = Vec::new();
-        let protected = doc.protected_ids();
         let count = Cell::new(0);
         let mut calibrated = 0;
         let mut removed = 0;
         let mut reasons = BTreeMap::new();
         let mut breakdown = BTreeMap::<String, usize>::new();
         let mut samples = BTreeMap::<String, u64>::new();
-        let mut skipped_muted = 0;
-        let mut skipped_protected = 0;
-        if ready {
-            doc.scan_cleanup(
-                min,
-                req.cleanup,
-                scores,
-                |i, n| job.progress("scan", i, n, count.get()),
-                |words, i, kind, reason| {
-                    if !match kind {
-                        "pause" => req.pauses != Some(false),
-                        "filler" => req.fillers == Some(true),
-                        "repeated_start" => req.repeats == Some(true),
-                        _ => false,
-                    } {
-                        return Ok(false);
-                    }
-                    candidates += 1;
-                    let first = &words[0];
-                    let last = words.last().unwrap();
-                    if words.iter().any(|w| protected.contains(w.id.as_str())) {
-                        skipped_protected += 1;
-                        return Ok(false);
-                    }
-                    if words.iter().any(|w| {
-                        w.partial
-                            || w.clip_id != first.clip_id
-                            || w.source_id != first.source_id
-                            || w.start_frame >= w.end_frame
-                    }) {
-                        return Ok(false);
-                    }
-                    let Some(asset) = snapshot
-                        .assets
-                        .iter()
-                        .find(|a| a.id == first.source_id && a.supports_fine())
-                    else {
-                        skipped_track += 1;
-                        return Ok(false);
-                    };
-                    let Some(clip) = clips.get(first.clip_id.as_str()) else {
-                        return Ok(false);
-                    };
-                    if clip
-                        .stream
-                        .is_some_and(|s| s != asset.media.primary_stream_index)
-                    {
-                        skipped_track += 1;
-                        return Ok(false);
-                    }
-                    // Single-track SRT gaps already have independent VAD verification.
-                    if (kind != "pause" || asset.media.tracks.len() > 1)
-                        && words.iter().any(|w| !w.character_timed)
-                    {
-                        skipped_timing += 1;
-                        return Ok(false);
-                    }
-                    let range = if kind == "pause" {
-                        let Some(k) = detector.pause(&cache, asset, first, last, keep * 48)? else {
-                            return Ok(false);
-                        };
-                        Range {
-                            start: first.end_frame + k / 2,
-                            end: last.start_frame - (k - k / 2),
-                        }
-                    } else {
-                        let mut end = last.end_frame;
-                        if kind == "filler"
-                            && words.len() == 1
-                            && enhancement == "active"
-                            && let Some(next) = doc.delayed_neighbor(i)
-                            && let Some(tail) = quiet::filler_tail(&cache, asset, first, next)
-                            && tail < next.start_frame - end
-                        {
-                            end += tail;
-                            calibrated += 1;
-                        }
-                        Range {
-                            start: first.start_frame,
-                            end,
-                        }
-                    };
-                    let root = sequence.root(clip);
-                    let source_start = first.source_start_frame + (range.start - first.start_frame);
-                    let source_end = source_start + range.end.saturating_sub(range.start);
-                    if touches_mute(sequence.mutes_for(clip), source_start, source_end) {
-                        skipped_muted += 1;
-                        return Ok(false);
-                    }
-                    if sequence.restored_fine.iter().any(|r| {
-                        r.id == root
-                            && r.source_id == clip.source_id
-                            && r.stream == clip.stream
-                            && r.source_start_frame < source_end
-                            && r.source_end_frame > source_start
-                    }) {
-                        skipped_restore += 1;
-                        return Ok(false);
-                    }
-                    if range.start >= range.end
-                        || cuts.last().is_some_and(|r: &Range| r.end > range.start)
-                    {
-                        return Ok(false);
-                    }
-                    *breakdown.entry(kind.to_string()).or_default() += 1;
-                    samples
-                        .entry(kind.to_string())
-                        .or_insert(range.start - removed);
-                    reasons.entry(range.start - removed).or_insert(reason);
-                    removed += range.end - range.start;
-                    cuts.push(range);
-                    count.set(cuts.len());
-                    Ok(true)
-                },
-            )?;
-        }
+        let stats = if ready {
+            Scan {
+                doc: &doc,
+                assets: &snapshot.assets,
+                sequence: &sequence,
+                cache: &cache,
+                detector: &mut detector,
+                enhanced: enhancement == "active",
+                req: &req,
+            }
+            .run(scores, Some(&job), |candidate| {
+                let Candidate {
+                    range,
+                    kind,
+                    reason,
+                    tail,
+                    ..
+                } = candidate;
+                calibrated += usize::from(tail.is_some());
+                *breakdown.entry(kind.to_string()).or_default() += 1;
+                samples
+                    .entry(kind.to_string())
+                    .or_insert(range.start - removed);
+                reasons.entry(range.start - removed).or_insert(reason);
+                removed += range.end - range.start;
+                cuts.push(range);
+                count.set(cuts.len());
+                Ok(true)
+            })?
+        } else {
+            Stats::default()
+        };
+        let Stats {
+            candidates,
+            skipped_track,
+            skipped_timing,
+            skipped_restore,
+            skipped_muted,
+            skipped_protected,
+        } = stats;
         let before = sequence.frame_count();
         let first_trace = sequence.trace_count();
         job.progress("traces", 0, 0, cuts.len())?;

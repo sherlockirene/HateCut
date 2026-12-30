@@ -204,33 +204,36 @@ pub(super) fn accept(db: &Connection, path: &Path, rows: &[Entry]) -> Result<()>
     snapshots::before_suggestions(db, path)
 }
 
-fn legacy_generated(batch:&str)->bool {
-    batch.strip_prefix("fine-")
-            .is_some_and(|suffix| {
-                let mut parts = suffix.split('-');
-                parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
-                    && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
-                    && parts.next().is_some_and(|p| {
-                        (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
-                    })
-                    && parts.next().is_none()
+fn legacy_generated(batch: &str) -> bool {
+    batch.strip_prefix("fine-").is_some_and(|suffix| {
+        let mut parts = suffix.split('-');
+        parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+            && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+            && parts.next().is_some_and(|p| {
+                (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
             })
+            && parts.next().is_none()
+    })
 }
-fn has_origin(db:&Connection)->rusqlite::Result<bool>{
-    db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('edit_suggestions') WHERE name='generated')",[],|r|r.get(0))
+fn has_origin(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('edit_suggestions') WHERE name='generated')",
+        [],
+        |r| r.get(0),
+    )
 }
 fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
     if !snapshots::exists(db, "edit_suggestions")? {
         return Ok(vec![]);
     }
-    let origin=if has_origin(db)? {"generated"}else{"NULL"};
+    let origin = if has_origin(db)? { "generated" } else { "NULL" };
     let mut stmt=db.prepare(&format!("SELECT id,anchor,item,status,revision,change_no,original,batch,{origin} FROM edit_suggestions WHERE status!='superseded' ORDER BY id"))?;
     let mut cursor = stmt.query([])?;
     let mut result = Vec::new();
     while let Some(r) = cursor.next()? {
-        let generated = match r.get::<_,Option<bool>>(8)? {
-            Some(value)=>value,
-            None=>legacy_generated(&r.get::<_,String>(7)?),
+        let generated = match r.get::<_, Option<bool>>(8)? {
+            Some(value) => value,
+            None => legacy_generated(&r.get::<_, String>(7)?),
         };
         if external && generated {
             continue;
@@ -282,7 +285,7 @@ impl Store {
             req.revision.ok_or_else(invalid)?,
             req.change.ok_or_else(invalid)?,
         )?;
-        let (min, keep) = req.timing()?;
+        req.timing()?;
         let doc = Self::manuscript_from(&tx, &snapshot)?;
         tx.commit()?;
         let cache = crate::pcm_cache::directory(&self.0);
@@ -290,35 +293,30 @@ impl Store {
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
         let (enhancement, scores) =
             doc.cleanup_scores(req.cleanup, detector.profiles(), req.enhance == Some(true));
-        let candidates = doc.fine_edit(min, keep, req.cleanup, scores, |left, right, keep| {
-            let Some(asset) = snapshot.assets.iter().find(|a| a.id == left.source_id) else {
-                return Ok(None);
+        let mut items = Vec::new();
+        direct::Scan {
+            doc: &doc,
+            assets: &snapshot.assets,
+            sequence: &sequence,
+            cache: &cache,
+            detector: &mut detector,
+            enhanced: enhancement == "active",
+            req: &req,
+        }
+        .review(scores, |c| {
+            let Some(operation) = doc.review_cut(c.index, c.len, c.kind, c.reason, c.range) else {
+                return Ok(false);
             };
-            if asset.media.tracks.len() != 1 || !sequence.mutes.is_empty() {
-                return Ok(None);
-            }
-            detector.pause(&cache, asset, left, right, keep)
+            items.push(Item {
+                tail: c.tail,
+                kind: c.kind.into(),
+                operation,
+            });
+            Ok(true)
         })?;
-
         let vad_ready = detector.ready();
         let checks = detector.checks;
         req.op = "submit".into();
-        let items: Vec<_> = candidates
-            .into_iter()
-            .map(|(kind, operation)| Item {
-                tail: (enhancement == "active" && kind == "filler" && sequence.mutes.is_empty())
-                    .then(|| {
-                        let (word, next) = doc.filler_pair(&operation)?;
-                        let asset = snapshot.assets.iter().find(|a| a.id == word.source_id)?;
-                        let tail =
-                            super::speech_jobs::quiet::filler_tail(&cache, asset, word, next)?;
-                        Some((tail, next.id.clone()))
-                    })
-                    .flatten(),
-                kind: kind.into(),
-                operation,
-            })
-            .collect();
         let digest = Sha256::digest(serde_json::to_vec(&items)?);
         req.batch = Some(format!(
             "fine-{revision}-{change}-{:x}",
@@ -403,7 +401,7 @@ impl Store {
                 "SELECT item,revision,change_no FROM edit_suggestions WHERE batch=?1 AND COALESCE(generated,?2)=?3 ORDER BY id",
             )?;
             let old = stmt
-                .query_map(params![batch,legacy_generated(&batch),generated], |r| {
+                .query_map(params![batch, legacy_generated(&batch), generated], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, i64>(1)? as u64,
