@@ -66,6 +66,7 @@ grep -Eq '^test help_examples_round_trip_through_a_complete_local_edit \.\.\. ok
 
 # Reuse the integration-test CLI and isolated HOME for the browser host.
 "${clean[@]}" /usr/bin/sandbox-exec -p "$profile" node scripts/test-remote.mjs "$target/debug/podcastctl"
+"${clean[@]}" /usr/bin/sandbox-exec -p "$profile" node scripts/test-cumulative-edit.mjs "$target/debug/podcastctl"
 
 # Check supported modes individually. Preview is an ARM diagnostic mode, not
 # a requirement on Intel. These are compile checks, not packaging or benchmarks.

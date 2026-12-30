@@ -145,6 +145,10 @@ jobs:
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         timeout-minutes: 4
         run: node scripts/test-remote.mjs src-tauri/target/debug/podcastctl.exe
+      - name: Check cumulative edits, version branches and exported samples
+        if: ${{ !cancelled() && steps.media.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node scripts/test-cumulative-edit.mjs src-tauri/target/debug/podcastctl.exe
       - name: Check suggestion review and atomic batch edits
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         timeout-minutes: 3
