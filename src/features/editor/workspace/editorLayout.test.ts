@@ -6,7 +6,7 @@ test("编辑器布局默认折叠波形并恢复已保存的尺寸和状态", ()
   expect(defaults).toMatchObject({ libraryOpen: true, reviewOpen: false, showMarks: true, waveExpanded: false });
   const custom: EditorLayout = {
     libraryOpen: false, libraryWidth: 279, reviewOpen: true, reviewWidth: 302, reviewTab: "traces",
-    showMarks: false, waveExpanded: true, waveHeight: 342, compactHeight: 112,
+    showMarks: false, traceDensity:"compact", waveExpanded: true, waveHeight: 342, compactHeight: 112,
   };
   let value: string | null = null;
   const storage = { getItem: () => value, setItem: vi.fn((_, next: string) => { value = next; }) };
@@ -32,4 +32,12 @@ test("窄窗口为两栏保留最小宽度，隐藏核对功能时归还正文�
   expect(readingLimits(520, true)).toEqual({ manuscriptMinimum: 148, libraryMaximum: 146, reviewMaximum: 220 });
   expect(readingLimits(520, false)).toMatchObject({ manuscriptMinimum: 230, libraryMaximum: 284 });
   expect(readingLimits(1200, true)).toEqual({ manuscriptMinimum: 230, libraryMaximum: 322, reviewMaximum: 420 });
+});
+
+test("默认简洁，兼容旧隐藏布局，恢复完整显示偏好", () => {
+  const stored = (value: object) => readEditorLayout({getItem: () => JSON.stringify(value), setItem: vi.fn()});
+  expect(stored({showMarks:true}).traceDensity).toBe("compact");
+  expect(stored({showMarks:false}).showMarks).toBe(false);
+  expect(stored({traceDensity:"full"}).traceDensity).toBe("full");
+  expect(stored({traceDensity:"unknown"}).traceDensity).toBe("compact");
 });

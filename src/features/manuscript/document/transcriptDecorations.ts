@@ -12,6 +12,7 @@ export type TranscriptionGap = { id: string; anchor?: string; endAnchor?: string
 type Highlights = {
   selected: readonly string[];
   partialSlices?: readonly TextDeleteSlice[];
+  expandedTrace?: string;
   selectedTrace?: { id: string; start: number; end: number };
   dragging?: readonly string[];
   dropIndicator: string;
@@ -81,6 +82,10 @@ export function buildTranscriptHighlights(doc: ProseMirrorNode, positions: Trans
       const node = doc.nodeAt(at.from);
       if (node) decorate(node, at.from);
     }
+  }
+  if (props.expandedTrace) {
+    const region = positions.getTrace(props.expandedTrace);
+    if (region) decorations.push(Decoration.inline(region.from, region.to, { class: "expanded-deletion" }));
   }
   if (props.selectedTrace) {
     const trace = props.selectedTrace;

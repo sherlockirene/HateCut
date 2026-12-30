@@ -478,6 +478,7 @@ export const LayoutPreferences: Story = {
     const right = width("editor-speech-review");
     await userEvent.click(await canvas.findByRole("tab", { name: "剪辑痕迹" }));
     await userEvent.click(canvas.getByRole("button", { name: "剪辑痕迹", pressed: true }));
+    await userEvent.click(canvas.getByRole("button", { name: "隐藏" }));
     await userEvent.click(canvas.getByRole("button", { name: "隐藏侧栏" }));
 
     await userEvent.click(canvas.getByRole("button", { name: "重新打开工作区" }));
@@ -507,10 +508,12 @@ async function checkNeutralActions({ canvasElement }: { canvasElement: HTMLEleme
   await expect(getComputedStyle(traces).color).toBe(foreground);
   await expect(getComputedStyle(resume).color).toBe(foreground);
   await userEvent.click(traces);
+  await userEvent.click(canvas.getByRole("button", { name: "隐藏" }));
   await expect(traces).toHaveAttribute("aria-pressed", "false");
   await expect(getComputedStyle(traces).color).toBe(foreground);
   await expect(getComputedStyle(traces).backgroundColor).not.toBe(selected);
   await userEvent.click(traces);
+  await userEvent.click(canvas.getByRole("button", { name: "简洁" }));
   await expect(traces).toHaveAttribute("aria-pressed", "true");
 }
 

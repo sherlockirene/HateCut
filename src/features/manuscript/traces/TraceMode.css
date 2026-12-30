@@ -1,0 +1,63 @@
+.trace-mode {
+  position: fixed;
+  inset: auto 10px auto auto;
+  margin: 0;
+  width: min(246px, calc(100vw - 16px));
+  max-height: calc(100dvh - 70px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  box-shadow: 0 6px 28px var(--shadow);
+  white-space: normal;
+}
+.editor-tools .trace-mode > button {
+  white-space: normal;
+  display: grid;
+  grid-template-columns: 18px 1fr 16px;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 10px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 9px;
+  font-size: 14px;
+  text-align: start;
+}
+.trace-mode small { display: block; margin-top: 3px; font-size: 12px; color: var(--text-muted); }
+.trace-mode > button:is(:hover, [aria-pressed="true"]) { background: var(--surface-hover); }
+.trace-mode > button:focus-visible { outline: 2px solid var(--text-muted); outline-offset: -2px; }
+
+/* Collapse the existing mark, leaving text offsets and trace identities unchanged. */
+.transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0;
+  margin-inline: .12em;
+  border-radius: .45em;
+  background: var(--surface-control);
+  color: var(--text-muted);
+  text-align: center;
+  vertical-align: baseline;
+  user-select: none;
+  cursor: pointer;
+}
+.transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) :is(del, .cut-edge) {
+  display: none;
+}
+[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion))::before {
+  content: "···";
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)):is(:hover, :focus-within) {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+@media (pointer: coarse) {
+  .transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) { min-width: 32px; }
+}

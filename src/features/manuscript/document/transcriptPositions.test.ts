@@ -57,6 +57,10 @@ it("paints only the selected letters of a deletion trace, even without a regular
       null, undefined, { cancelDelete() {}, reviewGap() {} }).find();
     expect(highlights).toHaveLength(1);
     expect(doc.textBetween(highlights[0].from, highlights[0].to)).toBe("😀说");
+    const expanded = buildTranscriptHighlights(doc, positions, { selected: [], expandedTrace:"cut",
+      selectedTrace:{id:"cut",start:1,end:3},dropIndicator:"" }, null, undefined,
+      {cancelDelete(){}, reviewGap(){}}).find();
+    expect(expanded.map(d => doc.textBetween(d.from,d.to)).sort()).toEqual(["他😀说好","😀说"].sort());
   }
 });
 

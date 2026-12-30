@@ -13,6 +13,7 @@ const defaults = {
   reviewOpen: false,
   reviewWidth: 290,
   showMarks: true,
+  traceDensity: "compact" as "compact" | "full",
   waveExpanded: false,
   waveHeight: 218,
 };
@@ -35,6 +36,7 @@ export function readEditorLayout(storage?: EditorLayoutStorage): EditorLayout {
       reviewOpen: flag("reviewOpen", defaults.reviewOpen),
       reviewWidth: size("reviewWidth") ?? defaults.reviewWidth,
       reviewTab: saved.reviewTab === "traces" || saved.reviewTab === "speech" ? saved.reviewTab : undefined,
+      traceDensity: saved.traceDensity === "full" ? "full" : "compact",
       showMarks: flag("showMarks", defaults.showMarks),
       waveExpanded: flag("waveExpanded", defaults.waveExpanded),
       waveHeight: size("waveHeight") ?? defaults.waveHeight,

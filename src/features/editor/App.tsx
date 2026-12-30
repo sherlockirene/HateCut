@@ -411,7 +411,7 @@ export default function App({
               </section>
             ) : <div ref={documentRef} {...move.clipboard}>
               <TranscriptSurface prioritizeViewport={Boolean(demo.speech && blocks.length >= 80)} transcriptionGaps={transcriptionGaps} onTranscriptionGap={openInlineReview} blocks={blocks} emotionNotes={emotionNotes} cueAlignment={cueAlignment} onRetryAlignment={onRetryAlignment} selected={chosen} partialSlices={partialSlices} {...move.surface}
-                traceReview={{ entries: showMarks ? traceList : [], host: reviewHost, request: traceRequest, onActive: setActiveTrace }}
+                traceReview={{ compact: sourceTrack?.sequenceOnly && showMarks && layout.traceDensity === "compact", entries: showMarks ? traceList : [], host: reviewHost, request: traceRequest, onActive: setActiveTrace }}
                 onVisibleText={onVisibleText} onRestoreMove={waveActions?.restoreMove} onRestoreDelete={waveActions?.restoreDelete} cutAudio={waveActions?.cutAudio} cutRevision={waveActions?.revision} onLocateCut={sourceTrack ? locateCutOnTimeline : undefined} pendingDeletes={pendingDeletes} onCancelDelete={waveActions?.cancelDelete}
                 touchTools={touchTools}
                 onTouchPlay={layout.compact && sourceTrack?.sequenceOnly ? id => {

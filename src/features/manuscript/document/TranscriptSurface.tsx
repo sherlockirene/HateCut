@@ -85,7 +85,7 @@ type Props = {
   onTranscriptionGap?(id: string): void;
   pendingDeletes?: readonly PendingTextDelete[];
   onCancelDelete?(key: string): void;
-  traceReview?: { entries: readonly ReviewTrace[]; host: HTMLElement | null;
+  traceReview?: { compact?: boolean; entries: readonly ReviewTrace[]; host: HTMLElement | null;
     request?: { id: string }; onActive(id?: string): void };
   cutAudio?: CutAudioAccess;
   cutRevision?: number;
@@ -177,7 +177,7 @@ export default function TranscriptSurface(props: Props) {
     current.current.onSuspendFollowing();
     current.current.onTraceOpen?.();
     marker.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    marker.focus({ preventScroll: true });
+    (marker.querySelector<HTMLElement>(".deleted-text-body") ?? marker).focus({ preventScroll: true });
     setCutEndpoint(undefined);
     setSelectedTrace({ id, end: end ?? markerMoveEnd(marker) });
   }
@@ -297,16 +297,17 @@ export default function TranscriptSurface(props: Props) {
     if (transaction) editor.view.dispatch(transaction);
   }, [editor, props.blocks]);
 
-  useEffect(() => {
+  const expandedTrace = props.traceReview?.compact ? cutEndpoint?.anchor ?? activeTrace?.id : undefined;
+  useLayoutEffect(() => {
     if (!editor) return;
     const traceRange = selectedTrace?.selection && { id: selectedTrace.id, ...selectedTrace.selection };
-    const decorations = buildTranscriptHighlights(editor.state.doc, positions.current, { ...props, selectedTrace: traceRange }, headingMount,
+    const decorations = buildTranscriptHighlights(editor.state.doc, positions.current, { ...props, expandedTrace, selectedTrace: traceRange }, headingMount,
       nearby?.size ? (i) => nearby.has(editor.view.dom.children[i]) : undefined, {
         cancelDelete: (key) => current.current.onCancelDelete?.(key),
         reviewGap: (id) => current.current.onTranscriptionGap?.(id),
       });
     editor.view.dispatch(editor.state.tr.setMeta(highlights, decorations));
-  }, [editor, props.blocks, props.selected, props.partialSlices, props.dragging, Boolean(props.onSelectionDrag), props.dropIndicator, props.headingAnchor, headingMount, props.pendingDeletes, props.emotionNotes, props.transcriptionGaps, nearby, selectedTrace]);
+  }, [editor, props.blocks, props.selected, props.partialSlices, props.dragging, Boolean(props.onSelectionDrag), props.dropIndicator, props.headingAnchor, headingMount, props.pendingDeletes, props.emotionNotes, props.transcriptionGaps, nearby, selectedTrace, expandedTrace]);
 
   useEffect(() => {
     if (!editor) return;
@@ -637,6 +638,23 @@ export default function TranscriptSurface(props: Props) {
 
   const traceId = activeTrace?.id;
   const traceEnd = selectedTrace?.end;
+  const dockDeletion = Boolean(props.onTouchPlay && props.traceReview?.compact && activeTrace?.kind === "delete");
+  useLayoutEffect(() => {
+    if (!dockDeletion || !traceId || selectedTrace?.selection) return;
+    const raf = requestAnimationFrame(() => {
+      const node = markerFor(traceId);
+      const pane = node?.closest(".editor-manuscript");
+      const panel = pane?.closest("[data-touch-editor]")?.querySelector("[data-trace-dock]");
+      if (!node || !pane || !panel) return;
+      const top = pane.querySelector(".manuscript-chrome")?.getBoundingClientRect().bottom ?? pane.getBoundingClientRect().top;
+      const bottom = panel.getBoundingClientRect().top - 12;
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > bottom || rect.top < top) {
+        pane.scrollTop += rect.top < top ? rect.top - top - 8 : Math.min(rect.top - top - 8, rect.bottom - bottom);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [dockDeletion, traceId, selectedTrace?.selection]);
   const context = useMemo(() => traceId && traceContext(props.blocks, traceId, traceEnd),
     [props.blocks, traceId, traceEnd]);
   useEffect(() => { setCaretMenu(false); }, [playbackId, playing, selectedTrace, cutEndpoint, props.selected.length]);
@@ -649,7 +667,7 @@ export default function TranscriptSurface(props: Props) {
         : undefined : undefined;
 
   const manuscript = (
-    <article ref={article} className={`article transcript-surface${props.onCaret && playbackId ? " has-editor-caret" : ""}${props.prioritizeViewport ? " live-viewport" : ""}${hasMoves ? " has-move-traces" : ""}${props.cutAudio ? " has-cut-edges" : ""}`}
+    <article data-compact-traces={props.traceReview?.compact ? "" : undefined} ref={article} className={`article transcript-surface${props.onCaret && playbackId ? " has-editor-caret" : ""}${props.prioritizeViewport ? " live-viewport" : ""}${hasMoves ? " has-move-traces" : ""}${props.cutAudio ? " has-cut-edges" : ""}`}
       data-touch-select={props.onTouchPlay ? "" : undefined} aria-label="逐字稿" onMouseUp={select}
       onKeyUp={event => {
         if (event.shiftKey || event.key === "Shift") {
@@ -789,7 +807,7 @@ export default function TranscriptSurface(props: Props) {
         </SpeechReviewPopover>}
       {!drawing && selectedTrace && activeTrace && props.traceReview?.host &&
         <SpeechReviewPopover key={`trace-detail:${activeTrace.id}:${selectedTrace.end ?? ""}:${selectedTrace.selection ? "selection" : "whole"}`}
-          host={props.traceReview.host} anchorLine={selectedTrace.line} docked={Boolean(props.onTouchPlay && selectedTrace.selection)}
+          host={props.traceReview.host} anchorLine={selectedTrace.line} docked={dockDeletion || Boolean(props.onTouchPlay && selectedTrace.selection)}
           label={selectedTrace.selection ? "删痕选区操作" : "剪辑痕迹详情"} related="[data-trace-id],.trace-entry,.move-connector-edge,.range-handle"
           anchor={() => (selectedTrace.selection ? article.current?.querySelector<HTMLElement>(
             '[data-trace-selection="' + CSS.escape(activeTrace.id) + '"]') : undefined) ??

@@ -1,3 +1,4 @@
+import TraceMode from "../../manuscript/traces/TraceMode";
 import { redoShortcut, shortcut } from "../../../platform/hostCapabilities";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, AudioLines, Copy, FileCheck2, FileText, PanelLeft, PanelRight, Redo2, Scissors, SquareArrowOutUpRight, Undo2 } from "lucide-react";
@@ -72,8 +73,9 @@ export function EditorToolbar({ saved, layout, title, subtitle, onHome, versionC
           <button type="button" aria-pressed={view === "source"} aria-label="源稿" title="源稿" onClick={() => changeView("source")}><FileText size={16} aria-hidden /></button>
           <button type="button" aria-pressed={view === "edit"} aria-label="剪后稿" title="剪后稿" onClick={() => changeView("edit")}><FileCheck2 size={16} aria-hidden /></button>
         </div>}
+        {sourceTrack?.sequenceOnly ? <TraceMode mode={showMarks ? layout.traceDensity : "hidden"} choose={layout.chooseTraceMode} /> :
         <button type="button" className="editor-icon" aria-pressed={showMarks} aria-label="剪辑痕迹" title="剪辑痕迹"
-          onClick={layout.toggleMarks}><Scissors size={16} aria-hidden /></button>
+          onClick={layout.toggleMarks}><Scissors size={16} aria-hidden /></button>}
         {(!sourceTrack || waveActions) && <button type="button" className="editor-export" aria-label="导出 WAV" title="导出 WAV"
           onClick={waveActions ? waveActions.export : download} disabled={!ready || (waveActions ? waveActions.busy : !playback.hasEditedAudio)}>
           <SquareArrowOutUpRight size={16} aria-hidden />

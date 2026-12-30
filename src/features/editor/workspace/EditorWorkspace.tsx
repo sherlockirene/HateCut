@@ -18,6 +18,7 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
     savedLayout.current = { ...savedLayout.current, ...patch };
     writeEditorLayout(layoutStorage, savedLayout.current);
   }
+  const [traceDensity, setTraceDensity] = useState(initialLayout.traceDensity);
   const [showMarks, setShowMarks] = useState(initialLayout.showMarks);
   const [reviewTab, setReviewTab] = useState<"speech" | "traces">(initialLayout.reviewTab ?? "speech");
   const touch = compact && sequenceOnly;
@@ -110,9 +111,14 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
     else panel.collapse();
     saveLayout({ reviewOpen: open });
   }
+  function chooseTraceMode(mode: "compact" | "full" | "hidden") {
+    const density = mode === "hidden" ? traceDensity : mode;
+    setTraceDensity(density);
+    setShowMarks(mode !== "hidden");
+    saveLayout({ showMarks: mode !== "hidden", traceDensity: density });
+  }
   function toggleMarks() {
-    setShowMarks(!showMarks);
-    saveLayout({ showMarks: !showMarks });
+    chooseTraceMode(showMarks ? "hidden" : traceDensity);
   }
   function selectReview(tab: "speech" | "traces") {
     setReviewTab(tab);
@@ -129,7 +135,7 @@ export function useEditorLayout(layoutStorage: EditorLayoutStorage | undefined, 
     compact, touch, drawer, setDrawer,
     sidebarVisible: compact ? drawer === "library" : sidebarVisible,
     showReview: compact ? drawer === "review" : showReview, showWave, showMarks, reviewTab, canReview,
-    toggleLibrary, toggleReview, toggleWave, toggleMarks, selectReview, openSpeech,
+    toggleLibrary, toggleReview, toggleWave, toggleMarks, traceDensity, chooseTraceMode, selectReview, openSpeech,
     revealMarks: () => setShowMarks(true),
     panels: { touchHeight, initialLayout, editorStack, readingGroup, sidebarPanel, manuscriptPanel, reviewPanel, timelinePanel,
       initialReviewWidth, initialTimelineHeight, libraryMaximum, manuscriptMinimum, reviewMaximum,

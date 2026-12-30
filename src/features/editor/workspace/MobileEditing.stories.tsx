@@ -208,7 +208,9 @@ export const EditedWaveform: StoryObj<typeof meta> = {
     const waveform = canvasElement.querySelector('[data-sequence-lane="output"] .timeline-signal');
     await expect(waveform).toBeVisible();
     const deleted = canvasElement.querySelector('[data-edit-trace="delete"] del');
-    await expect(deleted).toBeVisible();
+    await expect(deleted).not.toBeVisible();
+    fireEvent.click(deleted!.closest("[data-trace-id]")!);
+    await waitFor(() => expect(deleted).toBeVisible());
     await expect(deleted).toHaveTextContent(target.text);
     const moved = canvasElement.querySelector('[data-edit-trace="move"]');
     await expect(moved).toBeVisible();

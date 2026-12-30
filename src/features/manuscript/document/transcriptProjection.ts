@@ -37,7 +37,7 @@ export const TranscriptPiece = Mark.create({
   renderHTML({ mark }) {
     const { id, removed, moved, risk, label, cut, trace, traceId, move, deletion, cutEdges } = mark.attrs;
     const attributes = {
-      "aria-label": trace === "delete_partial" ? "已删除原音" : undefined,
+      "aria-label": trace === "delete_partial" ? "已删除原音" : trace === "delete" ? "查看删除痕迹" : undefined,
       "data-piece": trace ? undefined : id,
       "data-edit-trace": trace,
       "data-trace-id": traceId,
@@ -62,7 +62,7 @@ export const TranscriptPiece = Mark.create({
       }, ["http://www.w3.org/2000/svg svg", { viewBox: "0 0 12 22", "aria-hidden": "true", focusable: "false" },
         ["path", { d: cutLinePath }]]]] : [];
       const body = ["span", { ...attributes, role: "group", tabindex: undefined },
-        ...edge("left", "微调删段起点"), ["span", { role: "button", tabindex: "0", class: "deleted-text-body" }, text],
+        ...edge("left", "微调删段起点"), ["span", { role: "button", tabindex: "0", "aria-label": trace === "delete" ? "查看删除痕迹" : "已删除原音", class: "deleted-text-body" }, text],
         ...edge("right", "微调删段终点")] as const;
       return kept ? ["span", {}, ["button", { type: "button", "data-kept-frame": String(kept.start),
         title: "在时间线定位这段保留的原音", contenteditable: "false" }, kept.label], body] : body;
