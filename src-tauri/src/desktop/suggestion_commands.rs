@@ -16,7 +16,7 @@ pub async fn edit_suggestions(
             Some("list" | "preview" | "fine_status")
         ) {
             store.suggestions(input, None)
-         } else if matches!(input["op"].as_str(), Some("fine" | "analyze")) {
+        } else if matches!(input["op"].as_str(), Some("fine" | "analyze")) {
             sharing.desktop_edit(&path, |_| Ok(()))?;
             let save = store.prepare_analysis(input)?;
             sharing.desktop_edit(&path, |_| save())

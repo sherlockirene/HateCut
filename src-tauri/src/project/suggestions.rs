@@ -213,18 +213,20 @@ fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
     let mut result = Vec::new();
     while let Some(r) = cursor.next()? {
         let generated = r
-                .get::<_, String>(7)?
-                .strip_prefix("fine-")
-                .is_some_and(|suffix| {
-                    let mut parts = suffix.split('-');
-                    parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
-                        && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
-                        && parts.next().is_some_and(|p| {
-                            (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
-                        })
-                        && parts.next().is_none()
-                });
-        if external && generated { continue; }
+            .get::<_, String>(7)?
+            .strip_prefix("fine-")
+            .is_some_and(|suffix| {
+                let mut parts = suffix.split('-');
+                parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+                    && parts.next().is_some_and(|p| p.parse::<u64>().is_ok())
+                    && parts.next().is_some_and(|p| {
+                        (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+                    && parts.next().is_none()
+            });
+        if external && generated {
+            continue;
+        }
         result.push(Entry {
             generated,
             original: r.get(6)?,
@@ -244,21 +246,16 @@ impl Store {
         if output.is_none() {
             match input["op"].as_str() {
                 Some("fine_status" | "fine_stop") => return self.fine_status(&input),
+                Some("analyze" | "fine") => return self.prepare_analysis(input)?(),
                 _ => {}
             }
-        }
-        if matches!(input["op"].as_str(), Some("analyze" | "fine")) && output.is_none() {
-            return self.prepare_analysis(input)?();
         }
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
         self.review_request(req, output, false)
     }
     // Decode and run VAD outside the database transaction and the device lease.
     // The caller reacquires the lease before saving, then we recheck the version.
-    pub(crate) fn prepare_analysis(
-        &self,
-        mut input: Value,
-    ) -> Result<super::processing::Save<'_>> {
+    pub(crate) fn prepare_analysis(&self, mut input: Value) -> Result<super::processing::Save<'_>> {
         // Legacy automatic requests use exactly the same safeguards and ticket as fine.
         if input["op"] == "fine" || (input["op"] == "analyze" && input["automatic"] == true) {
             input["op"] = "fine".into();

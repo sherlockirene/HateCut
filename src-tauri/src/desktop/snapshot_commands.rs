@@ -7,17 +7,32 @@ use std::path::PathBuf;
 #[serde(rename_all = "snake_case", rename_all_fields = "camelCase", tag = "op")]
 pub enum Action {
     List,
-    Create { name: String },
-    Restore { id: i64, revision: u64, change: Option<u64> },
-    Rename { id: i64, name: String },
-    Delete { id: i64 },
+    Create {
+        name: String,
+    },
+    Restore {
+        id: i64,
+        revision: u64,
+        change: Option<u64>,
+    },
+    Rename {
+        id: i64,
+        name: String,
+    },
+    Delete {
+        id: i64,
+    },
 }
 
 pub(crate) fn apply(store: &Store, action: Action) -> Result<Value> {
     Ok(match action {
         Action::List => serde_json::to_value(store.snapshot_list()?)?,
         Action::Create { name } => serde_json::to_value(store.snapshot_create(&name)?)?,
-        Action::Restore { id, revision, change } => {
+        Action::Restore {
+            id,
+            revision,
+            change,
+        } => {
             let result = store.snapshot_restore_checked(id, revision, change)?;
             json!({"revision":result.revision,"change":result.change})
         }

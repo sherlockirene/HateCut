@@ -462,9 +462,25 @@ fn explicit_alignment_after_quick_import_is_idempotent() {
     CREATE TABLE import_plan(id INTEGER PRIMARY KEY,data TEXT NOT NULL,phase TEXT NOT NULL,expected INTEGER NOT NULL);
     INSERT INTO import_plan VALUES(1,'{"transcribe":true,"punctuate":false,"align":false,"fillers":false,"repeats":false,"pauses":false,"enhance":false}','done',1);"#).unwrap();
     p.run(&["speech", "prepare"]);
-    assert_eq!(db.query_row("SELECT count(*) FROM speech_chunks WHERE status='queued'", [], |r|r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM speech_chunks WHERE status='queued'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
     p.run(&["speech", "supplement"]);
-    assert_eq!(db.query_row("SELECT count(*) FROM speech_chunks WHERE status='queued' AND cues!='[]'", [], |r|r.get::<_, i64>(0)).unwrap(), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM speech_chunks WHERE status='queued' AND cues!='[]'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
     for _ in 0..2 {
         p.run(&["speech", "align", "--asset", "asset-1", "--stream", "0"]);
     }

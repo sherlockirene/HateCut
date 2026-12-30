@@ -10,7 +10,7 @@ use cache_files::reclaim_blocks;
 #[cfg(test)]
 pub(crate) use cache_files::size;
 pub(crate) use cache_files::{
-    Usage, ReclaimOnIdle, budget_guard, clear, generated_cache_file, reclaim_audio, usage,
+    ReclaimOnIdle, Usage, budget_guard, clear, generated_cache_file, reclaim_audio, usage,
 };
 use cache_files::{cache_file, cached_prefix, io_error, lock_file, maintain_block_budget};
 pub(crate) use coverage::{ready_for, ready_ranges, window_peaks};

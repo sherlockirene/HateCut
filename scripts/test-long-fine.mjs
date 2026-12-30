@@ -45,7 +45,18 @@ try {
   const database = existsSync(source+"-wal") ? resolve(source) : pathToFileURL(source).href+"?immutable=1";
   execFileSync("sqlite3", ["-readonly", database, ".backup verify.podedit"], {cwd:dir});
   const initial=records();
-  const plan=run("speech","plan");
+  let plan=run("speech","plan");
+  const legacy=plan.phase==="legacy" && process.env.HATECUT_TEST_LEGACY==="1";
+  if (legacy) {
+    const before=doc();
+    const fine=input("suggestions",{op:"analyze",automatic:true,revision:before.revision,
+      change:before.change,enhance:true,fillers:true,repeats:true,pauses:true,cleanup:"balanced"});
+    assert.equal(fine.ticket,input("suggestions",{op:"fine_status"}).ticket);
+    assert.equal(fine.enhancement,"active");
+    assert.equal(records(),initial);
+    verifyKept(before,doc());
+    plan={phase:fine.phase,fine};
+  }
   assert.equal(plan.phase,"done");
   assert(plan.fine.appliedCount>0);
   const a=doc();
@@ -97,6 +108,20 @@ try {
   assert(original.timeline.sampleCount>a.timeline.sampleCount);
   verifyKept(original,a);
   assert.equal(input("suggestions",{op:"fine_status"}).phase,"idle");
+  if (legacy) {
+    // Replay identical input via the current endpoint, not the legacy alias.
+    const replay=input("suggestions",{op:"fine",revision:original.revision,change:original.change,
+      enhance:true,fillers:true,repeats:true,pauses:true,cleanup:"balanced"});
+    assert.equal(replay.appliedCount,plan.fine.appliedCount);
+    assert.equal(replay.savedMs,plan.fine.savedMs);
+    assert.equal(replay.enhancement,"active");
+    assert.equal(replay.modelInferences,0);
+    assert(replay.modelCacheHits>0);
+    const compared=doc();
+    assert.deepEqual(compared.words.map(key),a.words.map(key));
+    assert.equal(compared.timeline.sampleCount,a.timeline.sampleCount);
+    console.log("相同输入回放",replay.modelCacheHits,"次模型缓存命中");
+  }
   console.log(JSON.stringify({initial:plan.fine,repeat,original:original.words.length,
     kept:a.words.length,frames:a.timeline.sampleCount,restored:recovered.length,traces:a.editTraces.length}));
 } finally {

@@ -594,7 +594,12 @@ impl Store {
         self.snapshot_restore_checked(id, revision, None)
     }
 
-    pub fn snapshot_restore_checked(&self, id: i64, revision: u64, change: Option<u64>) -> Result<Snapshot> {
+    pub fn snapshot_restore_checked(
+        &self,
+        id: i64,
+        revision: u64,
+        change: Option<u64>,
+    ) -> Result<Snapshot> {
         let mut db = self.connect(false)?;
         let read = db.transaction()?;
         let parts = load(&read, id)?;
@@ -722,8 +727,16 @@ fn restoring_version_clears_previous_fine_receipt() {
         })
         .unwrap();
     let current = store.snapshot().unwrap();
-    assert!(store.snapshot_restore_checked(first.id, current.revision, Some(current.change+1)).is_err());
-    assert_eq!(db.query_row("SELECT count(*) FROM fine_task", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    assert!(
+        store
+            .snapshot_restore_checked(first.id, current.revision, Some(current.change + 1))
+            .is_err()
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM fine_task", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
     store
         .snapshot_restore(first.id, store.snapshot().unwrap().revision)
         .unwrap();

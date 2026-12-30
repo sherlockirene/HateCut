@@ -367,17 +367,18 @@ impl Transfer<'_> {
             "--max-filesize",
             &transport_limit.to_string(),
         ]);
-        let (url, auth) = if self.id != "cleanup" && !cfg!(windows) && github::component_source(base) {
-            if self.id == "media" {
-                return Err(Error::new(
-                    "COMPONENT_SOURCE",
-                    "此版本仅提供内置基础音频工具。",
-                ));
-            }
-            github::component_asset(name)?
-        } else {
-            (format!("{base}/{name}"), None)
-        };
+        let (url, auth) =
+            if self.id != "cleanup" && !cfg!(windows) && github::component_source(base) {
+                if self.id == "media" {
+                    return Err(Error::new(
+                        "COMPONENT_SOURCE",
+                        "此版本仅提供内置基础音频工具。",
+                    ));
+                }
+                github::component_asset(name)?
+            } else {
+                (format!("{base}/{name}"), None)
+            };
         if auth.is_some() {
             cmd.args([
                 "--header",

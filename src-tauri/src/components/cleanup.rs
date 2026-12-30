@@ -1,6 +1,6 @@
 //! Optional, data-only BERT component. Never part of speech setup or upgrades.
 use super::*;
-use crate::storage::{check, Stamp};
+use crate::storage::{Stamp, check};
 use std::sync::Mutex;
 const SLOT: &str = "cleanup";
 static VERIFIED: Mutex<Option<Vec<Stamp>>> = Mutex::new(None);
@@ -38,12 +38,14 @@ fn valid(dir: &Path) -> Result<bool> {
         }
         files.push(Stamp::ordinary(&path)?);
     }
-    let mut previous = VERIFIED.lock().map_err(|_|invalid())?;
+    let mut previous = VERIFIED.lock().map_err(|_| invalid())?;
     if previous.as_ref() == Some(&files) {
         return Ok(true);
     }
     for (stamp, (_, _, _, hash)) in files.iter().zip(FILES) {
-        if digest(&stamp.path)? != hash {return Ok(false);}
+        if digest(&stamp.path)? != hash {
+            return Ok(false);
+        }
         stamp.verify()?;
     }
     *previous = Some(files);
@@ -54,9 +56,11 @@ fn asset(name: &str) -> String {
 }
 
 fn partial(dir: &Path, name: &str) -> Result<PathBuf> {
-    let file = dir.join(format!("{}.part",asset(name)));
+    let file = dir.join(format!("{}.part", asset(name)));
     check(&file)?;
-    if file.exists() { Stamp::ordinary(&file)?; }
+    if file.exists() {
+        Stamp::ordinary(&file)?;
+    }
     Ok(file)
 }
 
@@ -87,8 +91,14 @@ pub(crate) fn acquire() -> Result<(File, PathBuf)> {
 }
 fn install(dir: &Path, input: Option<&str>) -> Result<()> {
     let tmp = tempfile::tempdir_in(dir).map_err(io)?;
-    let mut transfer = Transfer { dir, id:SLOT, source:github::SPEECH_DEPENDENCIES, done:0,
-        total: FILES.iter().map(|f| f.2).sum(), batch:false };
+    let mut transfer = Transfer {
+        dir,
+        id: SLOT,
+        source: github::SPEECH_DEPENDENCIES,
+        done: 0,
+        total: FILES.iter().map(|f| f.2).sum(),
+        batch: false,
+    };
     let fallback = format!("{BASE}/{VERSION}");
     for (name, remote, bytes, _) in FILES {
         let dest = tmp.path().join(name);
@@ -104,7 +114,9 @@ fn install(dir: &Path, input: Option<&str>) -> Result<()> {
             transfer.source = github::SPEECH_DEPENDENCIES;
             transfer.progress(size(&file))?;
             if let Err(error) = transfer.fetch(&asset(name), &file, bytes, true) {
-                if error.code != "COMPONENT_SOURCE" { return Err(error); }
+                if error.code != "COMPONENT_SOURCE" {
+                    return Err(error);
+                }
                 transfer.source = &fallback;
                 transfer.fetch(remote, &file, bytes, true)?;
             }
@@ -120,7 +132,9 @@ fn install(dir: &Path, input: Option<&str>) -> Result<()> {
     if !valid(tmp.path())? {
         if input.is_none() {
             for (name, ..) in FILES {
-                if let Ok(file) = partial(dir, name) { let _ = fs::remove_file(file); }
+                if let Ok(file) = partial(dir, name) {
+                    let _ = fs::remove_file(file);
+                }
             }
         }
         return Err(Error::new(
@@ -165,8 +179,13 @@ pub(super) fn action(op: &str, input: Option<&str>) -> Result<Value> {
     let progress = dir.join("cleanup.progress");
     if op == "progress" && input.is_none() {
         check(&progress)?;
-        if size(&progress)>4096 {return Err(invalid());}
-        return Ok(fs::read(progress).ok().and_then(|v|serde_json::from_slice(&v).ok()).unwrap_or(Value::Null));
+        if size(&progress) > 4096 {
+            return Err(invalid());
+        }
+        return Ok(fs::read(progress)
+            .ok()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+            .unwrap_or(Value::Null));
     }
     let _guard = lock(&dir)?;
     match op {
@@ -181,7 +200,9 @@ pub(super) fn action(op: &str, input: Option<&str>) -> Result<Value> {
     }
     if op != "inspect" {
         for (name, ..) in FILES {
-            if let Ok(file) = partial(&dir, name) {let _ = fs::remove_file(file);}
+            if let Ok(file) = partial(&dir, name) {
+                let _ = fs::remove_file(file);
+            }
         }
     }
     Ok(
@@ -195,10 +216,10 @@ fn damaged_payload_does_not_replace_existing_files() {
     let root = tmp.path().canonicalize().unwrap();
     assert_eq!(asset("cleanup.onnx"), "cleanup-llmlingua2-v4-cleanup.onnx");
     let interrupted = partial(&root, "cleanup.onnx").unwrap();
-    fs::write(&interrupted,b"partial").unwrap();
+    fs::write(&interrupted, b"partial").unwrap();
     let marker = Stamp::ordinary(&interrupted).unwrap();
     fs::rename(&interrupted, root.join("old")).unwrap();
-    fs::write(&interrupted,b"changed").unwrap();
+    fs::write(&interrupted, b"changed").unwrap();
     assert!(marker.verify().is_err());
     let active = root.join(VERSION);
     fs::create_dir(&active).unwrap();

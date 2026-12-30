@@ -47,6 +47,9 @@ jobs:
         run: >-
           pnpm exec vitest run src/platform/hostCapabilities.test.ts src/platform/componentUpdateFlow.test.tsx
           src/platform/remoteMedia.test.ts src/platform/browserPlayback.test.ts
+          src/features/projects/import/processingPlan.test.ts src/platform/editorSupportFlow.test.tsx
+          src/features/projects/recent/useProcessingProgress.test.tsx
+          src/features/editor/sessions/versionHistory.test.ts src/features/editor/sessions/versionMap.test.ts
           src/features/editor/useEditorShortcuts.test.tsx src/platform/recentProjects.test.tsx
           src/features/projects/ProjectHome.test.tsx src/features/projects/storage/StorageDialog.test.tsx
           src/features/manuscript/speech/SpeechProgress.test.tsx src/features/manuscript/traces/DeletedAudio.test.tsx
@@ -188,7 +191,9 @@ jobs:
           --nocapture --test-threads=1
       - name: Verify Windows project recovery boundaries, cache cleanup and locked files
         run: >-
-          cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- windows_project_cache_requires_preview project::deletion:: --test-threads=1
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --features tauri/custom-protocol --lib -- windows_project_cache_requires_preview project::deletion::
+          project::suggestions::direct:: project::processing:: restoring_version_clears_previous_fine_receipt
+          idle_sweep_waits_for_readers components::cleanup:: --test-threads=1
       - name: Import tracks, edit subtitles, preview, export WAV, undo and relink
         if: ${{ !cancelled() && steps.media.outcome == 'success' }}
         timeout-minutes: 15

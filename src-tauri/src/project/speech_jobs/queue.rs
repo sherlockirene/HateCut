@@ -72,7 +72,11 @@ impl Store {
         let punctuation = plan.is_none_or(|p| p.punctuate)
             && Profiles::load().is_ok_and(|p| p.punctuate.is_some());
         for (asset, stream) in targets {
-            let request = if explicit {Request::Supplement} else {Request::Prepare};
+            let request = if explicit {
+                Request::Supplement
+            } else {
+                Request::Prepare
+            };
             if let Err(error) = self.enqueue_speech(asset, stream, request).and_then(|()| {
                 if punctuation {
                     self.queue_punctuation(asset, stream, false)

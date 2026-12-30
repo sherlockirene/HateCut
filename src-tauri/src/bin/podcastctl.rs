@@ -168,7 +168,10 @@ fn unknown_command() -> Error {
 fn run(args: Args) -> Result<Value> {
     let action = (args.command.as_str(), args.subcommand.as_str());
     if args.flags.contains_key("--base-change") && action != ("snapshot", "restore") {
-        return Err(Error::new("INVALID_ARGUMENT", "--base-change 仅用于 snapshot restore。"));
+        return Err(Error::new(
+            "INVALID_ARGUMENT",
+            "--base-change 仅用于 snapshot restore。",
+        ));
     }
     if args.flags.contains_key("--processing") && action != ("project", "from-audio") {
         return Err(Error::new(
@@ -376,7 +379,14 @@ fn run(args: Args) -> Result<Value> {
             serde_json::to_value(store.snapshot_create(args.required("--text")?)?)?
         }
         ("snapshot", "restore") => serde_json::to_value(
-            store.snapshot_restore_checked(args.number("--id")? as i64, args.number("--base-revision")?, args.flags.get("--base-change").map(|_|args.number("--base-change")).transpose()?)?,
+            store.snapshot_restore_checked(
+                args.number("--id")? as i64,
+                args.number("--base-revision")?,
+                args.flags
+                    .get("--base-change")
+                    .map(|_| args.number("--base-change"))
+                    .transpose()?,
+            )?,
         )?,
         ("snapshot", "rename") => {
             let id = args.number("--id")? as i64;
