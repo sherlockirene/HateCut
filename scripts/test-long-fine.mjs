@@ -42,6 +42,36 @@ function quoteFor(words) {
   throw Error("No aligned sequence");
 }
 // Also exercise partially transcribed projects without dispatching new speech jobs.
+// Run on a single backup so CLI builds see identical revisions, including
+// historical occurrence ids. Never include source text in diagnostics.
+function compareBuilds(baseline) {
+  const read = executable => {
+    const started = performance.now();
+    const reply = execFileSync(executable, ["--project",path,"timeline","document"],
+      { timeout: 180000, maxBuffer: 256e6, stdio: ["ignore","pipe","pipe"] });
+    const elapsed = Math.round(performance.now() - started);
+    return { value: JSON.parse(reply).result, elapsed };
+  };
+  function compare() {
+    const old = read(baseline), current = read(cli);
+    assert(old.value && current.value);
+    for (const key of new Set([...Object.keys(old.value), ...Object.keys(current.value)])) {
+      assert(JSON.stringify(old.value[key]) === JSON.stringify(current.value[key]), key + " differs");
+    }
+    console.log("正文对照 ms", old.elapsed, current.elapsed, "痕迹数", current.value.editTraces.length);
+    return current.value;
+  }
+  let current = compare();
+  const ids = (process.env.HATECUT_COMPARE_SNAPSHOTS ?? "").split(",").filter(Boolean);
+  for (const id of ids) {
+    assert(/^\d+$/.test(id));
+    run("snapshot","restore","--id",id,"--base-revision",String(current.revision),
+      "--base-change",String(current.change));
+    current = compare();
+  }
+  assert.equal(sql("PRAGMA quick_check"),"ok");
+}
+
 function verifyHistory() {
   const before = doc(), initial = records();
   const point = run("snapshot","create","--text","验收起点");
@@ -89,7 +119,8 @@ function verifyHistory() {
 try {
   const database = existsSync(source+"-wal") ? resolve(source) : pathToFileURL(source).href+"?immutable=1";
   execFileSync("sqlite3", ["-readonly", database, ".backup verify.podedit"], {cwd:dir});
-  if (process.env.HATECUT_HISTORY_ONLY==="1") verifyHistory();
+  if (process.env.HATECUT_COMPARE_CLI) compareBuilds(process.env.HATECUT_COMPARE_CLI);
+  else if (process.env.HATECUT_HISTORY_ONLY==="1") verifyHistory();
   else verifyFine();
 } finally {
   rmSync(dir,{recursive:true,force:true});
