@@ -271,7 +271,7 @@ export default function ProjectHome({ projects, creating = false, capture, loadi
       {loading && !projects.length && <p className="project-empty" role="status">正在读取本地项目…</p>}
       <RecentProjectsView progress={progress} projects={projects} canTrash={host?.trash} canClearCache={host?.storageCleanup} dateId={dateId} busy={busy} loading={loading}
         menu={menu} renameId={rename?.id} nameValue={nameValue}
-        onOpen={id => void act(() => onOpen(id))} onAction={(id, action) => void act(() => onManage(id, action))}
+        onOpen={id => void act(() => onOpen(id))} onAction={(id, action, value) => void act(() => onManage(id, action, value))}
         onConfirmAction={(project, action) => void requestConfirmation(project, action)} onToggleMenu={(key, button) => {
           projectMenuButton.current = button;
           setMenu(menu === key ? undefined : key);

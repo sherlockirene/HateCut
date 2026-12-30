@@ -100,6 +100,11 @@ pub async fn project_probe(input: PathBuf) -> Result<MediaInfo> {
 }
 
 #[tauri::command]
+pub async fn project_cache_budget(path: PathBuf, mib: u32) -> Result<u64> {
+    task(move || Store::open(&path)?.set_cache_budget(mib)).await
+}
+
+#[tauri::command]
 pub async fn project_files(path: PathBuf) -> Result<serde_json::Value> {
     task(move || {
         let info = Store::open(&path)?.project_files()?;

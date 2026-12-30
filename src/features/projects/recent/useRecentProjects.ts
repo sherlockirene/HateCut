@@ -38,7 +38,7 @@ export function useRecentProjects(desktop: boolean) {
     const sizes = new Map(usage);
     setProjects(items.map((item) => {
       const info = sizes.get(item.id);
-      return { ...item, cacheBytes: info?.cacheBytes, cacheAvailable: info?.cacheAvailable, retainPlayback: info?.retainPlayback, storageId: info?.storageId, name: info?.title || item.name };
+      return { ...item, cacheUsage: info?.cacheUsage, cacheLimit: info?.cacheLimit, cacheBytes: info?.cacheBytes, cacheAvailable: info?.cacheAvailable, retainPlayback: info?.retainPlayback, storageId: info?.storageId, name: info?.title || item.name };
     }));
     sizesLoaded();
     setLoading(false);

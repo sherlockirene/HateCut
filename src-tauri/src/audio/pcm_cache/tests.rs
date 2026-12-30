@@ -237,3 +237,45 @@ fn pcm_cache_open_does_not_follow_a_cache_or_lock_symlink() {
     assert_eq!(lock_file(&link).unwrap_err().code, "PCM_CACHE_IO");
     assert_eq!(std::fs::read(&target).unwrap(), b"do not read or modify");
 }
+
+#[test]
+fn combined_budget_counts_old_prefixes_and_preserves_unrelated_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = "c".repeat(64);
+    for suffix in [".f32le", "-1.f32le", ".peaks", ".wav"] {
+        std::fs::write(dir.path().join(format!("{key}{suffix}")), [0; 8]).unwrap();
+    }
+    let fresh = dir.path().join(format!("{key}-1.f32le"));
+    super::cache_files::reclaim_audio(dir.path(), 8, &fresh).unwrap();
+    assert!(fresh.exists());
+    assert!(!dir.path().join(format!("{key}.f32le")).exists());
+    assert!(dir.path().join(format!("{key}.wav")).exists());
+    assert_eq!(super::cache_files::usage(dir.path()).unwrap().peaks, 8);
+}
+
+#[test]
+fn idle_sweep_waits_for_readers_then_reclaims_legacy_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::live::Store::create_with_cache(
+        tmp.path(),
+        "旧解码",
+        vec![],
+        false,
+        false,
+        Some(512),
+    )
+    .unwrap();
+    let root = directory(&db);
+    std::fs::create_dir_all(&root).unwrap();
+    let prefix = root.join(format!("{}.f32le", "d".repeat(64)));
+    File::create(&prefix).unwrap().set_len(513 << 20).unwrap();
+    assert!(super::cache_files::transient_prefix(&root, 513 << 20));
+    let guard = lock_file(&root.join("guard")).unwrap();
+    let active = lock_file(&root.join("guard")).unwrap();
+    active.lock_shared().unwrap();
+    super::cache_files::reconcile_idle(&root, &guard).unwrap();
+    assert!(prefix.exists());
+    drop(active);
+    super::cache_files::reconcile_idle(&root, &guard).unwrap();
+    assert!(!prefix.exists());
+}

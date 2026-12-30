@@ -28,12 +28,17 @@ export async function deleteDesktopProject(path: string, token?: string) {
 }
 
 type RecentProjectInfo = {
+  cacheUsage?: { pcm: number; peaks: number; other: number }; cacheLimit?: number | null;
   cacheBytes: number;
   cacheAvailable: boolean;
   retainPlayback: boolean;
   storageId?: string | null;
   title: string | null;
 };
+
+export function setProjectCacheBudget(path: string, mib: number) {
+  return invoke<number>("project_cache_budget", { path, mib });
+}
 
 export function readRecentProjectInfo(path: string) {
   return invoke<RecentProjectInfo>("project_files", { path });

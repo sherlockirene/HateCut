@@ -31,6 +31,8 @@ pub struct ProjectFiles {
     pub title: Option<String>,
     pub cache_path: PathBuf,
     pub cache_bytes: u64,
+    pub cache_usage: pcm_cache::Usage,
+    pub cache_limit: Option<u64>,
     pub cache_available: bool,
     pub retain_playback: bool,
     pub missing_media: Vec<PathBuf>,
@@ -207,9 +209,12 @@ impl Store {
         } else {
             None
         };
+        let cache_usage = pcm_cache::usage(&cache_path)?;
         Ok(ProjectFiles {
             title,
-            cache_bytes: pcm_cache::size(&cache_path)?,
+            cache_bytes: cache_usage.total(),
+            cache_usage,
+            cache_limit: super::retention::block_budget(&cache_path)?,
             cache_available: cache_path.is_dir(),
             retain_playback: self.retain_playback()?,
             cache_path,

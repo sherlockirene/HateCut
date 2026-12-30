@@ -1,19 +1,24 @@
 import { projectType } from "../../../shared/product";
 import {
-  chooseDesktopProjectCopy, chooseDesktopProjectFolder, clearDesktopProjectCache, deleteDesktopProject,
+  setProjectCacheBudget, chooseDesktopProjectCopy, chooseDesktopProjectFolder, clearDesktopProjectCache, deleteDesktopProject,
   packageDesktopProject, renameDesktopProject, revealDesktopProject, saveDesktopProjectCopy,
 } from "../../../platform/nativeProjects";
 import { clearProjectCache, deleteProject, readProject } from "../../../platform/projects";
 import { formatCacheBytes, projectName } from "../projectFiles";
 import { readRecentProjects, recentKey, rememberRecentSource, sourcePrefix } from "./recentProjects";
 
-export type ProjectAction = "clear" | "reveal-cache" | "reveal" | "save-as" | "rename" | "remove" | "delete" | "pack";
+export type ProjectAction = "budget" | "clear" | "reveal-cache" | "reveal" | "save-as" | "rename" | "remove" | "delete" | "pack";
 
 export async function manageRecentProject(desktop: boolean, loadProjects: () => Promise<void>,
   id: string, action: ProjectAction, value?: string) {
   if (id.startsWith(sourcePrefix)) {
     const path = id.slice(sourcePrefix.length);
     const name = readRecentProjects().find((project) => project.id === id)?.name ?? projectName(path);
+    if (action === "budget") {
+      const limit = await setProjectCacheBudget(path, Number(value));
+      await loadProjects();
+      return `按需缓存已调整为 ${formatCacheBytes(limit)}`;
+    }
     if (action === "clear") {
       const released = await clearDesktopProjectCache(path);
       await loadProjects();

@@ -144,6 +144,7 @@ beforeEach(() => {
     if (name === "project_take_open") return replies.pendingOpen();
     if (name === "project_take_prepared") return readyFromAgent.splice(0);
     if (name === "project_start_prepared" || name === "project_report_prepared") return;
+    if (name === "project_cache_budget") return 536870912;
     if (name === "wave_clear_cache") return 1024;
     if (name === "project_relink") return replies.relink();
     if (name === "project_probe") return replies.probe();
@@ -826,4 +827,15 @@ it("跟随阅读位置默认关闭，可以独立开启", async () => {
   await act(async () => currentHome().updates?.change(false));
   expect(currentHome().updates?.enabled).toBe(false);
   expect(currentHome().follow?.enabled).toBe(true);
+});
+
+it("调整项目缓存上限后重新读取音频与波形占用", async () => {
+  const project = linked(fileA, "缓存");
+  replies.projectFiles = () => ({ ...info("缓存", 1032), cacheUsage: { pcm: 1024, peaks: 8, other: 0 },
+    cacheLimit: calls("project_cache_budget").length ? 536870912 : 2147483648 });
+  setRecent(project);
+  await openHome();
+  await act(async () => { await currentHome().onManage(project.id, "budget", "512"); });
+  expect(calls("project_cache_budget")).toEqual([{ path: fileA, mib: 512 }]);
+  expect(currentHome().projects[0]).toMatchObject({cacheLimit:536870912,cacheUsage:{pcm:1024,peaks:8}});
 });

@@ -131,6 +131,35 @@ impl Drop for Active<'_> {
     }
 }
 impl Store {
+    pub fn set_cache_budget(&self, mib: u32) -> Result<u64> {
+        let limit = u64::from(budget_mib(Some(mib))?) * 1024 * 1024;
+        let root = pcm_cache::directory(&self.0);
+        let guard = pcm_cache::budget_guard(&root)?;
+        let mut db = self.connect(false)?;
+        let tx = db.transaction()?;
+        if enabled(&tx)? {
+            return Err(Error::new(
+                "PCM_CACHE_RETAINED",
+                "请先清空全量缓存，再设置按需容量。",
+            ));
+        }
+        if !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='playback_block_budget')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            tx.execute_batch(BUDGET_SCHEMA)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO playback_block_budget VALUES(1,?1)",
+            [mib],
+        )?;
+        if guard.is_some() {
+            pcm_cache::reclaim_audio(&root, limit, Path::new(""))?;
+        }
+        tx.commit()?;
+        Ok(limit)
+    }
     pub(crate) fn retain_playback(&self) -> Result<bool> {
         enabled(&self.connect(false)?)
     }

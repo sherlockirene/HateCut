@@ -194,6 +194,7 @@ pub fn run() {
             project_commands::project_audio,
             project_commands::project_probe,
             project_commands::project_files,
+            project_commands::project_cache_budget,
             project_commands::project_save_as,
             project_commands::project_create_in,
             project_commands::intro_demo_available,

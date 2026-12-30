@@ -66,14 +66,14 @@ impl Args {
                 | "--no-speech" => {
                     flags.insert(item, "true".into());
                 }
-                "--mode" | "--pipeline-matrix" | "--backend" | "--pairs" | "--project-id"
-                | "--project" | "--input" | "--preset" | "--intent" | "--base-revision"
-                | "--offset" | "--limit" | "--max-chars" | "--primary-stream" | "--asset"
-                | "--stream" | "--start-us" | "--end-us" | "--before-us" | "--output"
-                | "--keep-streams" | "--word" | "--cursor" | "--section" | "--mark"
-                | "--emotion" | "--type" | "--origin" | "--text" | "--apply-plan"
-                | "--operation-id" | "--after" | "--id" | "--cue" | "--stage" | "--state"
-                | "--thread" | "--name" | "--processing" => {
+                "--mib" | "--mode" | "--pipeline-matrix" | "--backend" | "--pairs"
+                | "--project-id" | "--project" | "--input" | "--preset" | "--intent"
+                | "--base-revision" | "--offset" | "--limit" | "--max-chars"
+                | "--primary-stream" | "--asset" | "--stream" | "--start-us" | "--end-us"
+                | "--before-us" | "--output" | "--keep-streams" | "--word" | "--cursor"
+                | "--section" | "--mark" | "--emotion" | "--type" | "--origin" | "--text"
+                | "--apply-plan" | "--operation-id" | "--after" | "--id" | "--cue" | "--stage"
+                | "--state" | "--thread" | "--name" | "--processing" => {
                     let value = items
                         .next()
                         .filter(|value| !value.starts_with("--"))
@@ -507,6 +507,9 @@ fn run(args: Args) -> Result<Value> {
                 .then(|| args.stream("--stream"))
                 .transpose()?;
             serde_json::to_value(store.wave_prepare(args.required("--asset")?, stream)?)?
+        }
+        ("wave", "cache-budget") => {
+            json!({"cacheLimit":store.set_cache_budget(args.required("--mib")?.parse().map_err(|_|Error::new("ARGUMENT_INVALID","请指定 MiB 容量。"))?)?})
         }
         ("wave", "clear-cache") => json!({"removedBytes": store.wave_clear_cache()?}),
         ("wave", "cache-read") => {

@@ -7,8 +7,12 @@ mod coverage;
 mod flight;
 #[cfg(test)]
 use cache_files::reclaim_blocks;
+#[cfg(test)]
+pub(crate) use cache_files::size;
+pub(crate) use cache_files::{
+    Usage, budget_guard, clear, generated_cache_file, reclaim_audio, usage,
+};
 use cache_files::{cache_file, cached_prefix, io_error, lock_file, maintain_block_budget};
-pub(crate) use cache_files::{clear, generated_cache_file, size};
 pub(crate) use coverage::{ready_for, ready_ranges, window_peaks};
 #[cfg(test)]
 mod lanes;
@@ -174,6 +178,7 @@ pub(crate) fn open(
     let path = root.join(format!("{key}.f32le"));
     std::fs::create_dir_all(root).map_err(io_error)?;
     let project_guard = lock_file(&root.join("guard"))?;
+    cache_files::reconcile_idle(root, &project_guard)?;
     project_guard.lock_shared().map_err(io_error)?;
     let result = |file, sample_count, cache_hit| {
         (
@@ -221,6 +226,9 @@ pub(crate) fn open(
             "PCM_CACHE_IO",
             "解码结果的采样数与工程时钟不一致。",
         ));
+    }
+    if cache_files::transient_prefix(root, frames * FRAME_BYTES) {
+        return Ok(result(output.into_file(), frames, false));
     }
     let file = output
         .persist(path)
@@ -530,6 +538,9 @@ impl<'a> StreamingPcm<'a> {
         let path = root.join(format!("{key}.f32le"));
         std::fs::create_dir_all(root).map_err(io_error)?;
         let guard = lock_file(&root.join("guard"))?;
+        if !speculative {
+            cache_files::reconcile_idle(root, &guard)?;
+        }
         if speculative {
             guard
                 .try_lock_shared()
@@ -922,6 +933,11 @@ impl<'a> StreamingPcm<'a> {
                 "PCM_CACHE_IO",
                 "解码结果的采样数与工程时钟不一致。",
             ));
+        }
+        if cache_files::transient_prefix(self.root, self.source_end * FRAME_BYTES) {
+            self.cached = Some((decoder.output.reopen().map_err(io_error)?, self.source_end));
+            self.decoder.take();
+            return Ok(());
         }
         // Rename while the source writer lock is held. Keep a new read handle
         // so this session reads the same file as subsequent sessions.

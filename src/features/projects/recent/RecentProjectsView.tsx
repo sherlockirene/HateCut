@@ -15,7 +15,7 @@ type Props = {
   renameId?: string;
   nameValue: string;
   onOpen(id: string): void;
-  onAction(id: string, action: ProjectAction): void;
+  onAction(id: string, action: ProjectAction, value?: string): void;
   onConfirmAction(project: ProjectEntry, action: "clear" | "delete"): void;
   onToggleMenu(key: string, button: HTMLButtonElement): void;
   onStartRename(project: ProjectEntry): void;
@@ -50,6 +50,23 @@ export function RecentProjectsView({ progress, projects, canTrash = true, canCle
           <button className="project-cache" disabled={busy} aria-label={`${name} 的缓存 ${formatCacheBytes(cacheBytes)}`} aria-expanded={menu === cache}
             onClick={event => onToggleMenu(cache, event.currentTarget)}><HardDrive size={13} aria-hidden />{formatCacheBytes(cacheBytes)}</button>
           {menu === cache && <div className="project-menu">
+            {project.cacheUsage && <div className="cache-summary">
+              <strong>项目缓存　{formatCacheBytes(cacheBytes)}</strong>
+              {project.cacheLimit && <progress aria-label="音频缓存占用" max={project.cacheLimit} value={Math.min(project.cacheUsage.pcm,project.cacheLimit)}/>}
+              <div>解码音频 <span>{formatCacheBytes(project.cacheUsage.pcm)}</span></div>
+              <div>波形 <span>{formatCacheBytes(project.cacheUsage.peaks)}</span></div>
+              {project.cacheUsage.other > 0 && <div>其他缓存 <span>{formatCacheBytes(project.cacheUsage.other)}</span></div>}
+              {project.retainPlayback ? <small>保留全部 · 清空后恢复按需缓存</small> :
+                project.cacheLimit && <label>按需音频上限
+                  <select value={project.cacheLimit / 1048576} disabled={busy || !canClearCache}
+                    onKeyDown={event=>{if(event.key!=="Escape")event.stopPropagation();}}
+                    onChange={event=>onAction(id,"budget",event.target.value)}>
+                    {[512,1024,2048,4096,8192,16384].map(mib=><option key={mib} value={mib}>{mib<1024?"512 MiB":mib/1024+" GiB"}</option>)}
+                  </select>
+                </label>}
+              {project.cacheLimit && project.cacheUsage.pcm>project.cacheLimit && <small>已超出预算，可清空后按需重建。</small>}
+              <small>降低上限会回收旧音频缓存。原素材和剪辑记录会保留。</small>
+            </div>}
             {linked && <button disabled={!project.cacheAvailable} onClick={() => action("reveal-cache")}>打开缓存位置</button>}
             {(!linked || canClearCache) && <button disabled={cacheBytes === 0 && !project.retainPlayback} onClick={() => onConfirmAction(project, "clear")}>清空缓存…</button>}
           </div>}

@@ -161,7 +161,11 @@ fn cache_files(root: &Path) -> Result<(bool, Vec<Stamp>)> {
                 files.push(Stamp::ordinary(&file)?);
             } else if !matches!(
                 name,
-                "guard" | "block-budget" | "background-waveform.lock" | "background-pcm.lock"
+                "guard"
+                    | "audio-budget"
+                    | "block-budget"
+                    | "background-waveform.lock"
+                    | "background-pcm.lock"
             ) || !fs::symlink_metadata(&file).map_err(io)?.is_file()
             {
                 known = false;
@@ -288,6 +292,7 @@ fn inventory(root: &Path, project: &Path, digest: &mut Sha256, live: bool) -> Re
                             "guard"
                                 | "background-waveform.lock"
                                 | "background-pcm.lock"
+                                | "audio-budget"
                                 | "block-budget"
                         )
                 })

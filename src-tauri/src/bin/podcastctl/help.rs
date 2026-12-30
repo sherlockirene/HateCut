@@ -99,6 +99,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   wave read --asset ID
   wave prepare --asset ID [--stream INDEX]
   wave cache-read --asset ID --base-revision N [--stream INDEX] [--source]
+  wave cache-budget --mib 512|1024|2048|4096|8192|16384
   wave clear-cache
   wave delete --asset ID --base-revision N --start-us N --end-us N
   wave move --asset ID --base-revision N --start-us N --end-us N --before-us N

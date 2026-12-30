@@ -315,3 +315,8 @@ dialog.storage-dialog summary { overflow-wrap: anywhere; }
   font-size: 12px;
   white-space: nowrap;
 }
+.cache-summary { width: min(214px, 54vw); padding: 12px; color: var(--text-primary); font-size: 13px; border-bottom: 1px solid var(--border-subtle); }
+.cache-summary progress { display: block; margin: 10px 0; width: 100%; height: 6px; accent-color: var(--accent-text); }
+.cache-summary div, .cache-summary label { display: flex; justify-content: space-between; align-items: center; margin-block: 6px; font-variant-numeric: tabular-nums; }
+.cache-summary select { font: inherit; color: inherit; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: 7px; padding: 5px; }
+.cache-summary small { display: block; white-space: normal; color: var(--text-muted); line-height: 1.5; }

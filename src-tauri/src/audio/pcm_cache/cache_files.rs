@@ -65,6 +65,14 @@ fn cache_stem(stem: &str) -> bool {
 }
 
 pub(super) fn reclaim_blocks(root: &Path, budget: u64, preserve: &Path) -> Result<()> {
+    sweep(root, budget, preserve, false)
+}
+
+pub(crate) fn reclaim_audio(root: &Path, budget: u64, preserve: &Path) -> Result<()> {
+    sweep(root, budget, preserve, true)
+}
+
+fn sweep(root: &Path, budget: u64, preserve: &Path, include_prefix: bool) -> Result<()> {
     let mut files = Vec::new();
     let mut bytes = 0_u64;
     for entry in root.read_dir().map_err(io_error)? {
@@ -73,7 +81,7 @@ pub(super) fn reclaim_blocks(root: &Path, budget: u64, preserve: &Path) -> Resul
         let Some(stem) = name.to_str().and_then(|name| name.strip_suffix(".f32le")) else {
             continue;
         };
-        if !stem.contains('-')
+        if (!include_prefix && !stem.contains('-'))
             || !cache_stem(stem)
             || !entry.file_type().map_err(io_error)?.is_file()
         {
@@ -122,6 +130,8 @@ pub(super) fn maintain_block_budget(root: &Path, published: &Path) -> Result<()>
     sweep.set_len(1).map_err(io_error)?;
     sweep.set_modified(SystemTime::now()).map_err(io_error)?;
     if let Some(limit) = crate::project::retention::block_budget(root)? {
+        // A decoder can still depend on a published prefix. During playback
+        // only sweep independent blocks. Reconcile prefixes with exclusive access.
         reclaim_blocks(root, limit, published)?;
     }
     Ok(())
@@ -133,22 +143,57 @@ pub(crate) fn generated_cache_file(name: &str) -> bool {
     }) || name.starts_with("decode-")
 }
 
-pub(crate) fn size(root: &Path) -> Result<u64> {
-    if !root.try_exists().map_err(io_error)? {
-        return Ok(0);
+#[derive(Default, serde::Serialize)]
+pub struct Usage {
+    pub pcm: u64,
+    pub peaks: u64,
+    pub other: u64,
+}
+impl Usage {
+    pub fn total(&self) -> u64 {
+        self.pcm + self.peaks + self.other
     }
-    let mut bytes = 0;
+}
+#[cfg(test)]
+pub(crate) fn size(root: &Path) -> Result<u64> {
+    Ok(usage(root)?.total())
+}
+pub(crate) fn usage(root: &Path) -> Result<Usage> {
+    if !root.try_exists().map_err(io_error)? {
+        return Ok(Usage::default());
+    }
+    if !root.symlink_metadata().map_err(io_error)?.is_dir() {
+        return Err(Error::new("PCM_CACHE_IO", "缓存目录不可用。"));
+    }
+    let mut bytes = Usage::default();
     for entry in root.read_dir().map_err(io_error)? {
         let entry = entry.map_err(io_error)?;
         if entry.file_type().map_err(io_error)?.is_file()
             && generated_cache_file(&entry.file_name().to_string_lossy())
         {
-            bytes += entry.metadata().map_err(io_error)?.len();
+            let size = entry.metadata().map_err(io_error)?.len();
+            match entry.path().extension().and_then(|v| v.to_str()) {
+                Some("f32le") => bytes.pcm += size,
+                Some("peaks") => bytes.peaks += size,
+                _ => bytes.other += size,
+            }
         }
     }
     Ok(bytes)
 }
 
+pub(crate) fn budget_guard(root: &Path) -> Result<Option<File>> {
+    if !root.try_exists().map_err(io_error)? {
+        return Ok(None);
+    }
+    if !root.symlink_metadata().map_err(io_error)?.is_dir() {
+        return Err(Error::new("PCM_CACHE_IO", "缓存目录不可用。"));
+    }
+    let file = lock_file(&root.join("guard"))?;
+    file.try_lock()
+        .map_err(|_| Error::new("PCM_CACHE_BUSY", "音频正在使用，请稍后调整。"))?;
+    Ok(Some(file))
+}
 pub(crate) fn clear(root: &Path) -> Result<u64> {
     if !root.try_exists().map_err(io_error)? {
         if !crate::project::retention::pinned(root) {
@@ -202,4 +247,36 @@ pub(super) fn cached_prefix(
         (bytes % FRAME_BYTES == 0 && complete_block && (required..=maximum).contains(&frames))
             .then_some((file, frames)),
     )
+}
+
+pub(super) fn reconcile_idle(root: &Path, guard: &File) -> Result<()> {
+    if crate::project::retention::database(root).is_none() || guard.try_lock().is_err() {
+        return Ok(());
+    }
+    let result = (|| {
+        let marker = lock_file(&root.join("audio-budget"))?;
+        if marker.metadata().map_err(io_error)?.len() != 0
+            && marker
+                .metadata()
+                .map_err(io_error)?
+                .modified()
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(30))
+        {
+            return Ok(());
+        }
+        if let Some(limit) = crate::project::retention::block_budget(root)? {
+            reclaim_audio(root, limit, Path::new(""))?;
+        }
+        marker.set_len(1).map_err(io_error)?;
+        marker.set_modified(SystemTime::now()).map_err(io_error)
+    })();
+    guard.unlock().map_err(io_error)?;
+    result
+}
+
+pub(super) fn transient_prefix(root: &Path, bytes: u64) -> bool {
+    bytes >= (512 << 20)
+        && matches!(crate::project::retention::block_budget(root), Ok(Some(limit)) if bytes>limit)
 }

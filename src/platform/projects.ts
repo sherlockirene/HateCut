@@ -2,7 +2,7 @@ import type { MediaCache } from "../features/projects/import/importMedia";
 import type { Draft } from "../features/editor/sessions/liveSync";
 import type { Mark } from "../features/manuscript/annotations/marks";
 
-export type ProjectEntry = { id: string; name: string; updated: number; linked?: boolean; storageId?: string | null; cacheBytes?: number; cacheAvailable?: boolean; retainPlayback?: boolean };
+export type ProjectEntry = { id: string; name: string; updated: number; linked?: boolean; storageId?: string | null; cacheUsage?: { pcm: number; peaks: number; other: number }; cacheLimit?: number | null; cacheBytes?: number; cacheAvailable?: boolean; retainPlayback?: boolean };
 export type SavedEdit = { history: Draft[]; revision: number; marks: Mark[] };
 
 type Subtitle = { name: string; file: Blob };

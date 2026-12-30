@@ -262,6 +262,7 @@ Windows 上，桌面与 CLI 优先使用各自可执行文件旁的 `PodcastMedi
 | `wave read --asset ID` | 返回当前版本、48 kHz 源轨采样帧映射、静音范围和撤销状态。 |
 | `wave prepare --asset ID [--stream INDEX]` | 将指定源轨准备到磁盘 PCM 缓存。默认主轨，返回 `streamIndex`、`sampleCount` 和 `cacheHit`。 |
 | `wave cache-read --asset ID --base-revision N [--stream INDEX] [--source]` | 返回该版本、采样率和当前试听的 `ready` 区间，坐标为 48 kHz 半开采样帧。默认剪后坐标，加 `--source` 查询原版。 |
+| `wave cache-budget --mib N` | 设置按需音频缓存预算（512、1024、2048、4096、8192 或 16384 MiB），回收超额解码文件。全量保留或忙碌时拒绝。返回字节数 cacheLimit。project files 提供 cacheUsage（pcm、peaks、other）与 cacheLimit，全量时为 null。 |
 | `wave clear-cache` | 清理该工程可重建的 PCM 并返回 `removedBytes`。缓存正在被读取或生成时返回 `PCM_CACHE_BUSY`，稍后可重试。 |
 | `wave delete --asset ID --base-revision N --start-us N --end-us N` | 波纹删除，所有关联音轨一起缩短。 |
 | `wave move --asset ID --base-revision N --start-us N --end-us N --before-us N` | 移动剪后时间轴上的一段音频，所有关联轨道一起移动。落点是移动前的剪后坐标，落在所选范围内时工程不变。可撤销。 |
