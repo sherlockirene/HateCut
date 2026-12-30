@@ -145,10 +145,12 @@ try {
       await cleanup.getByText("积极").tap();
       const style=page.getByLabel("精剪风格");
       const start=page.getByRole("button",{name:"开始精剪"});
-      await start.tap();
       await page.getByText(/未启用原生语音检测/).waitFor();
+      assert(await start.isDisabled());
+      assert(!calls.includes("fine"));
       assert(!calls.includes("list"));
-      await page.getByRole("button",{name:"调整后再剪"}).tap();
+      await page.getByRole("button",{name:"重新检查"}).tap();
+      await page.getByText(/未启用原生语音检测/).waitFor();
       assert.deepEqual(version(),initial);
       await style.selectOption("custom");
       await page.locator(".fine-edit input[type=number]").first().fill("200");

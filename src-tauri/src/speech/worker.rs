@@ -38,6 +38,37 @@ pub(crate) struct Profile {
 }
 
 impl Profile {
+    pub(crate) fn executable(&self) -> bool {
+        if self.missing {
+            return false;
+        }
+        let usable = |path: &std::path::Path| {
+            let Ok(meta) = path.metadata() else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o111 == 0 {
+                    return false;
+                }
+            }
+            meta.is_file()
+        };
+        if self.program.components().count() != 1 {
+            return usable(&self.program);
+        }
+        std::env::var_os("PATH").is_some_and(|paths| {
+            std::env::split_paths(&paths).any(|dir| {
+                let path = dir.join(&self.program);
+                usable(&path)
+                    || (cfg!(windows)
+                        && path.extension().is_none()
+                        && usable(&path.with_extension("exe")))
+            })
+        })
+    }
+
     pub(crate) fn input_limit_us(&self) -> u64 {
         let max = super::segmentation::MAX_INPUT;
         self.max_input_ms.unwrap_or(max / 1000).min(max / 1000) * 1000
@@ -45,6 +76,11 @@ impl Profile {
 }
 
 impl Profiles {
+    pub(crate) fn fine_ready(&self) -> bool {
+        self.managed_native()
+            && self.align.executable()
+            && self.vad.as_ref().is_some_and(Profile::executable)
+    }
     pub(crate) fn managed_native(&self) -> bool {
         self.native_route
             && self.transcribe.identity.is_some()
@@ -248,6 +284,12 @@ impl Worker {
             return Err(Error::new(
                 "SPEECH_CONFIG",
                 format!("本地语音组件暂不可用，{}。", profile.model),
+            ));
+        }
+        if !profile.executable() {
+            return Err(Error::new(
+                "SPEECH_CONFIG",
+                "语音程序不存在或不可执行。请在主机检查语音组件或自定义程序路径，然后重试失败片段。",
             ));
         }
         let _spawn = if crate::perf::scope::active() {
@@ -464,6 +506,16 @@ impl Drop for Worker {
 mod tests {
     use super::*;
 
+    #[test]
+    fn missing_configured_program_is_reported_before_spawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let p: Profile = serde_json::from_value(
+            serde_json::json!({"program":dir.path().join("missing"),"model":"test"}),
+        )
+        .unwrap();
+        assert!(!p.executable());
+        assert_eq!(Worker::start(&p).err().unwrap().code, "SPEECH_CONFIG");
+    }
     #[test]
     fn python_fingerprints_do_not_grant_native_capabilities() {
         let stage = serde_json::json!({"program":"python3","model":"custom"});

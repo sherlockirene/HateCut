@@ -300,3 +300,9 @@ test("quick transcripts can add missing stages without duplicating completed ali
   expect(render(false)).toContain("补标点");
   expect(render(true)).not.toContain("补做字级对齐");
 });
+
+test("paused partial transcript keeps coverage visible", () => {
+  const html = renderToStaticMarkup(<SpeechProgress jobs={[{...job, paused:true, running:0,
+    transcribedUs:3194701000, transcriptionTotalUs:18976366000}]} loading={false} hasMedia hasText />);
+  expect(html).toContain("已转写 16.8%");
+});

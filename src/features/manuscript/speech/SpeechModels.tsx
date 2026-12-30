@@ -14,6 +14,7 @@ function displayName(model: string) {
 export function SpeechModelStatus({ models }: { models: SpeechModels | null }) {
   const id = useId();
   const label = models ? displayName(models.transcribe) : "模型配置不可用";
+  if (models?.executable && !models.executable.transcribe) return <span className="speech-model-unavailable">转写程序不可用</span>;
   if (!models) return <span className="speech-model-unavailable">{label}</span>;
   return <>
     <button type="button" className="speech-model-toggle" popoverTarget={id}

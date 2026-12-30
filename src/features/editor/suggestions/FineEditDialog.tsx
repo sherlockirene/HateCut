@@ -41,6 +41,8 @@ type Props = {
 export default function FineEditDialog(props: Props) {
   const { path, revision, change = 0, smooth, host, refresh } = props;
   const dialog = useRef<HTMLDialogElement>(null);
+  const [check, setCheck] = useState<FineTask["readiness"]>();
+  const [checking, setChecking] = useState(false);
   const [review, external] = useState(false);
   const [job, update] = useState<FineTask>({phase:"idle"});
   const [error, fail] = useState("");
@@ -92,10 +94,21 @@ export default function FineEditDialog(props: Props) {
   function show() {
     props.stop();
     dialog.current?.showModal();
-    void read();
+    inspect();
+  }
+  function inspect() {
+    setChecking(true);
+    setCheck(undefined);
+    void fineStatus(path, true).then(result => {
+      if (!live.current) return;
+      setCheck(result.readiness);
+      disconnect(false);
+    }).catch(() => disconnect(true)).finally(() => {
+      if (live.current) { setChecking(false); void read(); }
+    });
   }
   async function start(settings: FineSettings) {
-    if (active || pending.current) return;
+    if (active || pending.current || checking || check?.vadReady === false) return;
     submit(true);
     pending.current = true;
     previous.current = known.current;
@@ -168,7 +181,17 @@ export default function FineEditDialog(props: Props) {
       </section>}
       <div hidden={active || finished}>
         {submitting && <small role="status">正在结束上一次任务…</small>}
-        <FineEditView disabled={offline || saving || submitting} analyze={settings => void start(settings)} />
+        {checking ? <small role="status">正在检查主机语音组件…</small> :
+          check && <small>{check.jobs.map(job => {
+            const total = job.transcriptionTotalUs ?? 0;
+            const done = job.transcribedUs ?? 0;
+            return total > done && <span key={job.assetId + ":" + job.stream}>
+              音轨 {job.stream} 已转写 {Math.floor(1000 * done / total) / 10}%，仅处理已有文稿。 </span>;
+          })}</small>}
+        {!checking && (offline || check?.vadReady === false) && <p role="alert">
+          {offline ? "无法检查主机。" : "未启用原生语音检测，请在主机检查语音组件。"}
+          <button onClick={inspect}>重新检查</button></p>}
+        <FineEditView modelReady={check?.enhancement} disabled={checking || check?.vadReady === false || offline || saving || submitting} analyze={settings => void start(settings)} />
         <details><summary>工程音频</summary>
           <label>剪口平滑<input name="smooth" type="checkbox" disabled={saving || offline} checked={smooth} onChange={() => void toggle()}/></label>
           <small>立即应用于试听和导出。剪口两侧各淡化 3 毫秒，可撤销。</small>

@@ -716,3 +716,6 @@ podcastctl --project talk.podedit speech plan
 `speech plan` 查询 phase、plan、jobs 和 fine。旧项目仅返回 legacy 阶段。off 表示不自动处理，speech 表示语音及后续精剪待完成，具体暂停、失败和精剪进度见 jobs 和 fine。done 表示已完成，edited、multitrack、stopped、missing、failed 分别表示编辑冲突、多轨限制、停止、缺少组件及精剪失败。沿用 speech run、pause、resume、retry-failed 和 document suggestions 的 fine_stop。完成后不会再次自动落剪。
 
 直接精剪回执还包含 modelCacheHits 和 modelInferences，分别为完整输入相同而复用的窗口数、本次实际推理窗口数（模型不可用时以 enhancement 为准）。模型窗口与剪口数量没有一一对应关系。只缓存经过组件校验的口癖模型得分。剪辑决定始终基于当前文稿、音频和人工标记重新计算。
+
+### 精剪前检查
+`speech models` 的 executable 按阶段标记程序是否存在且可执行，不代表已完成试推理。通过 document suggestions 发送 `{"op":"fine_status","check":true}` 按需获取 readiness。vadReady 为原生检测和对齐程序就绪，enhancement 为可用的辅助权重，jobs 沿用 speech status 的分轨进度。部分转写时仅处理已有文稿。普通轮询不检查模型。

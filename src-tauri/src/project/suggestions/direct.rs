@@ -84,6 +84,15 @@ impl Drop for Job {
 
 impl Store {
     pub(in crate::project) fn fine_status(&self, input: &Value) -> Result<Value> {
+        if input["op"] == "fine_status" && input["check"] == true {
+            let detector = quiet::Detector::new();
+            let jobs = self.speech_status()?;
+            let ready = detector.ready();
+            let enhancement = ready && crate::components::cleanup::acquire().is_ok();
+            let mut status = self.fine_status(&json!({"op":"fine_status"}))?;
+            status["readiness"] = json!({"vadReady":ready,"enhancement":enhancement,"jobs":jobs});
+            return Ok(status);
+        }
         let db = self.connect(false)?;
         if !snapshots::exists(&db, "fine_task")? {
             return Ok(json!({"phase":"idle"}));

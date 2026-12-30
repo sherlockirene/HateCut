@@ -41,6 +41,8 @@ export type CueIssue = CueTarget & {
 };
 
 export type SpeechModels = {
+  executable?: Record<"transcribe" | "align" | "punctuate" | "vad", boolean>;
+  fineReady?: boolean;
   transcribe: string;
   align: string;
   vad: string | null;
@@ -53,3 +55,10 @@ export type AlignmentEvent =
   | (AlignmentTarget & { phase: "alignStarted"; intervals: { startUs: number; endUs: number }[] })
   | (AlignmentTarget & { phase: "alignFinished"; success: boolean });
 export type SpeechEvent = TranscriptSaved | AlignmentEvent;
+
+export function partialCoverage(job?: SpeechJob) {
+  const total = job?.transcriptionTotalUs ?? 0;
+  const done = job?.transcribedUs;
+  return done != null && done >= 0 && done < total
+    ? "已转写 " + Math.floor(1000 * done / total) / 10 + "%" : "";
+}

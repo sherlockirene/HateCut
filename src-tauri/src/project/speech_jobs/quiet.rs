@@ -16,7 +16,7 @@ impl Detector {
             _scope: pcm_windows::scope(),
             alignment: None,
             checks: 0,
-            profiles: Profiles::load().ok().filter(Profiles::managed_native),
+            profiles: Profiles::load().ok().filter(Profiles::fine_ready),
             worker: None,
         }
     }

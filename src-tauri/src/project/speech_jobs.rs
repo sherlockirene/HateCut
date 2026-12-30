@@ -311,6 +311,17 @@ impl Store {
             return Ok(());
         }
         let profiles = Profiles::load()?;
+        if !profiles.transcribe.missing && !profiles.transcribe.executable()
+            || (!profiles.asr_only
+                && plan.is_none_or(|p| p.align)
+                && !profiles.align.missing
+                && !profiles.align.executable())
+        {
+            return Err(Error::new(
+                "SPEECH_CONFIG",
+                "语音运行程序不可用，请检查主机上的语音组件或自定义程序路径。",
+            ));
+        }
         if profiles.transcribe.missing
             || (profiles.align.missing && !profiles.asr_only && plan.is_none_or(|p| p.align))
         {
@@ -330,6 +341,8 @@ impl Store {
     pub fn speech_models() -> Result<serde_json::Value> {
         let profiles = Profiles::load()?;
         Ok(serde_json::json!({
+            "fineReady": profiles.fine_ready(),
+            "executable":{"transcribe":profiles.transcribe.executable(),"align":profiles.align.executable(),"vad":profiles.vad.as_ref().is_some_and(|p|p.executable()),"punctuate":profiles.punctuate.as_ref().is_some_and(|p|p.executable())},
             "transcribe": profiles.transcribe.model,
             "align": profiles.align.model,
             "vad": profiles.vad.map(|p| p.model),

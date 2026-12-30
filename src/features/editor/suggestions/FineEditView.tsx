@@ -7,7 +7,8 @@ const strengths = [
   ["aggressive","积极","识别更多口癖和相似重录，可能影响语气"],
 ] as const;
 
-export default function FineEditView({ disabled, analyze }: {
+export default function FineEditView({ disabled, analyze, modelReady }: {
+  modelReady?: boolean;
   disabled: boolean; analyze: (settings: FineSettings) => void;
 }) {
   const [enhance, setEnhance] = useState(false);
@@ -36,7 +37,7 @@ export default function FineEditView({ disabled, analyze }: {
       <label>语气词与口癖<input type="checkbox" checked={fillers} onChange={e => setFillers(e.target.checked)} /></label>
       <label>结巴与重录<input type="checkbox" checked={repeats} onChange={e => setRepeats(e.target.checked)} /></label>
       <label>模型辅助识别口癖<input type="checkbox" disabled={!model} checked={model && enhance} onChange={e => setEnhance(e.target.checked)} /></label>
-      <small>{model ? "使用主机的 LLMLingua-2。不可用时使用基础规则。" : "开启语气词与口癖并选择均衡或积极档后可用。"}</small>
+      <small>{model ? (modelReady === false ? "辅助模型不可用，将使用基础规则。" : modelReady ? "主机已安装口癖辅助模型。" : "使用主机的 LLMLingua-2。不可用时使用基础规则。") : "开启语气词与口癖并选择均衡或积极档后可用。"}</small>
       <label>缩短长停顿<input type="checkbox" checked={pauses} onChange={e => setPauses(e.target.checked)} /></label>
       {pauses && <label>节奏<select aria-label="精剪风格" value={style} onChange={e => choose(e.target.value as FineSettings["style"])}>
         <option value="natural">自然 · 1.5 秒留 0.7 秒</option>

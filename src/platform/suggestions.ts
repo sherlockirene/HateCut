@@ -31,12 +31,13 @@ export async function suggestionAudio(path: string, batch: Batch, edited: boolea
 export type FineSettings = { pauses?: boolean; enhance?: boolean; cleanup: "conservative" | "balanced" | "aggressive"; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
 export type FineTask = {
   phase: "idle" | "prepare" | "models" | "model" | "scan" | "traces" | "saving" | "done" | "stopped" | "failed" | "interrupted";
+  readiness?: { vadReady: boolean; enhancement: boolean; jobs: import("../shared/speechQueue").SpeechJob[] };
   candidateCount?: number; skippedTrack?: number; skippedTiming?: number; skippedRestored?: number; untimedCount?: number;
   ticket?: string; processed?: number; total?: number; count?: number;
   revision?: number; change?: number; appliedCount?: number; savedMs?: number; vadReady?: boolean; muted?: boolean;
   enhancement?: "active" | "unavailable" | "off" | "conservative";
 };
-export const fineStatus = (path: string) => call<FineTask>(path, { op: "fine_status" });
+export const fineStatus = (path: string, check = false) => call<FineTask>(path, { op: "fine_status", check });
 export const stopFine = (path: string, ticket: string) => call<FineTask>(path, { op: "fine_stop", ticket });
 export function directFine(path: string, version: Version, settings: FineSettings) {
   const input = { ...version, ...settings, op: "fine" };

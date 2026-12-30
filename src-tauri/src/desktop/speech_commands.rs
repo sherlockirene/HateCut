@@ -108,6 +108,10 @@ pub(crate) fn desktop_action(
     path: &std::path::Path,
     action: Action,
 ) -> Result<Value> {
+    // Component preflight is also used before a project has a path.
+    if matches!(action, Action::Models) {
+        return Store::speech_models();
+    }
     // Listing recents must never trigger migration of an unopened older project.
     if matches!(action, Action::Plan) {
         return Store::peek_processing(path);

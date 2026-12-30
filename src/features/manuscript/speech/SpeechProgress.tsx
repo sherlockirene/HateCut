@@ -1,3 +1,4 @@
+import { partialCoverage } from "../../../shared/speechQueue";
 import { HostContext } from "../../../platform/hostCapabilities";
 import ComponentManager from "../../components/ComponentManager";
 import { canAddAlignment, speechTrackState } from "./speechTrackState";
@@ -142,6 +143,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   if (!timingPath && !retryReview && !active && !paused && !blocked && !failed && !cancelled && inlineReview && !((issues || onRepair || openReview) && review)) return null;
   if (!timingPath && !retryReview && !job && !loading && !blocked && hasText) return null;
 
+  const coverage = partialCoverage(job);
   const tone = blocked ? "blocked" : paused ? "paused" : active ? "running" : failed || review ? "warning" : "idle";
   let headline = "语音处理完成";
   if (blocked && missingSpeech) headline = stage === "align" ? "字级对齐不可用"
@@ -150,7 +152,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
   else if (pausing) headline = "正在暂停";
   else if (paused && manual) headline = job?.manualRunning ? "正在对齐选中内容" : "选中内容等待对齐";
   else if (cancelled) headline = "已取消剩余处理";
-  else if (paused) headline = "已暂停";
+  else if (paused) headline = coverage ? "已暂停 · " + coverage : "已暂停";
   else if (active) headline = job?.running ? stages[stage].running : `等待${stages[stage].label}`;
   else if (failed) headline = "部分片段处理失败";
   else if (review) headline = "有片段待核对";
@@ -260,6 +262,7 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
           filter={selectedFilter} label={`${stages[selectedFilter.stage].label} · ${selectedFilter.state === "review" ? "待核对" : "失败片段"}`}
           expected={`${stageProgress(job, selectedFilter.stage)?.[selectedFilter.state] ?? 0}:${job.reviewed ?? 0}`}
           access={issues} close={() => { panel.current?.hidePopover(); }} />}
+        {coverage && <p>{coverage}，剩余录音尚未转写。精剪只处理已有文稿。</p>}
         {waitingForResume > 0 &&
           <p>已排队 {waitingForResume} 个后台片段，继续处理后开始。</p>}
         {paused && <p>{pausing ? "当前片段处理完后暂停。" : "后台处理已暂停。可以编辑、试听或手动对齐选中内容。"}</p>}
