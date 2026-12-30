@@ -260,7 +260,26 @@ impl<'a> Cleanup<'a> {
         }
         None
     }
+    // Ask the exact same decision tree whether it would consult the model.
+    // Never reuse a decision, only skip windows with no possible consumer.
+    pub(super) fn needs_scores(&self, i: usize) -> bool {
+        let mut needed = false;
+        self.filler_with(i, |_, _| {
+            needed = true;
+            false
+        });
+        needed
+    }
+
     fn filler(&self, i: usize) -> Option<Hit> {
+        self.filler_with(i, |len, limit| {
+            self.keep
+                .get(i..i + len)
+                .is_some_and(|scores| scores.iter().all(|&p| p < limit))
+        })
+    }
+
+    fn filler_with(&self, i: usize, accepts: impl FnOnce(usize, f32) -> bool) -> Option<Hit> {
         let w = &self.words[i];
         let left = i.checked_sub(1).map(|j| &self.words[j])?;
         let next = self.words.get(i + 1)?;
@@ -326,10 +345,6 @@ impl<'a> Cleanup<'a> {
             0.10
         };
         if MODEL_MARKERS.contains(&marker)
-            && self
-                .keep
-                .get(i..i + len)
-                .is_some_and(|scores| scores.iter().all(|&p| p < limit))
             && self.words[i..i + len]
                 .iter()
                 .all(|w| w.text.chars().filter(|c| c.is_alphanumeric()).count() == 1)
@@ -342,6 +357,7 @@ impl<'a> Cleanup<'a> {
                 self.tokens[i - 1].as_str(),
                 "不" | "这" | "那" | "也" | "可"
             )
+            && accepts(len, limit)
         {
             return Some(Hit {
                 len,

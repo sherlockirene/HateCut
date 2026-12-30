@@ -50,7 +50,7 @@ impl Scores {
             return Ok(off("unavailable"));
         }
         let mut cache = super::score_cache::Windows::load(db);
-        Ok(match infer(words, profiles, &mut cache, &mut tick) {
+        Ok(match infer(words, level, profiles, &mut cache, &mut tick) {
             Ok(keep) => {
                 if let Some(db) = db {
                     let _ = cache.save(db);
@@ -72,6 +72,7 @@ fn bad() -> Error {
 }
 fn infer(
     words: &[Word],
+    level: Strength,
     profiles: &Profiles,
     cache: &mut super::score_cache::Windows,
     tick: impl FnMut(usize, usize) -> Result<()>,
@@ -91,19 +92,27 @@ fn infer(
         })
         .collect();
     let mut worker = None;
-    score(words, &vocab, tick, |ids| {
-        cache.predict(ids, || {
-            if worker.is_none() {
-                worker = Some(profiles.cleanup_worker(&dir)?);
-            }
-            worker.as_mut().ok_or_else(bad)?.cleanup(ids)
-        })
-    })
+    let engine = super::cleanup::Cleanup::new(words, level);
+    score(
+        words,
+        &vocab,
+        |i| engine.needs_scores(i),
+        tick,
+        |ids| {
+            cache.predict(ids, || {
+                if worker.is_none() {
+                    worker = Some(profiles.cleanup_worker(&dir)?);
+                }
+                worker.as_mut().ok_or_else(bad)?.cleanup(ids)
+            })
+        },
+    )
 }
 
 fn score(
     words: &[Word],
     vocab: &HashMap<char, i64>,
+    eligible: impl Fn(usize) -> bool,
     tick: impl FnMut(usize, usize) -> Result<()>,
     run: impl FnMut(&[i64]) -> Result<Vec<f32>>,
 ) -> Result<Vec<f32>> {
@@ -120,6 +129,8 @@ fn score(
             && super::cleanup::MODEL_MARKERS
                 .iter()
                 .any(|m| m.chars().eq([a, b]))
+            && pair.iter().all(|w| w.character_timed && !w.partial)
+            && eligible(i)
         {
             relevant[i..=i + 1].fill(true);
         }
@@ -193,6 +204,7 @@ mod tests {
         score(
             &words,
             &vocab,
+            |_| true,
             |_, _| Ok(()),
             |ids| {
                 calls.push(ids.len());
@@ -222,6 +234,6 @@ mod tests {
         .unwrap();
         assert_eq!(calls, [vec![101, 120, 121, 122, 102], vec![101, 100, 102]]);
         assert_eq!(values, [0.02, 0.02, 1.0]);
-        assert!(score(&words, &vocab, |_, _| Ok(()), |_| Ok(vec![])).is_err());
+        assert!(score(&words, &vocab, |_| true, |_, _| Ok(()), |_| Ok(vec![])).is_err());
     }
 }

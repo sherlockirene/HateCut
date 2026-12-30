@@ -207,3 +207,12 @@ fn compare_cleanup_model() {
     )
     .unwrap()
 }
+
+#[test]
+fn model_only_sees_markers_that_can_change_the_decision() {
+    let input = words("我不是这个时候然后我们就是个例子");
+    let engine = Cleanup::new(&input, Strength::Balanced);
+    assert!(!engine.needs_scores(3));
+    assert!(engine.needs_scores(7));
+    assert!(!engine.needs_scores(11));
+}
