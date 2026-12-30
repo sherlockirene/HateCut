@@ -203,19 +203,28 @@ impl Sequence {
     }
 
     fn move_origin(&self, movement: &Movement) -> (Option<u64>, bool) {
+        Self::origin_with(
+            movement,
+            |sample| self.resolve_sample(sample),
+            || self.frame_count(),
+        )
+    }
+
+    fn origin_with(
+        movement: &Movement,
+        resolve: impl Fn(&Clip) -> Option<u64>,
+        end: impl FnOnce() -> u64,
+    ) -> (Option<u64>, bool) {
         let before = movement
             .before
             .as_ref()
-            .and_then(|sample| self.resolve_sample(sample))
+            .and_then(&resolve)
             .map(|frame| frame + 1);
-        let after = movement
-            .after
-            .as_ref()
-            .and_then(|sample| self.resolve_sample(sample));
+        let after = movement.after.as_ref().and_then(resolve);
         let exact = match (&movement.before, &movement.after, before, after) {
             (Some(_), Some(_), Some(left), Some(right)) => left == right,
             (None, Some(_), _, Some(right)) => right == 0,
-            (Some(_), None, Some(left), _) => left == self.frame_count(),
+            (Some(_), None, Some(left), _) => left == end(),
             _ => false,
         };
         (after.or(before), exact)
@@ -723,6 +732,12 @@ mod independent {
         s.clips.reverse();
         verify(&s);
         s.clips[0].stream = Some(2);
+        verify(&s);
+        let index = restore::RestoreIndex::new(&s);
+        for trace in &s.edit_traces {
+            assert_eq!(index.point(trace), s.restore_point(trace));
+        }
+        s.clips.push(s.clips[1].clone());
         verify(&s);
     }
 

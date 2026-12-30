@@ -28,56 +28,139 @@ fn contains(piece: &Clip, sample: &Clip) -> bool {
         && (piece.source_start_frame..piece.source_end_frame).contains(&sample.source_start_frame)
 }
 
-impl Sequence {
-    // A sequence cut out of one monotonically ordered occurrence has a
-    // unique timeline frame for each interior gap. Only shortcut the same
-    // success case as restore_point. Keep its full checks for edge cuts,
-    // moved material, multi-piece deletions and overlapping source ranges.
-    pub(super) fn restore_points(&self) -> Vec<Option<u64>> {
-        let single = self.clips.first().filter(|first| {
-            !self.edit_traces.iter().any(|t| t.movement.is_some())
-                && self.clips.iter().all(|c| {
-                    self.root(c) == self.root(first)
-                        && c.stream == first.stream
-                        && c.source_id == first.source_id
-                        && c.source_start_frame < c.source_end_frame
-                })
-                && self
-                    .clips
-                    .windows(2)
-                    .all(|pair| pair[0].source_end_frame <= pair[1].source_start_frame)
-        });
-        let gaps = single.map(|_| {
-            self.placed()
-                .map(|(c, span)| (c.source_start_frame, span.start))
-                .collect::<Vec<_>>()
-        });
-        let lookup = |trace: &EditTrace| {
-            let item = trace.deletion.as_ref()?;
-            let [piece] = item.material.as_slice() else {
+type Source<'a> = (&'a str, &'a str, Option<usize>);
+struct Placed<'a> {
+    clip: &'a Clip,
+    start: u64,
+    ordinal: usize,
+}
+#[derive(Default)]
+struct Occurrence<'a> {
+    ranges: Vec<Placed<'a>>,
+    reordered: bool,
+    ambiguous: bool,
+}
+
+// This index lives for one immutable sequence only. A repeated recording
+// with a different root is a distinct occurrence even at identical frames.
+pub(super) struct RestoreIndex<'a> {
+    seq: &'a Sequence,
+    sources: HashMap<Source<'a>, Occurrence<'a>>,
+    moved: bool,
+    end: u64,
+}
+
+impl<'a> RestoreIndex<'a> {
+    pub(super) fn new(seq: &'a Sequence) -> Self {
+        let mut sources = HashMap::<_, Occurrence>::new();
+        for (ordinal, (clip, span)) in seq.placed().enumerate() {
+            let group = sources
+                .entry((seq.root(clip), clip.source_id.as_str(), clip.stream))
+                .or_default();
+            group.ambiguous |= clip.source_start_frame >= clip.source_end_frame;
+            group.ranges.push(Placed {
+                clip,
+                start: span.start,
+                ordinal,
+            });
+        }
+        for group in sources.values_mut() {
+            let ordered = |p: &[Placed]| p[0].clip.source_end_frame <= p[1].clip.source_start_frame;
+            group.reordered = !group.ranges.windows(2).all(ordered);
+            if group.reordered {
+                group
+                    .ranges
+                    .sort_unstable_by_key(|p| p.clip.source_start_frame);
+                group.ambiguous |= !group.ranges.windows(2).all(ordered);
+            }
+        }
+        Self {
+            seq,
+            sources,
+            moved: seq.edit_traces.iter().any(|t| t.movement.is_some()),
+            end: seq.frame_count(),
+        }
+    }
+
+    fn group<'b>(&'b self, c: &'b Clip) -> Option<&'b Occurrence<'b>> {
+        self.sources
+            .get(&(c.id.as_str(), c.source_id.as_str(), c.stream))
+    }
+
+    fn resolve(&self, c: &Clip) -> Option<u64> {
+        let group = self.group(c)?;
+        if group.ambiguous {
+            return self.seq.resolve_sample(c);
+        }
+        let x = c.source_start_frame;
+        let i = group
+            .ranges
+            .partition_point(|r| r.clip.source_end_frame <= x);
+        let r = group.ranges.get(i)?;
+        (r.clip.source_start_frame <= x).then(|| r.start + (x - r.clip.source_start_frame))
+    }
+
+    pub(super) fn point(&self, trace: &EditTrace) -> Option<u64> {
+        let item = trace.deletion.as_ref()?;
+        if item.material.is_empty() {
+            return None;
+        }
+        for piece in &item.material {
+            if piece.source_start_frame >= piece.source_end_frame {
                 return None;
+            }
+            let Some(group) = self.group(piece) else {
+                continue;
             };
-            let first = single?;
-            if !item.positions.is_empty()
-                || piece.source_start_frame >= piece.source_end_frame
-                || piece.id != self.root(first)
-                || piece.source_id != first.source_id
-                || piece.stream != first.stream
+            if group.ambiguous || (!self.moved && group.reordered) {
+                return self.seq.restore_point(trace);
+            }
+            let ranges = &group.ranges;
+            let i = ranges.partition_point(|r| r.clip.source_end_frame <= piece.source_start_frame);
+            if ranges
+                .get(i)
+                .is_some_and(|r| r.clip.source_start_frame < piece.source_end_frame)
             {
                 return None;
             }
-            let gaps = gaps.as_ref()?;
-            let right = gaps.partition_point(|&(start, _)| start < piece.source_end_frame);
-            let left = self.clips.get(right.checked_sub(1)?)?;
-            if left.source_end_frame > piece.source_start_frame {
-                return None;
+            // Only infer a gap between timeline neighbours, never across an insertion.
+            if !self.moved
+                && item.material.len() == 1
+                && item.positions.is_empty()
+                && i > 0
+                && let Some(right) = ranges.get(i)
+                && ranges[i - 1].ordinal + 1 == right.ordinal
+            {
+                return Some(right.start);
             }
-            Some(gaps.get(right)?.1)
-        };
-        self.edit_traces
-            .iter()
-            .map(|trace| lookup(trace).or_else(|| self.restore_point(trace)))
-            .collect()
+        }
+        if !item.positions.is_empty() {
+            return item.saved_position(self.end);
+        }
+        if self.seq.clips.is_empty() && item.before.is_none() && item.after.is_none() {
+            return Some(0);
+        }
+        let (frame, exact) = Sequence::origin_with(item, |c| self.resolve(c), || self.end);
+        frame
+            .filter(|_| exact)
+            .or_else(|| (trace.frame <= self.end).then_some(trace.frame))
+    }
+}
+
+impl Movement {
+    fn saved_position(&self, end: u64) -> Option<u64> {
+        (self.positions.len() == self.material.len() && self.positions.iter().all(|&p| p <= end))
+            .then(|| self.positions[0])
+    }
+}
+
+impl Sequence {
+    pub(super) fn restore_points(&self) -> Vec<Option<u64>> {
+        if self.edit_traces.is_empty() {
+            return Vec::new();
+        }
+        let index = RestoreIndex::new(self);
+        self.edit_traces.iter().map(|t| index.point(t)).collect()
     }
 
     pub(super) fn restore_point(&self, trace: &EditTrace) -> Option<u64> {
@@ -100,9 +183,7 @@ impl Sequence {
             return None;
         }
         if !item.positions.is_empty() {
-            return (item.positions.len() == item.material.len()
-                && item.positions.iter().all(|&p| p <= end))
-            .then(|| item.positions[0]);
+            return item.saved_position(end);
         }
         // A partial restore can strand an older frame on the other side of
         // the inserted material. Only infer gaps in a monotone occurrence.
