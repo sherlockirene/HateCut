@@ -29,6 +29,57 @@ fn contains(piece: &Clip, sample: &Clip) -> bool {
 }
 
 impl Sequence {
+    // A sequence cut out of one monotonically ordered occurrence has a
+    // unique timeline frame for each interior gap. Only shortcut the same
+    // success case as restore_point. Keep its full checks for edge cuts,
+    // moved material, multi-piece deletions and overlapping source ranges.
+    pub(super) fn restore_points(&self) -> Vec<Option<u64>> {
+        let single = self.clips.first().filter(|first| {
+            !self.edit_traces.iter().any(|t| t.movement.is_some())
+                && self.clips.iter().all(|c| {
+                    self.root(c) == self.root(first)
+                        && c.stream == first.stream
+                        && c.source_id == first.source_id
+                        && c.source_start_frame < c.source_end_frame
+                })
+                && self
+                    .clips
+                    .windows(2)
+                    .all(|pair| pair[0].source_end_frame <= pair[1].source_start_frame)
+        });
+        let gaps = single.map(|_| {
+            self.placed()
+                .map(|(c, span)| (c.source_start_frame, span.start))
+                .collect::<Vec<_>>()
+        });
+        let lookup = |trace: &EditTrace| {
+            let item = trace.deletion.as_ref()?;
+            let [piece] = item.material.as_slice() else {
+                return None;
+            };
+            let first = single?;
+            if !item.positions.is_empty()
+                || piece.source_start_frame >= piece.source_end_frame
+                || piece.id != self.root(first)
+                || piece.source_id != first.source_id
+                || piece.stream != first.stream
+            {
+                return None;
+            }
+            let gaps = gaps.as_ref()?;
+            let right = gaps.partition_point(|&(start, _)| start < piece.source_end_frame);
+            let left = self.clips.get(right.checked_sub(1)?)?;
+            if left.source_end_frame > piece.source_start_frame {
+                return None;
+            }
+            Some(gaps.get(right)?.1)
+        };
+        self.edit_traces
+            .iter()
+            .map(|trace| lookup(trace).or_else(|| self.restore_point(trace)))
+            .collect()
+    }
+
     pub(super) fn restore_point(&self, trace: &EditTrace) -> Option<u64> {
         let item = trace.deletion.as_ref()?;
         let end = self.frame_count();
@@ -95,14 +146,14 @@ impl Sequence {
         let mut positions = HashMap::new();
         // Reverse edit order: a boundary of an earlier cut may be inside
         // material hidden by a later cut. Audio and text badges share one ID.
-        for trace in self.edit_traces.iter().rev() {
+        for (trace, point) in self.edit_traces.iter().zip(self.restore_points()).rev() {
             let Some(item) = &trace.deletion else {
                 continue;
             };
             if !seen.insert(&item.id) {
                 continue;
             }
-            let Some(at) = self.restore_point(trace) else {
+            let Some(at) = point else {
                 continue;
             };
             positions.insert(item.id.clone(), vec![at; item.material.len()]);

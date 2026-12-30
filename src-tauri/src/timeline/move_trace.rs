@@ -331,6 +331,7 @@ impl Sequence {
     }
 
     pub(crate) fn projected_edit_traces(&self) -> Vec<TraceView> {
+        let points = self.restore_points();
         let mut views: Vec<_> = self
             .edit_traces
             .iter()
@@ -362,7 +363,7 @@ impl Sequence {
                     view.can_restore = Some(exact && moved.is_some());
                 }
                 if let Some(deletion) = &trace.deletion {
-                    let point = self.restore_point(trace);
+                    let point = points[index];
                     view.frame = point.unwrap_or(trace.frame);
                     view.delete_id = Some(deletion.id.clone());
                     view.can_restore = Some(point.is_some());
@@ -701,6 +702,30 @@ mod independent {
             .flat_map(|c| c.source_start_frame..c.source_end_frame)
             .collect()
     }
+    #[test]
+    fn indexed_points_match_individual_queries_after_restore_and_reordering() {
+        let mut s = original();
+        let id = cut(&mut s, 70, 80, 1);
+        cut(&mut s, 40, 50, 2);
+        cut(&mut s, 10, 20, 3);
+        cut(&mut s, 0, 4, 4);
+        let verify = |s: &Sequence| {
+            let expected = s
+                .edit_traces
+                .iter()
+                .map(|t| s.restore_point(t))
+                .collect::<Vec<_>>();
+            assert_eq!(s.restore_points(), expected);
+        };
+        verify(&s);
+        s.restore_delete(&id, 5, None).unwrap();
+        verify(&s);
+        s.clips.reverse();
+        verify(&s);
+        s.clips[0].stream = Some(2);
+        verify(&s);
+    }
+
     #[test]
     fn restored_cleanup_remembers_only_the_original_occurrence() {
         let mut s = original();
