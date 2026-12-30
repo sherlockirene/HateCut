@@ -95,7 +95,27 @@ fn opens_active_fine_edit_with_original_rough_and_fine_snapshots() {
             )
             .unwrap()
     };
+    store.wave_clear_cache().unwrap();
     assert_eq!(export("fine.wav"), 279 * wave::RATE);
+    assert_eq!(
+        store.wave_clear_cache().unwrap(),
+        0,
+        "export must not retain a decoded copy"
+    );
+    // Reordering needs random access. Compare the scratch path to an
+    // independent render using the established preview reader.
+    let request =
+        crate::project::render::render_request(store.snapshot().unwrap().revision, None, None)
+            .unwrap();
+    let mut plan = store.timeline_playback_plan(&request).unwrap();
+    assert!(plan.parts.len() > 1);
+    plan.parts.reverse();
+    let reversed = projects.path().join("reverse.wav");
+    let reference = projects.path().join("reference.wav");
+    wave::render_wav(&plan, &reversed, false).unwrap();
+    assert_eq!(store.wave_clear_cache().unwrap(), 0);
+    wave::render_wav(&plan, &reference, true).unwrap();
+    assert_eq!(fs::read(reversed).unwrap(), fs::read(reference).unwrap());
     for (index, frames) in [(2, 306), (1, 288), (0, 279)] {
         store
             .snapshot_restore(
@@ -110,7 +130,12 @@ fn opens_active_fine_edit_with_original_rough_and_fine_snapshots() {
         fs::read(projects.path().join("version-0.wav")).unwrap()
     );
     let source = store.snapshot().unwrap().assets[0].path.clone();
-    assert!(source.starts_with(path.parent().unwrap()));
+    assert!(
+        source
+            .canonicalize()
+            .unwrap()
+            .starts_with(path.parent().unwrap().canonicalize().unwrap())
+    );
     assert_eq!(fs::read(&source).unwrap(), original_audio);
     let again = create(projects.path(), resources.path()).unwrap();
     assert_ne!(again.parent(), path.parent());

@@ -157,29 +157,35 @@ pub(crate) fn decode_pcm<T>(
     args: &[&std::ffi::OsStr],
     read_pcm: impl FnOnce(&mut dyn Read) -> Result<T>,
 ) -> Result<T> {
-    let mut diagnostic = tempfile::tempfile().map_err(io_error)?;
-    let _usage = crate::components::usage_guard()?;
-    for mut command in commands("ffmpeg") {
-        let mut child = match command
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(diagnostic.try_clone().map_err(io_error)?))
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(io_error(error)),
-        };
-        trace_start("decode");
-        let mut pipe = child.stdout.take().unwrap();
-        let result = read_pcm(&mut pipe);
-        drop(pipe);
-        if result.is_err() {
-            let _ = child.kill();
+    let mut decoder = start_pcm(args)?;
+    let value = read_pcm(decoder.stdout())?;
+    decoder.finish()?;
+    Ok(value)
+}
+
+pub(crate) struct PcmDecoder {
+    child: std::process::Child,
+    diagnostic: std::fs::File,
+    _usage: Option<std::fs::File>,
+    finished: bool,
+}
+impl Drop for PcmDecoder {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
         }
-        let status = child.wait().map_err(io_error)?;
-        let value = result?;
+    }
+}
+impl PcmDecoder {
+    pub(crate) fn stdout(&mut self) -> &mut std::process::ChildStdout {
+        self.child.stdout.as_mut().expect("piped decoder stdout")
+    }
+    pub(crate) fn finish(mut self) -> Result<()> {
+        drop(self.child.stdout.take());
+        let status = self.child.wait().map_err(io_error)?;
+        self.finished = true;
+        let diagnostic = &mut self.diagnostic;
         if !status.success() {
             use std::io::Seek;
             diagnostic.rewind().map_err(io_error)?;
@@ -196,7 +202,32 @@ pub(crate) fn decode_pcm<T>(
                 ),
             ));
         }
-        return Ok(value);
+        Ok(())
+    }
+}
+
+pub(crate) fn start_pcm(args: &[&std::ffi::OsStr]) -> Result<PcmDecoder> {
+    let diagnostic = tempfile::tempfile().map_err(io_error)?;
+    let _usage = crate::components::usage_guard()?;
+    for mut command in commands("ffmpeg") {
+        let child = match command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(diagnostic.try_clone().map_err(io_error)?))
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(io_error(error)),
+        };
+        trace_start("decode");
+        return Ok(PcmDecoder {
+            child,
+            diagnostic,
+            _usage,
+            finished: false,
+        });
     }
     Err(tool_missing("ffmpeg"))
 }

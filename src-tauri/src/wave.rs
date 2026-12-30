@@ -422,6 +422,21 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             *end = (*end).max(span.end);
         }
     }
+    let mut forward = BTreeMap::new();
+    let mut last = BTreeMap::new();
+    let mut backwards = std::collections::BTreeSet::new();
+    for (asset, span, streams) in &plan.parts {
+        for &stream in streams {
+            let key = (*asset, stream);
+            if last
+                .insert(key, span.end)
+                .is_some_and(|end| end > span.start)
+            {
+                backwards.insert(key);
+            }
+        }
+    }
+    let mut scratch = None;
     let mut readers = BTreeMap::new();
     let mut seek_readers = BTreeMap::new();
     for ((asset, stream), end) in needed {
@@ -433,8 +448,24 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             Some(reader) if reader.is_indexed() => {
                 seek_readers.insert((asset, stream), reader);
             }
+            _ if !prefer_indexed && !backwards.contains(&(asset, stream)) && forward.len() < 8 => {
+                forward.insert(
+                    (asset, stream),
+                    pcm_cache::ExportReader::new(&plan.cache_root, source, stream, end)?,
+                );
+            }
             _ => {
-                let (file, _) = pcm_cache::open(&plan.cache_root, source, stream, end)?;
+                // Reordered source ranges need random access. Keep their scratch
+                // files out of the persistent preview cache, also on errors.
+                let root = if prefer_indexed {
+                    plan.cache_root.as_path()
+                } else {
+                    if scratch.is_none() {
+                        scratch = Some(tempfile::tempdir().map_err(output_error)?);
+                    }
+                    scratch.as_ref().unwrap().path()
+                };
+                let (file, _) = pcm_cache::open(root, source, stream, end)?;
                 readers.insert((asset, stream), file);
             }
         }
@@ -476,6 +507,9 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
                 if let Some(reader) = seek_readers.get_mut(&stream) {
                     return reader.read(start, block, || false, |_| {});
                 }
+                if let Some(reader) = forward.get_mut(&stream) {
+                    return reader.read(start, block);
+                }
                 let file = &mut readers.get_mut(&stream).unwrap().file;
                 file.seek(SeekFrom::Start(start * FRAME_BYTES))
                     .map_err(output_error)?;
@@ -484,6 +518,9 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             |block| sink.write_all(block).map_err(output_error),
         )
     })?;
+    for reader in forward.into_values() {
+        reader.finish()?;
+    }
     result.persist_noclobber(output).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             Error::new("OUTPUT_EXISTS", "输出文件已经存在，请选择另一个路径。")

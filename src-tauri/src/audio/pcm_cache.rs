@@ -1,6 +1,8 @@
 #[cfg(test)]
 use std::process::Command;
 mod cache_files;
+mod export;
+pub(crate) use export::ExportReader;
 mod coverage;
 mod flight;
 #[cfg(test)]
