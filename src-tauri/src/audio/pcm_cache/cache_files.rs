@@ -249,6 +249,19 @@ pub(super) fn cached_prefix(
     )
 }
 
+// One per long task, before taking any reader locks. Drop also handles cancellation.
+pub(crate) struct ReclaimOnIdle<'a>(pub &'a Path);
+impl Drop for ReclaimOnIdle<'_> {
+    fn drop(&mut self) {
+        if crate::project::retention::database(self.0).is_some()
+            && let Ok(Some(_guard)) = budget_guard(self.0)
+            && let Ok(Some(limit)) = crate::project::retention::block_budget(self.0)
+        {
+            let _ = reclaim_audio(self.0, limit, Path::new(""));
+        }
+    }
+}
+
 pub(super) fn reconcile_idle(root: &Path, guard: &File) -> Result<()> {
     if crate::project::retention::database(root).is_none() || guard.try_lock().is_err() {
         return Ok(());

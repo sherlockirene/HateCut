@@ -149,6 +149,7 @@ impl Store {
             .project_sequence(&snapshot.assets)?
             .into_owned();
         let cache = crate::pcm_cache::directory(&self.0);
+        let _idle = crate::pcm_cache::ReclaimOnIdle(&cache);
         job.progress("models", 0, 0, 0)?;
         let mut detector = quiet::Detector::new();
         let ready = detector.ready();

@@ -688,7 +688,7 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 
 ### 一键精剪
 
-使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型，install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。calibratedFillers 为增强模式下对原定位为静音的孤立“呃”补充尾部范围的候选数。
+使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型。优先从 dependencies 下载，失败后可从原始固定版本续传。用 `components progress --id cleanup` 查询 received、total、phase，无进度时返回 null。install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。calibratedFillers 为增强模式下对原定位为静音的孤立“呃”补充尾部范围的候选数。
 
 旧请求 `analyze` 加 `automatic:true` 兼容为 `fine`，使用同一套字界、多轨和恢复保护。不会写入候选建议，兼容字段 count 为 0，batch 为任务票据。需要审阅时单独使用普通 analyze。直接执行时按 appliedCount 和 savedMs 核对实际变更。
 

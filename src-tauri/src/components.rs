@@ -367,7 +367,7 @@ impl Transfer<'_> {
             "--max-filesize",
             &transport_limit.to_string(),
         ]);
-        let (url, auth) = if !cfg!(windows) && github::component_source(base) {
+        let (url, auth) = if self.id != "cleanup" && !cfg!(windows) && github::component_source(base) {
             if self.id == "media" {
                 return Err(Error::new(
                     "COMPONENT_SOURCE",
@@ -388,6 +388,7 @@ impl Transfer<'_> {
             .stdin(Stdio::piped());
         }
         if github::component_source(base)
+            || self.id == "cleanup"
             || base == github::SPEECH_DEPENDENCIES
             || base.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
         {

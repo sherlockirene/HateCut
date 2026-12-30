@@ -53,3 +53,7 @@ export function cleanupComponent(op: "inspect" | "install" | "remove") {
   return invoke<{ installed: boolean; present: boolean; version: string; bytes: number }>(
     "component_action", { op, id: "cleanup", input: null });
 }
+
+export function cleanupProgress() {
+  return invoke<ComponentItem["progress"] | null>("component_action", { op: "progress", id: "cleanup", input: null });
+}

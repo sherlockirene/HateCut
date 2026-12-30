@@ -252,6 +252,7 @@ impl Store {
         let _timings = (crate::speech::performance::available() || crate::perf::scope::active())
             .then(|| crate::speech::performance::enter(&self.0));
         let cache = crate::pcm_cache::directory(&self.0);
+        let _idle = crate::pcm_cache::ReclaimOnIdle(&cache);
         std::fs::create_dir_all(&cache).map_err(|e| Error::new("SPEECH_IO", e.to_string()))?;
         let guard = OpenOptions::new()
             .create(true)

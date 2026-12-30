@@ -275,7 +275,13 @@ fn idle_sweep_waits_for_readers_then_reclaims_legacy_prefix() {
     active.lock_shared().unwrap();
     super::cache_files::reconcile_idle(&root, &guard).unwrap();
     assert!(prefix.exists());
+    drop(super::ReclaimOnIdle(&root));
+    assert!(prefix.exists());
     drop(active);
-    super::cache_files::reconcile_idle(&root, &guard).unwrap();
+    drop(super::ReclaimOnIdle(&root));
+    assert!(!prefix.exists());
+    // A second task may finish inside the ordinary playback throttle interval.
+    File::create(&prefix).unwrap().set_len(513 << 20).unwrap();
+    drop(super::ReclaimOnIdle(&root));
     assert!(!prefix.exists());
 }
