@@ -483,6 +483,8 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 ## 工程快照
 
+`snapshot list` 的 workspaceChanged 表示工作区相对于当前来源记录的变更编号已变化，仅当前来源可为真。
+
 `snapshot create --text NAME` 固定已提交的文稿、时间线、标记和语音进度。快照共用原素材和未变化的压缩文稿块。结果的 `addedBytes` 是本次新增的压缩数据量。用 `snapshot list` 查看快照，`parentId` 记录来源，`active` 标记当前来源，`lineageKnown` 区分历史未知节点。`snapshot rename --id ID --text NAME` 更名，不改文稿。`snapshot restore --id ID --base-revision N` 切换来源并恢复当前进度，有未保存的改动时先保存恢复点。发生切换时生成新修订，未完成的语音工作先保持暂停。用 `snapshot delete --id ID --apply` 删除快照，`releasedBytes` 是可由数据库复用的空间。
 
 `timeline document` 的删除痕迹可提供 `deleteId` 和 `canRestore`。通过 `timeline edit` 应用 `{"op":"restore_delete","deleteId":"delete-3-0"}`，其余剪辑留在当前版本。带原音区间的删除可以独立恢复，无需先恢复相邻删除。原边界已被剪掉、插入或移开时，按痕迹随主序列更新后的位置放回。跨越其他删除的片段可以分别放回已恢复内容的两侧。旧版缺少原音记录时仍需从历史核对，重复素材冲突时拒绝恢复。已准确对齐的单段删除可附加 `"selection":{"start":1,"end":3}`（该痕迹内的 Unicode 字符范围，右端不包含）。剪口冲突返回 `DELETE_RESTORE_CONFLICT`，选区先匹配当前字幕及删除时保存的源帧。切入未细分字幕时可自动补齐边界，字幕写回会更新版本，仍缺少安全字界返回 `DELETE_RESTORE_ALIGNMENT_REQUIRED`，失败后重新读取版本再操作。同一成片接点用其中一条痕迹上的可选 `cutJoin` 标明左右端的 `deleteId`，原有痕迹和恢复编号仍独立。

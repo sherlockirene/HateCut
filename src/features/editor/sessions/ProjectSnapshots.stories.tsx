@@ -71,6 +71,7 @@ type Story = StoryObj<typeof meta>;
 const showBranch: Story["play"] = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   canvas.getByRole("button", { name: "工程版本" }).click();
+  (await canvas.findByText("时间列表")).click();
   const current = await canvas.findByText("短版 · 复听修订");
   await waitFor(() => expect(current.closest("[data-active='true']")).not.toBeNull());
   const short = canvas.getByText("粗剪 · 短版").closest("li");
@@ -101,6 +102,7 @@ export const Legacy: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     canvas.getByRole("button", { name: "工程版本" }).click();
+    (await canvas.findByText("时间列表")).click();
     const old = await canvas.findByText("旧快照 · 来源未记录");
     const backup = canvas.getByText("试剪前备份").closest("li");
     expect(old.closest("li")?.parentElement).toBe(backup?.parentElement);
@@ -114,6 +116,7 @@ export const ModalConfirmation: Story = {
     const canvas = within(canvasElement);
     const screen = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "工程版本" }));
+    await userEvent.click(await canvas.findByText("时间列表"));
     const snapshot = await canvas.findByText("粗剪 · 完整版");
     await userEvent.click(snapshot);
     const entry = within(snapshot.closest(".version-entry") as HTMLElement);

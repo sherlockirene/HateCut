@@ -75,6 +75,7 @@ pub struct ProjectSnapshot {
     parent_id: Option<i64>,
     lineage_known: bool,
     active: bool,
+    workspace_changed: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -381,6 +382,7 @@ fn save(
         parent_id,
         lineage_known: true,
         active: false,
+        workspace_changed: false,
     })
 }
 
@@ -525,7 +527,11 @@ impl Store {
         } else {
             "SELECT NULL AS snapshot,NULL AS parent WHERE 0"
         };
-        let active = head(&db)?.map(|head| head.snapshot);
+        let current = head(&db)?;
+        let active = current.as_ref().map(|h| h.snapshot);
+        let change: i64 =
+            db.query_row("SELECT change_no FROM project WHERE id=1", [], |r| r.get(0))?;
+        let changed = current.is_some_and(|h| h.change != change as u64);
         let mut query = db.prepare(&format!(
             "WITH progress AS ({progress}), lineage AS ({lineage})
             SELECT id,name,created_ms,revision,change_no,added_bytes,duration_frames,
@@ -547,6 +553,7 @@ impl Store {
                 parent_id: row.get(9)?,
                 lineage_known: row.get(10)?,
                 active: active == Some(row.get(0)?),
+                workspace_changed: changed && active == Some(row.get(0)?),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -610,7 +617,7 @@ impl Store {
             } else {
                 save(
                     tx,
-                    &format!("恢复前 · {name}"),
+                    &format!("恢复前 · {}", name.trim_start_matches("恢复前 · ")),
                     previous,
                     active.map(|head| head.snapshot),
                 )?;

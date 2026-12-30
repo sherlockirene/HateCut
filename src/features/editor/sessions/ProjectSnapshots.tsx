@@ -3,13 +3,15 @@ import {
   type ProjectSnapshot as Snapshot,
 } from "../../../platform/nativeProjectSnapshots";
 import { History, Trash2, Search, GitBranch, ChevronDown, X, Plus, Check, Undo2, Pencil } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import ConfirmationDialog from "../../../shared/confirmation/ConfirmationDialog";
 import { projectError } from "../../projects/projectError";
 import { formatCacheBytes } from "../../projects/projectFiles";
 import { clockLabel } from "../../timeline/WorkspaceTimeline";
 import { versionHistory, versionLanes } from "./snapshotTree";
 import "./ProjectSnapshots.css";
+
+const VersionCanvas = lazy(() => import("./VersionCanvas"));
 
 export default function ProjectSnapshots({ path, revision, onRestore }: {
   path: string; revision: number; onRestore(result: { revision: number; change: number }): Promise<void>;
@@ -84,36 +86,14 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
     return ids;
   }, [items, byId, selected, visible]);
   const graph = useMemo(() => versionLanes(visible), [visible]);
-  function historyList() {
-    return <ul className="version-tree">{visible.map((item, index) => {
-      const { lane, incoming, through, out } = graph.rows[index];
-      const x = (col: number) => 11 + col * 12;
-      const parent = item.parentId && item.parentId < item.id ? byId.get(item.parentId) : undefined;
-      const forked = parent && (forks.has(parent.id) || parent.id !== visible[index + 1]?.id);
-      return <li key={item.id} className="version-entry" data-related={related?.has(item.id)} data-active={item.active || undefined} data-parent={parent?.id} data-fork={forked || undefined}>
-        <span className="version-rail" style={{ width: graph.width }} aria-hidden="true">
-        <svg className="version-graph" width="100%" height="100%">
-          {through.map(col => <line key={col} x1={x(col)} x2={x(col)} y2="100%" />)}
-          {incoming.map(col => <path key={col} d={`M${x(col)} 0 C${x(col)} 17 ${x(lane)} 7 ${x(lane)} 24`} />)}
-          {out && <line x1={x(lane)} x2={x(lane)} y1="24" y2="100%" />}
-          <circle cx={x(lane)} cy="24" r={item.active ? 5 : 3.5} />
-        </svg>
-        </span>
-        <details name={panelId + "-details"} onToggle={event => {
-          event.stopPropagation();
-          const open = event.currentTarget.open;
-          select(previous => open ? item.id : previous === item.id ? undefined : previous);
-        }}>
-          <summary>
-            <span className="version-description">
-              <span className="version-title"><strong>{item.name}</strong>{item.active && <b>当前来源</b>}</span>
-              <small>#{item.id}　{dates.format(item.createdMs)} · {clockLabel(item.durationFrames / 48000).split(".")[0]}</small>
-              {parent && <small title={parent.name} className="version-parent"><GitBranch size={12} aria-hidden />源自 #{parent.id} · {parent.name}</small>}
-              {!parent && item.parentId != null && <small>上级版本已删除</small>}
-              {!item.lineageKnown && <small>旧快照 · 来源未记录</small>}
-            </span>
-            <ChevronDown size={16} aria-hidden />
-          </summary>
+  const position = useRef<import("./VersionCanvas").MapPosition | null>(null);
+  const [timeline, setTimeline] = useState(false);
+  const [large, maximize] = useState(false);
+  const [opened, show] = useState(false);
+  const canvas = opened && !timeline && items.length > 0;
+  const scope = useMemo(() => versionHistory(items,"",branch && !!active),[items,branch,active]);
+  function details(item: Snapshot) {
+    return (
           <div className="version-extra">
             {rename?.id === item.id ? <form onSubmit={event => {
               event.preventDefault();
@@ -145,6 +125,39 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
               </div>
             </>}
           </div>
+    );
+  }
+  function historyList() {
+    return <ul className="version-tree">{visible.map((item, index) => {
+      const { lane, incoming, through, out } = graph.rows[index];
+      const x = (col: number) => 11 + col * 12;
+      const parent = item.parentId && item.parentId < item.id ? byId.get(item.parentId) : undefined;
+      const forked = parent && (forks.has(parent.id) || parent.id !== visible[index + 1]?.id);
+      return <li key={item.id} className="version-entry" data-related={related?.has(item.id)} data-active={item.active || undefined} data-parent={parent?.id} data-fork={forked || undefined}>
+        <span className="version-rail" style={{ width: graph.width }} aria-hidden="true">
+        <svg className="version-graph" width="100%" height="100%">
+          {through.map(col => <line key={col} x1={x(col)} x2={x(col)} y2="100%" />)}
+          {incoming.map(col => <path key={col} d={`M${x(col)} 0 C${x(col)} 17 ${x(lane)} 7 ${x(lane)} 24`} />)}
+          {out && <line x1={x(lane)} x2={x(lane)} y1="24" y2="100%" />}
+          <circle cx={x(lane)} cy="24" r={item.active ? 5 : 3.5} />
+        </svg>
+        </span>
+        <details name={panelId + "-details"} onToggle={event => {
+          event.stopPropagation();
+          const open = event.currentTarget.open;
+          select(previous => open ? item.id : previous === item.id ? undefined : previous);
+        }}>
+          <summary>
+            <span className="version-description">
+              <span className="version-title"><strong>{item.name}</strong>{item.active && <b>当前来源</b>}</span>
+              <small>#{item.id}　{dates.format(item.createdMs)} · {clockLabel(item.durationFrames / 48000).split(".")[0]}</small>
+              {parent && <small title={parent.name} className="version-parent"><GitBranch size={12} aria-hidden />源自 #{parent.id} · {parent.name}</small>}
+              {!parent && item.parentId != null && <small>上级版本已删除</small>}
+              {!item.lineageKnown && <small>旧快照 · 来源未记录</small>}
+            </span>
+            <ChevronDown size={16} aria-hidden />
+          </summary>
+          {details(item)}
         </details>
       </li>;
     })}</ul>;
@@ -157,9 +170,10 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
     <button type="button" popoverTarget={panelId} className="editor-icon" aria-label="工程版本" title="工程版本">
       <History size={16} aria-hidden />
     </button>
-    <section ref={setPanel} id={panelId} popover="auto" className="project-snapshots-panel content-popover" aria-label="工程快照列表" aria-busy={busy}
+    <section ref={setPanel} id={panelId} popover="auto" data-canvas={canvas || undefined} data-large={large || undefined} className="project-snapshots-panel content-popover" aria-label="工程快照列表" aria-busy={busy}
       onToggle={event => {
         if (event.target !== event.currentTarget) return;
+        show(event.newState === "open");
         if (event.newState === "open") void run(reload);
         else {
           setConfirmation(undefined);
@@ -169,6 +183,8 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
       }}>
       <div className="version-heading">
         <History size={18} aria-hidden /><h2>工程版本</h2><span>{items.length} 个快照</span>
+        {items.length > 0 && <button type="button" onClick={()=>setTimeline(!timeline)}>{timeline?"版本树":"时间列表"}</button>}
+        {canvas && <button type="button" aria-label={large?"还原窗口":"最大化"} onClick={()=>maximize(!large)}>{large?"↙":"↗"}</button>}
         <button type="button" aria-label="关闭版本管理" onClick={() => panel?.hidePopover()}><X size={17} /></button>
       </div>
       <form onSubmit={(event) => {
@@ -219,9 +235,11 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
           {active && <button type="button" aria-pressed={branch} onClick={() => { select(undefined); restrict(!branch); }}>
             {branch ? <Check size={14} aria-hidden /> : <GitBranch size={14} aria-hidden />}当前分支</button>}
         </div>
-        <div className="version-tree-scroll" key={String(branch) + query}>
+        {canvas ? <Suspense fallback={<p role="status">正在排布版本…</p>}>
+          <VersionCanvas position={position} items={scope} query={query} details={details} save={()=>nameInput.current?.focus()}/>
+        </Suspense> : <div className="version-tree-scroll" key={String(branch) + query}>
           {visible.length ? historyList() : <p>没有匹配的版本。</p>}
-        </div>
+        </div>}
       </>}
     </section>
   </div>;

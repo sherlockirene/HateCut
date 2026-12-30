@@ -113,3 +113,20 @@
   .version-actions button { flex: 1; }
   .version-actions svg { display: none; }
 }
+.project-snapshots-panel[data-canvas] {
+  width: min(1120px, 92vw);
+  height: min(880px, 86dvh);
+  max-height: 98dvh;
+  inset: 0;
+  margin: auto;
+}
+.project-snapshots-panel[data-canvas]:popover-open { display: flex; flex-direction: column; }
+.project-snapshots-panel[data-canvas][data-large] { width: 98vw; height: 98dvh; }
+.project-snapshots-panel .version-heading button + button { margin-inline-start: 0; }
+.project-snapshots-panel[data-canvas]::backdrop { background: color-mix(in srgb, var(--shadow) 60%, transparent); }
+@media (max-width: 720px) {
+  .project-snapshots-panel[data-canvas] { width: calc(100vw - 8px); height: 96dvh; }
+  .version-heading { gap: 3px; }
+  .version-heading h2 { font-size: 14px; }
+  .version-heading > svg, .version-heading button[aria-label="最大化"] { display: none; }
+}

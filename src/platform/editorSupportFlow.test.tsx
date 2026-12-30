@@ -47,6 +47,7 @@ it("快照恢复只使用确认时的版本，冲突不提交到界面，成功�
   });
   await panel.render(<ProjectSnapshots path="synthetic" revision={7} onRestore={onRestore} />);
   await act(async () => panel.toggle("工程快照列表", "open"));
+  await press("时间列表");
   expect(panel.element.allText).toContain("合成快照");
   await press("恢复");
   await panel.render(<ProjectSnapshots path="synthetic" revision={12} onRestore={onRestore} />);

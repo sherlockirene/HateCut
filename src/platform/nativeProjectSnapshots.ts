@@ -6,7 +6,7 @@ function snapshot<T>(path: string, action: Record<string, unknown>) {
   return remote ? json<T>(path, "snapshots", action) : invoke<T>("project_snapshot", { path, action });
 }
 
-export type ProjectSnapshot = { id: number; parentId: number | null; lineageKnown: boolean; active: boolean;
+export type ProjectSnapshot = { id: number; parentId: number | null; lineageKnown: boolean; active: boolean; workspaceChanged?: boolean;
   name: string; createdMs: number; addedBytes: number; durationFrames: number; transcriptionPending: number; alignmentPending: number };
 
 export function listProjectSnapshots(path: string) {

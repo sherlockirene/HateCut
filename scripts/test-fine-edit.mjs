@@ -55,6 +55,27 @@ try {
       await page.locator(".project-name").first().tap();
       const versions=page.locator(".project-snapshots-panel");
       await page.getByRole("button",{name:"工程版本",exact:true}).tap();
+      const card=id=>versions.locator('[data-version="'+id+'"]');
+      await card(0).waitFor();
+      assert.equal(await card(0).getAttribute("data-parent"),"16");
+      assert.equal(await versions.locator('[data-kind="fold"]').count(),1);
+      await versions.getByLabel("适应画布").tap();
+      await page.waitForFunction(()=>{
+        const box=document.querySelector(".version-canvas").getBoundingClientRect();
+        return [...document.querySelectorAll(".map-card")].every(el=>{
+          const card=el.getBoundingClientRect();
+          return card.x>=box.x-1 && card.right<=box.right+1 && card.y>=box.y-1 && card.bottom<=box.bottom+1;
+        });
+      });
+      await versions.getByText("展开全部",{exact:true}).tap();
+      assert.equal(await versions.locator(".map-card").count(),17);
+      await versions.getByText("收起",{exact:true}).tap();
+      await versions.getByLabel("搜索快照").fill("#8");
+      await card(8).tap();
+      await versions.locator(".map-detail").waitFor();
+      await versions.getByLabel("关闭版本详情").tap();
+      await versions.getByLabel("搜索快照").fill("");
+      await versions.getByRole("button",{name:"时间列表"}).tap();
       await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).tap();
       assert.equal(await versions.locator(".version-entry").count(),16);
       for(const width of [320,375,1100]){
