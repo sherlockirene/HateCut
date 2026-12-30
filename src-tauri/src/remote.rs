@@ -20,6 +20,7 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::Value;
+
 use sha2::{Digest, Sha256};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener},
@@ -168,10 +169,15 @@ async fn work<T: Send + 'static>(f: impl FnOnce() -> Http<T> + Send + 'static) -
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
-async fn document(Extension(s): Extension<Shared>) -> Http<Json<Value>> {
+async fn document(Extension(s): Extension<Shared>) -> Http<impl axum::response::IntoResponse> {
     work(move || {
-        let doc = s.store()?.timeline_document()?;
-        Ok(Json(doc))
+        // Use the desktop serializer inside the blocking worker. Building a
+        // Value and serializing it again could stall leases on the async runtime.
+        let doc = s.store()?.timeline_document_json()?;
+        Ok((
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            doc,
+        ))
     })
     .await
 }

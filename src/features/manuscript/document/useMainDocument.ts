@@ -47,7 +47,7 @@ export function useMainDocument(path: string, options: Options) {
         (minRevision === undefined || current.revision >= minRevision);
     };
     if (meetsTarget()) return;
-    if (mainRefresh.current?.path === path) {
+    while (mainRefresh.current?.path === path) {
       await mainRefresh.current.request;
       if (meetsTarget() || minRevision === undefined && minChange === undefined) return;
     }

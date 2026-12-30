@@ -26,7 +26,7 @@ export function sessionHeaders(path: string) {
   return { "x-hatecut": session, "x-project": path, "x-client": client, "content-type": "application/json" };
 }
 
-export async function request(path: string, route: string, data?: unknown, signal = AbortSignal.timeout(25000)) {
+export async function request(path: string, route: string, data?: unknown, signal = AbortSignal.timeout(route === "document" ? 45000 : 25000)) {
   const response = await fetch("/" + route, {
     signal, method: data === undefined ? "GET" : "POST",
     headers: sessionHeaders(path), body: JSON.stringify(data),
@@ -43,8 +43,12 @@ export async function json<T>(path: string, route: string, data?: unknown): Prom
   return (await request(path, route, data)).json();
 }
 
+let checking = false;
 export function heartbeat() {
-  if (session && navigator.onLine !== false) void request("", "heartbeat", undefined, AbortSignal.timeout(4500)).catch(() => {});
+  if (checking || !session || navigator.onLine === false) return;
+  checking = true;
+  void request("", "heartbeat", undefined, AbortSignal.timeout(4500))
+    .catch(() => {}).finally(() => { checking = false; });
 }
 
 export function onRemoteResume(refresh: () => void) {
