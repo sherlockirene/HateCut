@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { ProcessingOptions } from "./ProcessingOptions";
-import { defaults, speechOnly } from "./processingPlan";
+import { defaults, speechOnly } from "../../../shared/processingPlan";
 
 test("新建默认全部开启，多轨实际提交与界面一致", () => {
   const options = { value: defaults, change: () => {} };

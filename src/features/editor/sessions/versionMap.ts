@@ -1,5 +1,5 @@
 import { hierarchy, tree } from "d3-hierarchy";
-import { versionHistory } from "./snapshotTree";
+import { versionHistory } from "./versionHistory";
 
 type Item = { id: number; parentId: number | null; active: boolean; name: string };
 type Branch = { id: number; children: Branch[]; folded: number[] };

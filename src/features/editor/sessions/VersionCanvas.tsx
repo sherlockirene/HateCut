@@ -14,24 +14,30 @@ export default function VersionCanvas({items, query, details, save, position}: {
 }) {
   const [expanded, expand] = useState(new Set<number>());
   const [selected, select] = useState<number>();
+  useEffect(() => select(undefined), [query]);
   const [scale, zoom] = useState(100);
   const controls = useRef<ReactZoomPanPinchRef>(null);
   const bounds = useRef<HTMLDivElement>(null);
   useCanvasPinch(bounds, controls);
   const nodes = useMemo(() => versionMap(items,query,expanded),[items,query,expanded]);
-  const byId = new Map(items.map(i => [i.id,i]));
-  const positions = new Map(nodes.map(n => [n.id,n]));
-  const hit = nodes.find(n=>n.hit);
+  const byId = useMemo(() => new Map(items.map(i => [i.id,i])), [items]);
+  const {positions, hit, width, height} = useMemo(() => ({
+    positions: new Map(nodes.map(n => [n.id,n])),
+    hit: nodes.find(n => n.hit),
+    width: nodes.reduce((max,n) => Math.max(max,n.x),0) + 224,
+    height: nodes.reduce((max,n) => Math.max(max,n.y),0) + 124,
+  }), [nodes]);
   const active = items.find(i=>i.active);
-  const choice = byId.get(selected ?? -1);
-  const width = Math.max(...nodes.map(n=>n.x))+224;
-  const height = Math.max(...nodes.map(n=>n.y))+124;
-  const path = new Set<number>();
-  let cursor = positions.get(choice?.id ?? 0);
-  while (cursor) {
-    path.add(cursor.id);
-    cursor = cursor.parent === null ? undefined : positions.get(cursor.parent);
-  }
+  const choice = positions.has(selected ?? -1) ? byId.get(selected ?? -1) : undefined;
+  const path = useMemo(() => {
+    const ids = new Set<number>();
+    let cursor = positions.get(choice?.id ?? 0);
+    while (cursor) {
+      ids.add(cursor.id);
+      cursor = cursor.parent === null ? undefined : positions.get(cursor.parent);
+    }
+    return ids;
+  }, [positions, choice]);
   function focus(id: number, animate = 200) {
     const n = positions.get(id);
     const el = bounds.current;

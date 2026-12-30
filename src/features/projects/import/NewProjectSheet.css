@@ -236,8 +236,6 @@ html:has(.new-project-sheet[open]) { overflow: hidden; }
 }
 .new-project-cache-row:has(button:hover, button:focus-visible, select:hover, select:focus-visible, .new-project-cache-estimate:hover) [role="tooltip"] { display: block; }
 .new-project-actions { justify-content: end; gap: 10px; }
-.new-project-actions .import-insert { margin-inline-end: auto; }
-.new-project-sheet .import-insert input { margin: 0; accent-color: var(--text-primary); }
 .new-project-sheet .new-project-actions button { min-width: 76px; min-height: 34px; }
 
 @media (max-height: 540px), (max-width: 540px) {

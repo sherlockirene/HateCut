@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { defaults, toggle, type ProcessingPlan } from "./processingPlan";
+import { defaults, toggle, type ProcessingPlan } from "../../../shared/processingPlan";
 import "./NewProjectSheet.css";
 
 const labels: Record<keyof ProcessingPlan, string> = {

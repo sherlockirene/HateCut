@@ -20,7 +20,7 @@ export async function uploadReceipt(id: string, failure?: unknown): Promise<Rece
 
 // Browser fetch does not expose upload progress. Use the same session and error
 // contract, and never interpret a transport failure as a failed transaction.
-export function sendRecording(file: File, id: string, progress: (percent: number) => void, processing?: import("../features/projects/import/processingPlan").ProcessingPlan) {
+export function sendRecording(file: File, id: string, progress: (percent: number) => void, processing?: import("../shared/processingPlan").ProcessingPlan) {
   const xhr = new XMLHttpRequest();
   const done = new Promise<string>((resolve, reject) => {
     xhr.open("POST", "/upload");

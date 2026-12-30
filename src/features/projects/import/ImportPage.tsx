@@ -1,6 +1,6 @@
 import { ImportComponents } from "./ImportComponents";
 import { ProcessingOptions, useProcessingOptions } from "./ProcessingOptions";
-import { speechOnly, type ProcessingPlan } from "./processingPlan";
+import { speechOnly, type ProcessingPlan } from "../../../shared/processingPlan";
 import { productName } from "../../../shared/product";
 import productIcon from "../../../../src-tauri/icons/128x128.png";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from "react";

@@ -28,7 +28,7 @@ export async function suggestionAudio(path: string, batch: Batch, edited: boolea
     : invoke<ArrayBuffer>("suggestion_audio", { path, input, edited });
 }
 
-export type FineSettings = { pauses?: boolean; enhance?: boolean; cleanup: "conservative" | "balanced" | "aggressive"; automatic?: boolean; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
+export type FineSettings = { pauses?: boolean; enhance?: boolean; cleanup: "conservative" | "balanced" | "aggressive"; fillers?: boolean; repeats?: boolean; style: "natural" | "compact" | "custom"; minMs: number; keepMs: number };
 export type FineTask = {
   phase: "idle" | "prepare" | "models" | "model" | "scan" | "traces" | "saving" | "done" | "stopped" | "failed" | "interrupted";
   candidateCount?: number; skippedTrack?: number; skippedTiming?: number; skippedRestored?: number; untimedCount?: number;

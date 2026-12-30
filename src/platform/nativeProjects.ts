@@ -7,7 +7,7 @@ export type ImportItem = { input: string; subtitle?: string; stream?: number };
 export const introDemoAvailable = () => invoke<boolean>("intro_demo_available");
 export const createIntroDemo = () => invoke<string>("intro_demo_create");
 
-export async function createDesktopProject(title: string, items: ImportItem[], append: boolean, retainPlayback = false, cacheBudgetMib?: number, processing?: import("../features/projects/import/processingPlan").ProcessingPlan) {
+export async function createDesktopProject(title: string, items: ImportItem[], append: boolean, retainPlayback = false, cacheBudgetMib?: number, processing?: import("../shared/processingPlan").ProcessingPlan) {
   const folder = await open({ directory: true, multiple: false, title: "选择项目保存位置" });
   if (!folder) return;
   return invoke<string>("project_create_in", {

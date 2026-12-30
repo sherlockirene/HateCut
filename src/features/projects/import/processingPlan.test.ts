@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { defaults, toggle } from "./processingPlan";
+import { defaults, toggle } from "../../../shared/processingPlan";
 
 test("关闭转写联动，开启停顿恢复所需能力",()=>{
   const off = toggle(defaults,"transcribe");

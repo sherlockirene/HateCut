@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { versionHistory } from "./snapshotTree";
+import { versionHistory } from "./versionHistory";
 import { versionMap } from "./versionMap";
 
 function layout(parents: (number | null)[]) {

@@ -7,7 +7,7 @@ import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import ConfirmationDialog from "../../../shared/confirmation/ConfirmationDialog";
 import { projectError } from "../../projects/projectError";
 import { formatCacheBytes } from "../../projects/projectFiles";
-import { versionHistory } from "./snapshotTree";
+import { versionHistory } from "./versionHistory";
 import "./ProjectSnapshots.css";
 
 const VersionCanvas = lazy(() => import("./VersionCanvas"));

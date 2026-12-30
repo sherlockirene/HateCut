@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { HostContext } from "../../../platform/hostCapabilities";
 import { requestComponent, type ComponentCatalog } from "../../../platform/nativeComponents";
 import ComponentManager from "../../components/ComponentManager";
-import type { ProcessingPlan } from "./processingPlan";
+import type { ProcessingPlan } from "../../../shared/processingPlan";
 
 // Installation stays in ComponentManager, including Windows setup and consent.
 export function ImportComponents({ plan }: { plan: ProcessingPlan }) {
