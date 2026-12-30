@@ -177,7 +177,7 @@ export default function TranscriptSurface(props: Props) {
     current.current.onSuspendFollowing();
     current.current.onTraceOpen?.();
     marker.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    (marker.querySelector<HTMLElement>(".deleted-text-body") ?? marker).focus({ preventScroll: true });
+    (marker.querySelector<HTMLElement>(props.traceReview?.compact ? ".trace-dot" : ".deleted-text-body") ?? marker).focus({ preventScroll: true });
     setCutEndpoint(undefined);
     setSelectedTrace({ id, end: end ?? markerMoveEnd(marker) });
   }

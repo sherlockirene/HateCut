@@ -32,32 +32,35 @@
 .trace-mode > button:is(:hover, [aria-pressed="true"]) { background: var(--surface-hover); }
 .trace-mode > button:focus-visible { outline: 2px solid var(--text-muted); outline-offset: -2px; }
 
-/* Collapse the existing mark, leaving text offsets and trace identities unchanged. */
+/* Keep original text in the document so trace selections retain their offsets. */
+.transcript-surface .trace-dot { display: none; }
 .transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) {
+  padding: 0;
+  margin-inline: .12em;
+  background: transparent;
+}
+[data-compact-traces].transcript-surface [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) > :is(.deleted-text-body, .cut-edge) {
+  display: none;
+}
+[data-compact-traces] [data-edit-trace="delete"]:not(:has(.expanded-deletion)) > .trace-dot {
   display: inline-block;
   min-width: 1.5em;
   padding: 0;
-  margin-inline: .12em;
+  border: 0;
   border-radius: .45em;
-  background: var(--surface-control);
+  font: inherit;
   color: var(--text-muted);
-  text-align: center;
+  background: var(--surface-control);
   vertical-align: baseline;
-  user-select: none;
   cursor: pointer;
 }
-.transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) :is(del, .cut-edge) {
-  display: none;
-}
-[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion))::before {
-  content: "···";
-  font-weight: 600;
-  letter-spacing: .04em;
-}
-[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)):is(:hover, :focus-within) {
+.trace-dot::before { content: "···"; font-weight: 600; letter-spacing: .04em; }
+[data-compact-traces] [data-edit-trace="delete"] > .trace-dot:is(:hover, :focus-visible) {
   color: var(--text-primary);
   background: var(--surface-hover);
 }
+.transcript-surface .trace-dot:focus-visible { outline: 2px solid var(--text-muted); }
 @media (pointer: coarse) {
-  .transcript-surface[data-compact-traces] [data-edit-trace="delete"][data-trace-id]:not(:has(.expanded-deletion)) { min-width: 32px; }
+  [data-compact-traces] [data-edit-trace="delete"]:not(:has(.expanded-deletion)) > .trace-dot { min-width: 32px; }
 }
+[data-touch-editor]:has([data-trace-dock]) #editor-timeline { visibility: hidden; }

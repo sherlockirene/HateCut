@@ -55,13 +55,15 @@ export const TranscriptPiece = Mark.create({
     };
     const text = removed ? ["del", 0] : ["span", 0];
     const kept = mark.attrs.kept;
-    if (cutEdges?.left || cutEdges?.right || kept) {
+    const foldable = trace === "delete" && traceId;
+    if (cutEdges?.left || cutEdges?.right || kept || foldable) {
       const edge = (side: "left" | "right", label: string) => cutEdges[side] ? [["button", {
         type: "button", "data-cut-edge": side, "data-cut-target": cutEdges[side], class: "cut-edge", title: label,
         "aria-label": label, contenteditable: "false",
       }, ["http://www.w3.org/2000/svg svg", { viewBox: "0 0 12 22", "aria-hidden": "true", focusable: "false" },
         ["path", { d: cutLinePath }]]]] : [];
       const body = ["span", { ...attributes, role: "group", tabindex: undefined },
+        ...(foldable ? [["button", { type:"button", class:"trace-dot", "aria-label":"展开删除痕迹", contenteditable:"false" }]] : []),
         ...edge("left", "微调删段起点"), ["span", { role: "button", tabindex: "0", "aria-label": trace === "delete" ? "查看删除痕迹" : "已删除原音", class: "deleted-text-body" }, text],
         ...edge("right", "微调删段终点")] as const;
       return kept ? ["span", {}, ["button", { type: "button", "data-kept-frame": String(kept.start),
