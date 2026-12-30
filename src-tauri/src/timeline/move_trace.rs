@@ -408,6 +408,30 @@ impl Sequence {
             .map_or(&[], |d| d.units.as_slice())
     }
 
+    // Match cut_trace's first-record semantics even for a split deletion.
+    // The views were projected from this same immutable sequence.
+    pub(crate) fn deletion_sources(
+        &self,
+        views: &[TraceView],
+    ) -> std::collections::HashMap<&str, &Clip> {
+        debug_assert_eq!(views.len(), self.edit_traces.len());
+        let mut seen = HashSet::new();
+        self.edit_traces
+            .iter()
+            .zip(views)
+            .filter_map(|(trace, view)| {
+                let item = trace.deletion.as_ref()?;
+                if !seen.insert(item.id.as_str()) || view.can_restore != Some(true) {
+                    return None;
+                }
+                let [piece] = item.material.as_slice() else {
+                    return None;
+                };
+                Some((item.id.as_str(), piece))
+            })
+            .collect()
+    }
+
     pub(crate) fn deletion_audio_source(&self, id: &str) -> Option<&Clip> {
         let trace = self.cut_trace(id)?;
         self.restore_point(trace)?;
@@ -725,6 +749,11 @@ mod independent {
                 .map(|t| s.restore_point(t))
                 .collect::<Vec<_>>();
             assert_eq!(s.restore_points(), expected);
+            let views = s.projected_edit_traces();
+            let sources = s.deletion_sources(&views);
+            for id in views.iter().filter_map(|view| view.delete_id.as_deref()) {
+                assert_eq!(sources.get(id).copied(), s.deletion_audio_source(id));
+            }
         };
         verify(&s);
         s.restore_delete(&id, 5, None).unwrap();

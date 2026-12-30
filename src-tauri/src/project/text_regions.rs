@@ -17,6 +17,7 @@ pub(super) struct Run {
 
 pub(super) fn runs(sequence: &Sequence) -> BTreeMap<&str, Vec<Run>> {
     let views = sequence.projected_edit_traces();
+    let sources = sequence.deletion_sources(&views);
     let joins: BTreeMap<_, _> = views
         .iter()
         .filter_map(|v| v.join_edges().map(|edges| (v.frame, edges)))
@@ -26,7 +27,7 @@ pub(super) fn runs(sequence: &Sequence) -> BTreeMap<&str, Vec<Run>> {
         let root = sequence.root(clip);
         let entries = runs.entry(root).or_default();
         let touches = |id: &str, left: bool| {
-            sequence.deletion_audio_source(id).is_some_and(|piece| {
+            sources.get(id).is_some_and(|piece| {
                 piece.id == root
                     && piece.source_id == clip.source_id
                     && piece.stream == clip.stream

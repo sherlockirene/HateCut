@@ -316,10 +316,11 @@ impl Sequence {
 
     pub(crate) fn cut_endpoint_source(&self, id: &str, left: bool) -> Option<EndpointSource<'_>> {
         let at = self.cut_join_frame(id)?;
+        let index = super::restore::RestoreIndex::new(self);
         let related: Vec<_> = self
             .edit_traces
             .iter()
-            .filter(|trace| self.restore_point(trace) == Some(at))
+            .filter(|trace| index.point(trace) == Some(at))
             .collect();
         if let Some(group) = Self::contiguous_cuts(related.iter().copied()) {
             let edge = if left { group.first()? } else { group.last()? };
@@ -386,6 +387,7 @@ impl Sequence {
                 bounds.end = kept.end - 1;
             }
         }
+        let index = super::restore::RestoreIndex::new(self);
         for trace in &self.edit_traces {
             if trace
                 .deletion
@@ -403,7 +405,7 @@ impl Sequence {
                 .as_ref()
                 .into_iter()
                 .flat_map(|entry| entry.positions.iter().copied());
-            for other in std::iter::once(self.restore_point(trace).unwrap_or(trace.frame))
+            for other in std::iter::once(index.point(trace).unwrap_or(trace.frame))
                 .chain(origin)
                 .chain(positions)
             {
@@ -636,6 +638,8 @@ impl Sequence {
     pub(crate) fn manuscript_cut_ranges(&self) -> BTreeMap<&str, Range> {
         let mut result = BTreeMap::new();
         let mut seen = HashSet::new();
+        let mut index = None;
+        let mut placed = Vec::new();
         for trace in &self.edit_traces {
             let Some(item) = &trace.deletion else {
                 continue;
@@ -649,14 +653,26 @@ impl Sequence {
             if !seen.insert(&item.id) {
                 continue;
             }
-            let Some(join) = self.restore_point(trace) else {
+            if logical == piece.source() {
+                continue;
+            }
+            let lookup = index.get_or_insert_with(|| {
+                placed.extend(self.placed());
+                super::restore::RestoreIndex::new(self)
+            });
+            let Some(join) = lookup.point(trace) else {
                 continue;
             };
-            for (clip, at) in self.placed().filter(|(clip, _)| {
-                self.root(clip) == piece.id
-                    && clip.source_id == piece.source_id
-                    && clip.stream == piece.stream
-            }) {
+            let first = placed.partition_point(|(_, at)| at.end < join);
+            for (clip, at) in placed[first..]
+                .iter()
+                .take_while(|(_, at)| at.start <= join)
+                .filter(|(clip, _)| {
+                    self.root(clip) == piece.id
+                        && clip.source_id == piece.source_id
+                        && clip.stream == piece.stream
+                })
+            {
                 if at.end == join && clip.source_end_frame == piece.source_start_frame {
                     if logical.start != piece.source_start_frame {
                         result

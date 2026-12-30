@@ -55,6 +55,7 @@ impl Store {
     ) -> Result<Vec<Range>> {
         let (batch, selected) = key(id).ok_or_else(changed)?;
         let traces = seq.projected_edit_traces();
+        let sources = seq.deletion_sources(&traces);
         let mut records = BTreeMap::new();
         for trace in &traces {
             if trace.has_deleted_text()
@@ -90,10 +91,8 @@ impl Store {
             {
                 continue;
             }
-            let (Some(a), Some(b)) = (
-                seq.deletion_audio_source(left),
-                seq.deletion_audio_source(right),
-            ) else {
+            let (Some(a), Some(b)) = (sources.get(left).copied(), sources.get(right).copied())
+            else {
                 continue;
             };
             // Require one intact retained clip exactly bounded by both original cuts.
