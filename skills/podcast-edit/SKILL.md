@@ -2,7 +2,7 @@
 name: podcast-edit
 description: 用 HateCut 和 podcastctl 帮用户从本地录音开始制作播客，或继续已有 .podedit 工程。适用于只说想剪一期、给出录音线索、询问工程或转写异常、梳理选材、粗剪、精剪、制作精华版和导出。
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
 ---
 
 # 用文字剪播客

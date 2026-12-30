@@ -222,7 +222,7 @@ const DETAILS: &[(&str, &str)] = &[
     ),
     (
         "document info",
-        "返回 projectId、revision、change、durationMs、字数、大纲、标记、transcription 和 alignment。先用它判断读取范围。\n",
+        "返回 projectId、revision、change、durationMs、字数、大纲、标记、transcription 和 alignment。transcriptionState 表示主序列转写状态，alignment.remainingChars 是缺少完整字界的字符数。先用它判断读取范围。\n",
     ),
     (
         "document read",

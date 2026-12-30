@@ -156,6 +156,8 @@ CLI="$HOME/.local/share/podcast-desktop/agent/podcastctl"
 "$CLI" --project "$P" --project-id "$ID" document info
 ```
 
+`document info` 的 `transcriptionState` 仅判断主序列使用的轨道。empty 表示空序列或没有可读结果，pending 待准备，queued 排队，started 运行，paused 暂停，failed 有失败、取消或待核对，ready 表示已具备文稿且没有阻塞的转写任务。外部字幕覆盖范围仍需核对。标点与字级对齐独立判断。`alignment.remainingChars` 按正文字符统计缺少字界或被部分截取的单元，和 remainingUnits 的单元数分开。transcription 保留各轨进度。
+
 `project current` 无需工程路径。仅当唯一工程打开时 current 非空。无窗口时 projects 为空，多个时请用户从 projects 选择。窗口关闭和进程退出后锁失效。显式指定工程时用首次 document info 返回的 projectId。旧命令仍支持仅传 --project。传入 --project-id 后，路径或文件身份变化返回 PROJECT_CHANGED，文件丢失返回 PROJECT_NOT_FOUND。
 
 ### 正在转写时的阅读与反馈

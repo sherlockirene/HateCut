@@ -103,7 +103,8 @@ pub struct SpeechCueStatus {
 impl Store {
     pub(in crate::project) fn transcription_progress(
         db: &rusqlite::Connection,
-    ) -> Result<serde_json::Value> {
+        snapshot: &crate::project::model::Snapshot,
+    ) -> Result<(serde_json::Value, HandoffState)> {
         let jobs = Self::speech_status_from(db)?;
         let progress=jobs.iter()
             .filter(|job|job.transcription_total_us>0)
@@ -112,7 +113,10 @@ impl Store {
                 "processedMs":job.transcribed_us/1000, "totalMs":job.transcription_total_us/1000,
                 "paused":job.paused, "failed":job.transcription.failed, "review":job.transcription.review
             })).collect::<Vec<_>>();
-        Ok(progress.into())
+        Ok((
+            progress.into(),
+            Self::main_transcription_state(snapshot, &jobs)?,
+        ))
     }
 
     // Judge only the tracks used by the current sequence, not an unrelated
@@ -122,11 +126,17 @@ impl Store {
         connection.busy_timeout(std::time::Duration::ZERO)?;
         let tx = connection.transaction()?;
         let snapshot = Self::read(&tx)?.current.with_routes();
+        Self::main_transcription_state(&snapshot, &Self::speech_status_from(&tx)?)
+    }
+
+    fn main_transcription_state(
+        snapshot: &crate::project::model::Snapshot,
+        jobs: &[SpeechStatus],
+    ) -> Result<HandoffState> {
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
         if sequence.clips.is_empty() {
             return Ok(HandoffState::Empty);
         }
-        let jobs = Self::speech_status_from(&tx)?;
         let mut pending = false;
         let mut queued = false;
         let mut paused = false;

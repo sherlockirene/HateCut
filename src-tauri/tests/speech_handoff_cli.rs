@@ -85,6 +85,10 @@ fn audio_creation_only_then_guarded_handoff_keeps_a_single_speech_queue() {
     assert_eq!(missing["result"]["state"], "missingModels", "{missing}");
     assert_eq!(missing["result"]["path"], project);
     assert_eq!(missing["result"]["projectId"], identity);
+    assert_eq!(
+        run(&["document", "info"])["result"]["transcriptionState"],
+        "queued"
+    );
     let queued = run(&["speech", "status"]);
     assert_eq!(queued["result"][0]["transcription"]["queued"], 1);
     assert_eq!(handoff()["result"]["state"], "missingModels");

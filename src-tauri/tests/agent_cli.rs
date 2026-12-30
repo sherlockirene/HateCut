@@ -627,6 +627,9 @@ for line in sys.stdin:
     let after = run(&["document", "align", "--input", file.to_str().unwrap()]);
     assert_eq!(after["alignment"]["characterTimedUnits"], 4);
     assert_eq!(after["alignment"]["remainingUnits"], 1);
+    assert_eq!(before["transcriptionState"], "ready");
+    assert_eq!(before["alignment"]["remainingChars"], 8);
+    assert_eq!(after["alignment"]["remainingChars"], 4);
     assert_eq!(before["durationMs"], after["durationMs"]);
     assert_eq!(before["charCount"], after["charCount"]);
 }

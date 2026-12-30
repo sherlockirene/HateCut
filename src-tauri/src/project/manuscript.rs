@@ -90,7 +90,9 @@ impl Store {
         let mut info = Self::manuscript_from(&tx, &snapshot)?.info();
         let sequence = snapshot.draft.project_sequence(&snapshot.assets)?;
         info["durationMs"] = (frame_to_us(sequence.frame_count()) / 1000).into();
-        info["transcription"] = Self::transcription_progress(&tx)?;
+        let (progress, state) = Self::transcription_progress(&tx, &snapshot)?;
+        info["transcription"] = progress;
+        info["transcriptionState"] = serde_json::to_value(state)?;
         info["projectId"] = crate::agent::identity(&self.0)?.into();
         Ok(info)
     }

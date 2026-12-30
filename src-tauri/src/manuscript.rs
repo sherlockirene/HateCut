@@ -182,13 +182,19 @@ impl Manuscript {
             .iter()
             .filter(|word| word.character_timed && !word.partial)
             .count();
+        let remaining_chars = self
+            .words
+            .iter()
+            .filter(|word| !word.character_timed || word.partial)
+            .map(|word| word.text.chars().count())
+            .sum::<usize>();
         let mut end = 0;
         let mut covered = 0;
         for word in &self.words {
             covered += word.end_frame.saturating_sub(end.max(word.start_frame));
             end = end.max(word.end_frame);
         }
-        json!({"sequenceId":"main","alignment":{"totalUnits":self.words.len(),"characterTimedUnits":timed,"remainingUnits":self.words.len()-timed},
+        json!({"sequenceId":"main","alignment":{"totalUnits":self.words.len(),"characterTimedUnits":timed,"remainingUnits":self.words.len()-timed,"remainingChars":remaining_chars},
             "textCoverageMs":covered*1000/crate::wave::RATE,"revision":self.revision,"change":self.change,
             "charCount":self.words.iter().map(|word| word.text.chars().count()).sum::<usize>(),
             "paragraphCount":self.paragraphs.len(),"sectionCount":self.sections.len(),"markCount":self.marks.len()})
