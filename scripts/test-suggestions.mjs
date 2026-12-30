@@ -31,11 +31,25 @@ try {
     ({kind:"filler",operation:{op:"delete",at:{quote},reason:"测试建议"}}))};
   assert.throws(()=>review({...submit,items:[{...submit.items[0],tail:[480,"forged"]}]}));
   assert.equal(list().items.length,0);
+  // CLI-only SQLite fixture. The Windows smoke job does not require sqlite3.
+  const legacy = process.env.HATECUT_TEST_LEGACY === "1";
+  const sql = query => execFileSync("sqlite3",[project,query],{encoding:"utf8"}).trim();
+  if (legacy) {
+    sql("CREATE TABLE edit_suggestions(id INTEGER PRIMARY KEY,batch TEXT NOT NULL,anchor BLOB NOT NULL,item TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,change_no INTEGER NOT NULL,original TEXT NOT NULL)");
+    assert.equal(list().items.length,0);
+  }
   review(submit);
   review(submit);
   const rows = list().items;
   assert.equal(review({op:"list",external:true}).items.length,5);
   assert.equal(rows.length,5);
+  if (legacy) {
+    assert.equal(sql("SELECT count(*) FROM edit_suggestions WHERE generated=0"),"5");
+    sql("UPDATE edit_suggestions SET generated=NULL WHERE id=1");
+    assert.equal(review({op:"list",external:true}).items.length,4);
+    assert.equal(list().items.length,5);
+    sql("UPDATE edit_suggestions SET generated=0 WHERE id=1");
+  }
   const ids = rows.map(r=>r.id);
   assert.equal(review({op:"preview",revision,change,ids:[ids[0]]},"--output",join(dir,"ab")).changes.length,1);
   host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
