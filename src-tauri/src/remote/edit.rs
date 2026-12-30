@@ -140,6 +140,30 @@ pub(super) async fn edit(
     .await
 }
 
+pub(super) async fn snapshots(
+    Extension(s): Extension<Shared>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    Json(action): Json<crate::desktop::snapshot_commands::Action>,
+) -> Http<Json<Value>> {
+    use crate::desktop::snapshot_commands::{Action as Version, apply};
+    let client = lease::client(&headers, &peer)?;
+    work(move || {
+        let mut lock = (!matches!(action, Version::List)).then(|| s.lease.lock().unwrap());
+        peer.check()?;
+        if lock.as_mut().is_some_and(|lease| !lease.available(&client)) {
+            return Err(StatusCode::LOCKED.into());
+        }
+        let result = apply(&s.store()?, action)?;
+        if let Some(mut lease) = lock {
+            lease.claim(&client);
+            s.changed.store(true, Ordering::Release);
+        }
+        Ok(Json(result))
+    })
+    .await
+}
+
 pub(super) async fn suggestions(
     Extension(s): Extension<Shared>,
     Extension(peer): Extension<Peer>,

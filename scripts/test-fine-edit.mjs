@@ -43,6 +43,7 @@ try {
     assert.equal(run("timeline","document").words.map(w=>w.text).join(""),"他我觉得她喜欢他我说话");
     console.log("相邻语气词、重复字与上下文重定位通过");
   }else if(process.env.HATECUT_BROWSER_DRIVER){
+    for(let i=1;i<=16;i++) run("snapshot","create","--text",i===16?"自动精剪前 · 访谈初剪":i===15?"补录备份".repeat(23):"访谈 · 第 "+i+" 版");
     host=spawn(cli,["--project",project,"remote","serve"],{timeout:90000});
     const [line]=await once(createInterface({input:host.stdout}),"line",{signal:AbortSignal.timeout(8000)});
     const {chromium}=await import(process.env.HATECUT_BROWSER_DRIVER);
@@ -52,6 +53,26 @@ try {
       page.setDefaultTimeout(10000);
       await page.goto(JSON.parse(line).result.url);
       await page.locator(".project-name").first().tap();
+      const versions=page.locator(".project-snapshots-panel");
+      await page.getByRole("button",{name:"工程版本",exact:true}).tap();
+      await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).tap();
+      assert.equal(await versions.locator(".version-entry").count(),16);
+      for(const width of [320,375,1100]){
+        await page.setViewportSize({width,height:740});
+        await page.emulateMedia({colorScheme:width===375?"dark":"light"});
+        assert(await versions.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+          el.getBoundingClientRect().bottom<=innerHeight &&
+          [...el.querySelectorAll("summary")].every(row=>row.scrollWidth<=row.clientWidth+1)));
+        if(process.env.HATECUT_SNAPSHOT_PREVIEW) await versions.screenshot({path:join(process.env.HATECUT_SNAPSHOT_PREVIEW,width+".png")});
+      }
+      await page.setViewportSize({width:375,height:740});
+      await versions.getByLabel("搜索快照").fill("#15");
+      await versions.locator("summary").tap();
+      await versions.getByRole("button",{name:"重命名"}).tap();
+      await versions.getByLabel("新的快照名称").fill("保留原音");
+      await versions.getByRole("button",{name:"保存",exact:true}).tap();
+      await versions.getByText("保留原音",{exact:true}).waitFor();
+      await versions.getByRole("button",{name:"关闭版本管理"}).tap();
       const calls=[];
       page.on("request",req=>{if(req.url().endsWith("/suggestions"))calls.push(req.postDataJSON().op)});
       const open=()=>page.getByRole("button",{name:"自动精剪",exact:true}).tap();
@@ -109,13 +130,32 @@ try {
       await page.getByRole("button",{name:"停止精剪"}).tap();
       await page.getByText(/已停止，音频未改变/).waitFor();
       assert(!calls.includes("list"));
-      console.log("手机直剪、零列表请求、自定义参数与平滑开关通过");
+      await page.getByRole("button",{name:"关闭精剪"}).tap();
+      await page.unroute("**/suggestions");
+      await page.getByRole("button",{name:"工程版本",exact:true}).tap();
+      await versions.getByText("保留原音",{exact:true}).tap();
+      await versions.getByRole("button",{name:"恢复",exact:true}).tap();
+      await page.getByRole("button",{name:"恢复快照",exact:true}).tap();
+      await versions.locator("[data-active=true]").filter({hasText:"保留原音"}).waitFor();
+      assert.equal(list().smooth,false);
+      await versions.getByLabel("快照名称",{exact:true}).fill("新分支");
+      await versions.getByRole("button",{name:"保存快照",exact:true}).tap();
+      await versions.getByText("新分支",{exact:true}).waitFor();
+      await versions.getByRole("button",{name:"当前分支"}).tap();
+      assert.equal(await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).count(),0);
+      assert.equal(await versions.getByText("保留原音",{exact:true}).count(),1);
+      await versions.getByText("新分支",{exact:true}).tap();
+      await versions.getByRole("button",{name:"删除",exact:true}).tap();
+      await page.getByRole("button",{name:"删除快照",exact:true}).tap();
+      await versions.getByText("新分支",{exact:true}).waitFor({state:"detached"});
+      assert(!run("snapshot","list").some(item=>item.name==="新分支"));
+      console.log("手机直剪、零列表请求、自定义参数、平滑开关、版本搜索、恢复、分支和删除通过");
     } finally {await browser.close();}
   }else{
   const direct=act({...scan,op:"fine",fillers:true,repeats:true});
   assert.equal(direct.appliedCount,0);
   assert.equal(direct.vadReady,false);
-  for(const key of ["candidateCount","skippedTrack","skippedTiming","skippedRestored","untimedCount"]) {
+  for(const key of ["modelCacheHits","modelInferences","candidateCount","skippedTrack","skippedTiming","skippedRestored","untimedCount"]) {
     assert(Number.isSafeInteger(direct[key]) && direct[key]>=0,key);
   }
   assert.equal(act({op:"fine_status"}).phase,"done");

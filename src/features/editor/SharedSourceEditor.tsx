@@ -664,12 +664,13 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
           await refreshMainDocument(result.revision, result.change);
         }} /> : undefined}
     versionControl={<>
-      {remote ? <EditLease path={path} /> : mainMode && mainDocument && <><RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} /><ProjectSnapshots path={path} revision={mainDocument.revision}
+      {remote ? <EditLease path={path} /> : mainMode && mainDocument && <RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} />}
+      {mainMode && mainDocument && <ProjectSnapshots path={path} revision={mainDocument.revision}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
         await refreshMainDocument(revision, change);
-      }} /></>}
+      }} />}
     </>}
     onCopyCodex={!remote && mainMode ? () => copyEditorHandoff(path) : undefined}
     guideClips={mainMode ? mainDocument?.timeline.clips : undefined}

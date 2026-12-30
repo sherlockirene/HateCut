@@ -76,9 +76,14 @@ const showBranch: Story["play"] = async ({ canvasElement }) => {
   const short = canvas.getByText("粗剪 · 短版").closest("li");
   const long = canvas.getByText("粗剪 · 完整版").closest("li");
   const root = canvas.getByText("转写完成").closest("li");
-  expect(short?.contains(current)).toBe(true);
+  expect(current.closest("li")?.dataset.parent).toBe("4");
   expect(long?.parentElement).toBe(short?.parentElement);
-  expect(root?.contains(short ?? null)).toBe(true);
+  expect(short?.dataset.parent).toBe("2");
+  expect(long?.dataset.parent).toBe("2");
+  expect(root?.dataset.parent).toBeUndefined();
+  canvas.getByRole("button", { name: "当前分支" }).click();
+  await waitFor(() => expect(canvas.queryByText("粗剪 · 完整版")).toBeNull());
+  expect(canvas.getByText("转写完成")).toBeVisible();
 };
 
 export const BranchDark: Story = {
@@ -110,6 +115,7 @@ export const ModalConfirmation: Story = {
     const screen = within(canvasElement.ownerDocument.body);
     await userEvent.click(canvas.getByRole("button", { name: "工程版本" }));
     const snapshot = await canvas.findByText("粗剪 · 完整版");
+    await userEvent.click(snapshot);
     const entry = within(snapshot.closest(".version-entry") as HTMLElement);
     const restore = entry.getByRole("button", { name: "恢复" });
 

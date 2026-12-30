@@ -196,6 +196,7 @@ fn routes(s: Shared, quick: bool) -> Router {
         .route("/deleted", post(edit::deleted))
         .route("/preview", post(edit::preview))
         .route("/lease", post(lease::web))
+        .route("/snapshots", post(edit::snapshots))
         .route("/suggestions", post(edit::suggestions))
         .route("/suggestion-audio", post(edit::compare))
         .route("/edit", post(edit::edit))

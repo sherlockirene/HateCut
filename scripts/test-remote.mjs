@@ -815,6 +815,12 @@ async function smoke() {
     assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);
     assert.equal((await edit(receipt.revision, { op: "undo" })).status, 423);
     assert.equal((await send("speech", key, { op: "pause", ...target })).status, 423);
+    assert.equal((await send("speech", key, { op: "align", ...target })).status, 423);
+    assert.equal((await send("snapshots", key, { op: "list" })).status, 200);
+    for (const action of [{op:"create",name:"blocked"}, {op:"restore",id:1,revision:receipt.revision},
+      {op:"rename",id:1,name:"blocked"}, {op:"delete",id:1}]) {
+      assert.equal((await send("snapshots", key, action)).status, 423);
+    }
     assert.equal(await (await send("lease", key, "take")).text(), "mine");
     assert.notEqual((await edit(doc.revision, { op: "undo", operationId })).status, 200);
     assert.deepEqual(await (await edit(doc.revision, { ...del, operationId })).json(), receipt);

@@ -235,3 +235,9 @@ Windows 工作流使用同一次 Cargo 构建生成独立的低版本 NSIS 验�
 ### 导入处理计划
 
 新建素材的选项见 `src/features/projects/import/ProcessingOptions.tsx`。桌面创建、远程上传和 CLI 在 `src-tauri/src/project/files.rs` 发布工程前写入计划。语音分批写回通过 `project/processing.rs` 推进本次计划的预期版本。持有 speech.lock 的队列在所有已排工作结束后才可回收自己的中断分析，精剪写入使用原时间线、版本、设备租约与快照。旧工程没有 import_plan 表，打开和手动语音命令沿用已有路径。参见 [处理规格](spec/2026-12-30-import-processing-spec.md)。
+
+## 补处理和版本历史
+
+`speech align`、桌面及网页的补对齐入口经 `project/speech_jobs/queue.rs` 排入原队列。首次快速转写后可手动补齐，不改写导入计划。直接精剪通过 `manuscript/score_cache.rs` 在项目中复用至多 8192 个模型窗口的概率，按模型版本及完整输入摘要匹配，不保存原文。缓存独立于快照和撤销。顺序剪辑的痕迹投影在 `timeline/move_trace/restore.rs` 查找同源片段间隙，其他情况复用单条恢复校验。
+
+桌面 `project_snapshot` 和配对网页 `/snapshots` 共享 `desktop/snapshot_commands.rs` 操作，写入使用项目编辑租约。工程版本浮窗使用同一份快照列表和来源关系。详见[补处理、精剪复用与版本历史](spec/2026-12-30-processing-history-spec.md)。
