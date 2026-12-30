@@ -193,6 +193,7 @@ try {
       await versions.getByLabel("搜索快照").fill("#15");
       await card(15).tap();
       await versions.getByRole("button",{name:"恢复",exact:true}).tap();
+      assert.match(await page.getByRole("alertdialog").innerText(), /#15[\s\S]*当前工作区/);
       await page.getByRole("button",{name:"恢复快照",exact:true}).tap();
       await versions.locator("[data-active=true]").filter({hasText:"保留原音"}).waitFor();
       assert.equal(list().smooth,false);

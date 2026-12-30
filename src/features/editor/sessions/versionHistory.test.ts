@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { versionHistory } from "./versionHistory";
+import { versionHistory, versionSummary } from "./versionHistory";
 import { versionMap } from "./versionMap";
 
 function layout(parents: (number | null)[]) {
@@ -29,4 +29,17 @@ it("keeps deep forks readable, searches by name or id and follows only the activ
   expect(versionHistory(items, "另一", false)).toEqual([other]);
   expect(versionHistory(items, "#2001", false)).toEqual([other]);
   expect(versionHistory([{...other,active:true,parentId:2001}], "", true)).toHaveLength(1);
+});
+
+it("compares the real parent even across branches and never guesses deleted origins", () => {
+  const rows = [
+    { id: 61, parentId: 7, durationFrames: 48000 },
+    { id: 58, parentId: 57, durationFrames: 124800 },
+    { id: 7, parentId: null, durationFrames: 96000 },
+    { id: 8, parentId: 7, durationFrames: 96000 },
+  ];
+  expect(versionSummary(rows, rows[0])).toContain("较 #7 缩短 1 秒");
+  expect(versionSummary(rows, rows[1])).not.toContain("缩短");
+  expect(versionSummary(rows, rows[2])).toContain("直接派生 2 个版本");
+  expect(versionSummary(rows, rows[3])).toContain("时长不变");
 });

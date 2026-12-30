@@ -7,13 +7,14 @@ import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import ConfirmationDialog from "../../../shared/confirmation/ConfirmationDialog";
 import { projectError } from "../../projects/projectError";
 import { formatCacheBytes } from "../../projects/projectFiles";
-import { versionHistory } from "./versionHistory";
+import { clockLabel } from "../../timeline/WorkspaceTimeline";
+import { durationDelta, versionHistory, versionSummary } from "./versionHistory";
 import "./ProjectSnapshots.css";
 
 const VersionCanvas = lazy(() => import("./VersionCanvas"));
 
-export default function ProjectSnapshots({ path, revision, change, onRestore }: {
-  path: string; revision: number; change?: number; onRestore(result: { revision: number; change: number }): Promise<void>;
+export default function ProjectSnapshots({ path, revision, change, durationFrames, onRestore }: {
+  path: string; revision: number; change?: number; durationFrames?: number; onRestore(result: { revision: number; change: number }): Promise<void>;
 }) {
   const panelId = useId();
   const [items, setItems] = useState<Snapshot[]>([]);
@@ -40,8 +41,10 @@ export default function ProjectSnapshots({ path, revision, change, onRestore }: 
     setConfirmation({ op, item, revision, change });
   }
 
+  const stale = confirmation?.op === "restore" &&
+    (confirmation.revision !== revision || confirmation.change !== change);
   async function confirm() {
-    if (!confirmation) return;
+    if (!confirmation || stale) return;
     const { op, item, revision, change } = confirmation;
     await run(async () => {
       if (op === "restore") {
@@ -66,6 +69,7 @@ export default function ProjectSnapshots({ path, revision, change, onRestore }: 
   const canvas = opened && items.length > 0;
   const scope = useMemo(() => versionHistory(items,"",branch && !!active),[items,branch,active]);
   function details(item: Snapshot) {
+    const summary = versionSummary(items, item);
     return (
       <div className="version-extra">
         {rename?.id === item.id ? <form onSubmit={event => {
@@ -83,6 +87,7 @@ export default function ProjectSnapshots({ path, revision, change, onRestore }: 
           <button type="button" disabled={busy} onClick={() => setRename(undefined)}>取消</button>
         </form> : <>
           <div>
+            {summary && <small>{summary}</small>}
             {item.addedBytes > 0 && <small>新增 {formatCacheBytes(item.addedBytes)}</small>}
             {(item.transcriptionPending > 0 || item.alignmentPending > 0) && <small>
               {[
@@ -100,6 +105,14 @@ export default function ProjectSnapshots({ path, revision, change, onRestore }: 
       </div>
     );
   }
+  const target = confirmation?.item;
+  const preview = target ? [
+    `恢复到 #${target.id}「${target.name}」 · ${clockLabel(target.durationFrames / 48000).split(".")[0]}。`,
+    durationFrames !== undefined && !stale && `较当前工作区${durationDelta(target.durationFrames - durationFrames)}。`,
+    target.transcriptionPending > 0 && `仍有 ${target.transcriptionPending} 段待转写。`,
+    target.alignmentPending > 0 && `仍有 ${target.alignmentPending} 段待对齐。`,
+    "未保存的更改会先存为恢复点。",
+  ].filter(Boolean).join("") : "";
   const deleting = confirmation?.op === "delete";
   const confirmLabel = deleting ? "删除快照" : "恢复快照";
 
@@ -154,12 +167,13 @@ export default function ProjectSnapshots({ path, revision, change, onRestore }: 
         title={`${confirmLabel}？`}
         description={deleting
           ? `删除「${confirmation?.item.name ?? ""}」后，将无法从这个快照恢复工程。`
-          : `恢复到「${confirmation?.item.name ?? ""}」。如果当前工程有未保存的更改，系统会先保存一个恢复点。`}
+          : preview}
         confirmLabel={confirmLabel}
         destructive={deleting}
         icon={deleting ? <Trash2 size={22} /> : <History size={22} />}
         busy={busy}
-        error={error}
+        confirmDisabled={stale}
+        error={stale ? "工作区已更新，请取消后重新选择版本。" : error}
         onConfirm={() => void confirm()}
       />
       {!items.length && !busy && <p>还没有快照。</p>}

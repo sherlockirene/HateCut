@@ -9,6 +9,7 @@ type Props = {
   restoreFocus?: () => void;
   container?: HTMLElement | null;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string;
   title: string;
   description: string;
@@ -27,6 +28,7 @@ export default function ConfirmationDialog({
   restoreFocus,
   container,
   busy = false,
+  confirmDisabled = false,
   error,
   title,
   description,
@@ -66,10 +68,10 @@ export default function ConfirmationDialog({
             onClick={alternative.onClick}>{alternative.label}</button>}
           <AlertDialog.Action
             className="confirmation-dialog-confirm"
-            aria-disabled={busy}
+            disabled={confirmDisabled} aria-disabled={busy || confirmDisabled}
             onClick={event => {
               if (open !== undefined || busy) event.preventDefault();
-              if (!busy) onConfirm();
+              if (!busy && !confirmDisabled) onConfirm();
             }}
           >{busy ? "处理中…" : confirmLabel}</AlertDialog.Action>
         </div>

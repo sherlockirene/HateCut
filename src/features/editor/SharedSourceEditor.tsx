@@ -668,7 +668,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
         }} /> : undefined}
     versionControl={<>
       {remote ? <EditLease path={path} /> : mainMode && mainDocument && <RemoteDialog key={path} path={path} onChange={() => refreshMainDocument()} />}
-      {mainMode && mainDocument && <ProjectSnapshots path={path} revision={mainDocument.revision} change={mainDocument.change}
+      {mainMode && mainDocument && <ProjectSnapshots path={path} durationFrames={mainDocument.timeline.sampleCount} revision={mainDocument.revision} change={mainDocument.change}
       onRestore={async ({ revision, change }) => {
         stop();
         setRange(undefined);
