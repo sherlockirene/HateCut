@@ -59,6 +59,32 @@ try {
       await card(0).waitFor();
       assert.equal(await card(0).getAttribute("data-parent"),"16");
       assert.equal(await versions.locator('[data-kind="fold"]').count(),1);
+      const stage=versions.locator(".version-stage");
+      const wheel=async (ctrlKey,deltaY)=>stage.evaluate((el,args)=>{
+        const box=el.getBoundingClientRect();
+        el.dispatchEvent(new WheelEvent("wheel",{...args,bubbles:true,cancelable:true,
+          clientX:box.x+100,clientY:box.y+100}));
+        return new DOMMatrix(getComputedStyle(el.firstElementChild).transform).a;
+      },{ctrlKey,deltaY});
+      const plain=await wheel(false,-20);
+      const baseline=await wheel(false,20);
+      assert(Math.abs(plain-baseline-.02)<.001);
+      assert(Math.abs(await wheel(true,-20)-baseline-.04)<.001);
+      assert(Math.abs(await wheel(true,20)-baseline)<.001);
+      // Emulate WebKit's scale events on fine and coarse pointers separately.
+      const gesture=async fine=>stage.evaluate((el,fine)=>{
+        const original=window.matchMedia;
+        const send=(type,scale)=>el.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{scale}));
+        try {
+          window.matchMedia=q=>q==="(pointer: fine)"?{matches:fine}:original(q);
+          send("gesturestart",1);
+          send("gesturechange",1.05);
+          send("gestureend",1.05);
+          return new DOMMatrix(getComputedStyle(el.firstElementChild).transform).a;
+        } finally {window.matchMedia=original;}
+      },fine);
+      assert(Math.abs(await gesture(false)-baseline)<.001);
+      assert(Math.abs(await gesture(true)-baseline-.1)<.001);
       await versions.getByLabel("适应画布").tap();
       await page.waitForFunction(()=>{
         const box=document.querySelector(".version-canvas").getBoundingClientRect();

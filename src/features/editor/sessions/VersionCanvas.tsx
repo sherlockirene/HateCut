@@ -1,3 +1,4 @@
+import { minScale, maxScale, useCanvasPinch } from "./useCanvasPinch";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TransformWrapper, TransformComponent, type ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 import { LocateFixed, Maximize, Minus, Plus, GitBranch, X } from "lucide-react";
@@ -16,6 +17,7 @@ export default function VersionCanvas({items, query, details, save, position}: {
   const [scale, zoom] = useState(100);
   const controls = useRef<ReactZoomPanPinchRef>(null);
   const bounds = useRef<HTMLDivElement>(null);
+  useCanvasPinch(bounds, controls);
   const nodes = useMemo(() => versionMap(items,query,expanded),[items,query,expanded]);
   const byId = new Map(items.map(i => [i.id,i]));
   const positions = new Map(nodes.map(n => [n.id,n]));
@@ -57,7 +59,7 @@ export default function VersionCanvas({items, query, details, save, position}: {
     return () => cancelAnimationFrame(frame);
   },[target,nodes]);
   return <div className="version-canvas" ref={bounds}>
-    <TransformWrapper ref={controls} minScale={0.08} maxScale={2.5} limitToBounds={false}
+    <TransformWrapper ref={controls} minScale={minScale} maxScale={maxScale} limitToBounds={false}
       doubleClick={{disabled:true}} onTransformed={(_,s)=>{
         zoom(Math.round(s.scale*100));
         if (!query && !expanded.size) position.current={key,x:s.positionX,y:s.positionY,scale:s.scale};
