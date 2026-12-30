@@ -174,7 +174,9 @@ impl Store {
         Self::speech_status_from(&tx)
     }
 
-    fn speech_status_from(db: &rusqlite::Connection) -> Result<Vec<SpeechStatus>> {
+    pub(in crate::project) fn speech_status_from(
+        db: &rusqlite::Connection,
+    ) -> Result<Vec<SpeechStatus>> {
         let has_pauses: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='speech_pauses')",
             [],

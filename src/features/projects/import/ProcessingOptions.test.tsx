@@ -20,3 +20,9 @@ test("按语音与精剪分组并逐行解释", () => {
   expect(html).toContain("自动精剪");
   expect(html.match(/<small/g)).toHaveLength(7);
 });
+
+test("混合导入允许可处理的音轨精剪并提示范围", () => {
+  const html = renderToStaticMarkup(<ProcessingOptions partial options={{value:defaults, change:()=>{}}} />);
+  expect(html).toContain("仅精剪单轨");
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(7);
+});

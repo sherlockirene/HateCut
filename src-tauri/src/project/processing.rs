@@ -58,7 +58,10 @@ impl Store {
         let state = Self::read(&tx)?.current;
         let phase = if !plan.transcribe {
             "off"
-        } else if plan.fine() && state.assets.iter().any(|a| !a.supports_fine()) {
+        } else if plan.fine()
+            && !state.assets.is_empty()
+            && !state.assets.iter().any(|a| a.supports_fine())
+        {
             "multitrack"
         } else {
             "speech"
@@ -74,14 +77,20 @@ impl Store {
     pub(crate) fn peek_processing(path: &std::path::Path) -> Result<Value> {
         let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         if !snapshots::exists(&db, "import_plan")? {
-            return Ok(json!({"phase":"legacy"}));
+            return Self::legacy_progress(&db);
         }
         Self(path.to_owned()).processing_status()
+    }
+    fn legacy_progress(db: &Connection) -> Result<Value> {
+        if !snapshots::exists(db, "speech_chunks")? {
+            return Ok(json!({"phase":"legacy"}));
+        }
+        Ok(json!({"phase":"legacy","jobs":Self::speech_status_from(db)?}))
     }
     pub fn processing_status(&self) -> Result<Value> {
         let db = self.connect(false)?;
         let Some(plan) = read(&db)? else {
-            return Ok(json!({"phase":"legacy"}));
+            return Self::legacy_progress(&db);
         };
         let phase: String = db.query_row("SELECT phase FROM import_plan", [], |r| r.get(0))?;
         let jobs = self.speech_status()?;
@@ -142,7 +151,7 @@ impl Store {
             )?
         {
             return Ok(None);
-        } else if state.assets.iter().any(|a| !a.supports_fine()) {
+        } else if !state.assets.iter().any(|a| a.supports_fine()) {
             "multitrack"
         } else {
             ""

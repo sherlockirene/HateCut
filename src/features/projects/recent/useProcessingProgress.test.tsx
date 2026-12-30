@@ -40,3 +40,11 @@ test("进度读取断线后重试，精剪期间持续跟踪，结束后停止�
     vi.unstubAllGlobals();
   }
 });
+
+test("旧工程暂停时展示实际覆盖率，转写结束后区分核对与补标点失败", () => {
+  const job = { paused:true, failed:1, transcribedUs:3194701000, transcriptionTotalUs:18976366000,
+    punctuation:{failed:1} } as import("../../../shared/speechQueue").SpeechJob;
+  expect(describeProcessing({phase:"legacy", jobs:[job]})).toContain("16.8%");
+  expect(describeProcessing({phase:"legacy", jobs:[{...job, paused:false}]})).toContain("补标点失败");
+  expect(describeProcessing({phase:"done", jobs:[{...job, paused:false, failed:0, review:2}]})).toContain("待核对");
+});

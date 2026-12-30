@@ -163,8 +163,9 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
   const effectiveName = name?.trim() || suggestedName;
   const subtitleFor = (item: Input) => item.manualSubtitle ? item.subtitle : matchSidecar(item.input, sidecars);
   const options = useProcessingOptions();
-  const limited = inputs.some(({ media, stream }) => media && media.tracks.length > 1 &&
+  const unsupported = inputs.filter(({ media, stream }) => media && media.tracks.length > 1 &&
     !media.tracks.some(track => track.streamIndex === (stream ?? media.primaryStreamIndex) && track.role === "mix"));
+  const limited = unsupported.length > 0 && unsupported.length === inputs.length;
   const available = onSubmit ? (append ? inputs.length > 0 : Boolean(effectiveName)) && inputs.every((item) => item.media && !item.issue) : Boolean(browserAudio);
   async function submit() {
     if (!available || locked) return;
@@ -235,7 +236,7 @@ export default function ImportPage({ append, initialPaths, onBack, onSubmit, onI
           <span>也可以稍后添加</span>
           <button type="button" disabled={locked} onClick={() => void choose()}>选择素材…</button>
         </div>}
-        {inputs.length > 0 && place && <ProcessingOptions options={options} limited={limited} disabled={locked} />}
+        {inputs.length > 0 && place && <ProcessingOptions options={options} limited={limited} partial={!limited && unsupported.length > 0} disabled={locked} />}
         {inputs.length > 0 && place && <ImportComponents plan={limited ? speechOnly(options.value) : options.value} />}
       </section>
       <footer>

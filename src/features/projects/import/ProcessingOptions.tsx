@@ -35,8 +35,8 @@ export function useProcessingOptions() {
   }};
 }
 
-export function ProcessingOptions({ options, limited, disabled }: {
-  options: ReturnType<typeof useProcessingOptions>; limited?: boolean; disabled?: boolean;
+export function ProcessingOptions({ options, limited, partial, disabled }: {
+  options: ReturnType<typeof useProcessingOptions>; limited?: boolean; partial?: boolean; disabled?: boolean;
 }) {
   const { value, change } = options;
   return <div className="processing-options">
@@ -52,7 +52,7 @@ export function ProcessingOptions({ options, limited, disabled }: {
         </button>;
       })}
     </fieldset>)}
-    <p>{limited ? "多轨素材需要标记为混音的主轨，当前只处理语音。" :
+    <p>{partial ? "仅精剪单轨和已标记的混音主轨，其他素材只处理语音。" : limited ? "多轨素材需要标记为混音的主轨，当前只处理语音。" :
       value.fillers || value.repeats || value.pauses
         ? "精剪会直接应用，可通过剪辑痕迹或剪前快照恢复。"
         : value.transcribe ? "保留原音，不自动剪辑。" : "仅导入素材，稍后可手动处理。"}</p>

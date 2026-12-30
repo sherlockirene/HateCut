@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { remote } from "../../../platform/remoteSession";
 import { speechRequest } from "../../../platform/nativeSpeechQueue";
 import type { ProjectEntry } from "../../../platform/projects";
-import type { SpeechJob } from "../../../shared/speechQueue";
+import { partialCoverage, type SpeechJob } from "../../../shared/speechQueue";
 import { sourcePrefix } from "./recentProjects";
 
 type Status = { phase: string; jobs?: SpeechJob[]; fine?: { phase: string; processed?: number; total?: number } };
@@ -12,7 +12,8 @@ export function describeProcessing({ phase, jobs = [], fine }: Status) {
     const percent = finePercent(fine);
     return "自动精剪 · " + finePhases[fine.phase] + (percent === undefined ? "" : " " + percent + "%");
   }
-  if (jobs.some(job => job.paused)) return "语音已暂停";
+  const paused = jobs.find(job => job.paused);
+  if (paused) return ["语音已暂停", partialCoverage(paused)].filter(Boolean).join(" · ");
   if (jobs.some(job => job.cancelled)) return "语音已取消";
   const running = jobs.find(job => job.running || job.queued);
   if (running) {
@@ -21,7 +22,10 @@ export function describeProcessing({ phase, jobs = [], fine }: Status) {
     const total = running.transcriptionTotalUs;
     return name + (name === "语音转写" && total ? " " + Math.floor(100 * (running.transcribedUs ?? 0) / total) + "%" : "中");
   }
-  if (jobs.some(job => job.failed)) return "语音处理失败 · 打开重试";
+  const failed = jobs.find(job => job.failed);
+  if (failed) return (failed.punctuation?.failed ? "补标点失败 · 已保留原文" :
+    failed.alignment?.failed ? "字级对齐失败" : "语音处理失败") + " · 打开重试";
+  if (jobs.some(job => job.review) && (phase === "done" || phase === "legacy")) return "有片段待核对";
   return ({
     edited: "工程有修改，未自动精剪", stopped: "精剪已停止", missing: "精剪组件未就绪",
     failed: "精剪失败", multitrack: "多轨未精剪", speech: "等待处理", done: "处理完成",
