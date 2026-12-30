@@ -427,6 +427,8 @@ podcastctl --project session.sqlite track import-srt --asset asset-2 --stream 1 
 
 ## 本地语音任务
 
+`speech align --asset ID --stream INDEX` 在快速转写后显式补做字级对齐，仅排队没有精确时间的字幕。已建立对齐任务时复用队列，失败块沿用 retry-failed，不改原导入配置。暂停时需 resume，再用 speech run 推进。仅转写组件返回 SPEECH_ALIGN_UNSUPPORTED。
+
 `speech enqueue --asset ID --stream INDEX` 检查源轨。已有对齐稿时排入细化任务，只有音频时先排入转写。每块完成后立即写入句级字幕，并排入独立的对齐任务。排队与运行是独立命令，桌面会驱动同一队列。现成的工程编辑命令直接读取逐步写入的文稿。
 
 `speech annotate --asset ID --stream INDEX` 为已有文稿的音轨排队分析情绪，保留原字、时间和音频版本。重复排队会复用已有任务。使用 `speech run` 推进队列，`speech status` 返回独立的 `emotions` 计数。当前转写模型不支持情绪时，任务记录具体原因。

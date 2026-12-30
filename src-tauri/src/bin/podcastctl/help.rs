@@ -51,7 +51,7 @@ const CATALOG: &str = "podcastctl --project PATH COMMAND [OPTIONS]
   track put-document --asset ID --stream INDEX --input document.json
   track read-document --asset ID --stream INDEX
   track read-page --asset ID --stream INDEX --max-chars N [--offset N] [--base-revision N]
-  speech enqueue|annotate|punctuate|pause|resume|retry-failed|cancel|retry --asset ID --stream INDEX
+  speech enqueue|align|annotate|punctuate|pause|resume|retry-failed|cancel|retry --asset ID --stream INDEX
   speech focus --asset ID --stream INDEX --start-us N
   speech retry --asset ID --stream INDEX --cue ID[,ID...]   暂停时仍可对齐指定句，批量任务等待继续
   speech prepare|cues|models

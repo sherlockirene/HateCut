@@ -1,4 +1,4 @@
-import { speechTrackState } from "../manuscript/speech/speechTrackState";
+import { canAddAlignment, speechTrackState } from "../manuscript/speech/speechTrackState";
 import type { SpeechJob, SpeechAction } from "../manuscript/speech/useSpeechJobs";
 import { type DragEvent } from "react";
 import { Captions, ChevronRight, FileAudio, GripVertical, Headphones, MoreHorizontal, Pause, Play, Plus } from "lucide-react";
@@ -90,8 +90,10 @@ export function AssetLibrary({ sourceLibrary, sequenceOnly, sequenceTimeline, cu
                           aria-label={`给 ${name} 添加字幕`}>
                           <Captions size={14} aria-hidden="true" /> 添加字幕
                         </button>}
-                        {sourceLibrary.speechControl && !speech && <button type="button"
-                          onClick={() => void sourceLibrary.speechControl?.(asset.id, item.streamIndex, "enqueue")}>{imported ? "字级对齐" : "转写"}</button>}
+                        {sourceLibrary.speechControl && !imported && !speech && <button type="button"
+                          onClick={() => void sourceLibrary.speechControl?.(asset.id, item.streamIndex, "enqueue")}>转写</button>}
+                        {sourceLibrary.speechControl && imported && canAddAlignment(speech) && <button type="button"
+                          onClick={() => void sourceLibrary.speechControl?.(asset.id, item.streamIndex, "align")}>字级对齐</button>}
                         {sourceLibrary.speechControl && !!speech?.failed && <button type="button"
                           onClick={() => void sourceLibrary.speechControl?.(asset.id, item.streamIndex, "retry_failed")}>重试失败片段</button>}
                         {imported && sourceLibrary.speechControl && !pendingSpeech && !speech?.emotions?.done &&

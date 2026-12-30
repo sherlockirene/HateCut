@@ -290,3 +290,13 @@ test("Windows 区分转写和对齐缺件，保留非组件错误", () => {
   expect(render(false, "读取工程失败")).toContain("读取工程失败");
   expect(render(false, "读取工程失败")).not.toContain("未内置");
 });
+
+test("quick transcripts can add missing stages without duplicating completed alignment", () => {
+  const counts = { queued: 0, running: 0, done: 1, review: 0, cancelled: 0, failed: 0 };
+  const render = (aligned: boolean) => renderToStaticMarkup(<SpeechProgress hasText hasMedia loading={false}
+    jobs={[{ ...job, ...counts, transcription: counts, alignment: aligned ? counts : undefined }]}
+    onControl={() => {}} />);
+  expect(render(false)).toContain("补做字级对齐");
+  expect(render(false)).toContain("补标点");
+  expect(render(true)).not.toContain("补做字级对齐");
+});

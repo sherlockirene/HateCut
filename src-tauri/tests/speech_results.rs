@@ -451,3 +451,26 @@ fn speech_runner_takes_focus_before_an_earlier_unfocused_window() {
     assert_eq!(done[0]["done"], 2);
     assert_eq!(p.steps(), "transcribe 300\ntranscribe 200\n");
 }
+
+#[test]
+fn explicit_alignment_after_quick_import_is_idempotent() {
+    let p = Project::new(json!({}));
+    p.seed(json!([{"id":"first","text":"甲乙","startUs":100000,"endUs":300000}]));
+    p.run(&["speech", "enqueue", "--asset", "asset-1", "--stream", "0"]);
+    let db = rusqlite::Connection::open(p.0.path().join("case.podedit")).unwrap();
+    db.execute_batch(r#"UPDATE speech_chunks SET cues='[]',status='done';
+    CREATE TABLE import_plan(id INTEGER PRIMARY KEY,data TEXT NOT NULL,phase TEXT NOT NULL,expected INTEGER NOT NULL);
+    INSERT INTO import_plan VALUES(1,'{"transcribe":true,"punctuate":false,"align":false,"fillers":false,"repeats":false,"pauses":false,"enhance":false}','done',1);"#).unwrap();
+    for _ in 0..2 {
+        p.run(&["speech", "align", "--asset", "asset-1", "--stream", "0"]);
+    }
+    let n: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM speech_chunks WHERE status='queued' AND cues!='[]'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(p.run(&["speech", "plan"])["phase"], "done");
+}

@@ -39,6 +39,10 @@ pub enum Action {
         asset_id: String,
         stream: usize,
     },
+    Align {
+        asset_id: String,
+        stream: usize,
+    },
     Annotate {
         asset_id: String,
         stream: usize,
@@ -92,6 +96,7 @@ impl Action {
                 | Self::RetryFailed { .. }
                 | Self::RetryCues { .. }
                 | Self::Enqueue { .. }
+                | Self::Align { .. }
                 | Self::Annotate { .. }
                 | Self::Punctuate { .. }
         )
@@ -166,6 +171,7 @@ pub(crate) fn apply_action(store: &Store, path: &std::path::Path, action: Action
             return Ok(Value::Null);
         }
         Action::Enqueue { asset_id, stream } => store.speech_enqueue(&asset_id, stream)?,
+        Action::Align { asset_id, stream } => store.speech_align(&asset_id, stream)?,
         Action::Annotate { asset_id, stream } => store.speech_annotate(&asset_id, stream)?,
         Action::Punctuate { asset_id, stream } => store.speech_punctuate(&asset_id, stream)?,
         Action::Focus {

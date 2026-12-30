@@ -95,12 +95,13 @@ pub(super) fn run(store: &Store, args: &Args) -> Result<Value> {
             }
             serde_json::to_value(store.speech_status()?)?
         }
-        "enqueue" | "annotate" | "punctuate" | "focus" | "pause" | "resume" | "retry-failed"
-        | "cancel" | "retry" => {
+        "enqueue" | "align" | "annotate" | "punctuate" | "focus" | "pause" | "resume"
+        | "retry-failed" | "cancel" | "retry" => {
             let asset = args.required("--asset")?;
             let stream = args.stream("--stream")?;
             match command {
                 "enqueue" => store.speech_enqueue(asset, stream)?,
+                "align" => store.speech_align(asset, stream)?,
                 "annotate" => store.speech_annotate(asset, stream)?,
                 "punctuate" => store.speech_punctuate(asset, stream)?,
                 "focus" => store.speech_focus(asset, stream, args.number("--start-us")?)?,

@@ -761,7 +761,7 @@ export default function SharedSourceEditor({ path, onHome, paired, projectTitle,
         if (!job) return;
         const waiting = speechTrackState(job).waitingForResume > 0;
         setQueueNotice(waiting && op === "retry_failed" ? "已加入重试队列，继续处理后开始。"
-          : waiting && (op === "annotate" || op === "punctuate") ? "已加入后台队列，继续处理后开始。" : "");
+          : waiting && (op === "align" || op === "annotate" || op === "punctuate") ? "已加入后台队列，继续处理后开始。" : "");
       }).catch((failure) => setError(projectError(failure)));
     },
     importSubtitle: remote ? undefined : importSubtitle,

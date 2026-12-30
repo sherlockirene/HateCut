@@ -1,6 +1,6 @@
 import { HostContext } from "../../../platform/hostCapabilities";
 import ComponentManager from "../../components/ComponentManager";
-import { speechTrackState } from "./speechTrackState";
+import { canAddAlignment, speechTrackState } from "./speechTrackState";
 import { AlertCircle, ChevronUp, Pause, Play, RotateCcw } from "lucide-react";
 import { useContext, useId, useRef, useState } from "react";
 import type { SpeechAction, SpeechJob, SpeechRepairResult } from "./useSpeechJobs";
@@ -267,6 +267,12 @@ export default function SpeechProgress({ timingPath, playbackCache, jobs, hasMed
         {blocked && <p>{error}</p>}
         {failed && paused && !blocked && <p>重试失败片段后，继续处理时才会执行。</p>}
         <div className="speech-panel-actions">
+          {target && onControl && !active && !cancelled && !blocked && !loading && (job?.transcription?.done || hasSubtitle?.(target)) ? <>
+            {canAddAlignment(job) &&
+              <button type="button" disabled={!!busy} onClick={() => void run("align")}>补做字级对齐</button>}
+            {!job?.punctuation?.done && !job?.punctuation?.queued && !job?.punctuation?.failed &&
+              <button type="button" disabled={!!busy} onClick={() => void run("punctuate")}>补标点</button>}
+          </> : null}
           {job && onControl && (active || paused) && !cancelled && !manual &&
             <button type="button" disabled={!!busy} onClick={() => void run("cancel")}>取消本轨剩余处理</button>}
           {!openReview && failed && onControl && primary?.op !== "retry_failed" &&

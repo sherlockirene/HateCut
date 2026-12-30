@@ -24,6 +24,12 @@ pub(super) fn enqueue_refinement(db: &Connection, chunk: &Chunk, words: Vec<Word
     Ok(())
 }
 
+enum Request {
+    Prepare,
+    Annotate,
+    Align,
+}
+
 impl Store {
     pub fn speech_prepare(&self) -> Result<()> {
         let plan = super::super::processing::read(&self.connect(false)?)?;
@@ -70,14 +76,26 @@ impl Store {
     }
 
     pub fn speech_enqueue(&self, id: &str, stream: usize) -> Result<()> {
-        self.enqueue_speech(id, stream, false)
+        self.enqueue_speech(id, stream, Request::Prepare)
     }
 
     pub fn speech_annotate(&self, id: &str, stream: usize) -> Result<()> {
-        self.enqueue_speech(id, stream, true)
+        self.enqueue_speech(id, stream, Request::Annotate)
     }
 
-    fn enqueue_speech(&self, id: &str, stream: usize, annotate: bool) -> Result<()> {
+    pub fn speech_align(&self, id: &str, stream: usize) -> Result<()> {
+        if Profiles::load()?.asr_only {
+            return Err(Error::new(
+                "SPEECH_ALIGN_UNSUPPORTED",
+                "当前组件仅支持转写。",
+            ));
+        }
+        self.enqueue_speech(id, stream, Request::Align)
+    }
+
+    fn enqueue_speech(&self, id: &str, stream: usize, request: Request) -> Result<()> {
+        let annotate = matches!(request, Request::Annotate);
+        let align = matches!(request, Request::Align);
         let mut db = self.connect(false)?;
         initialize(&db)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -86,8 +104,8 @@ impl Store {
         let track = asset.track(stream)?;
         let source = source_key(asset)?;
         let known: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM speech_chunks WHERE asset=?1 AND stream=?2 AND source=?3 AND status!='superseded' AND cues!=?5 AND (cues='null')=?4)",
-            params![id, stream as i64, source, annotate, punctuation::CUES],
+            "SELECT EXISTS(SELECT 1 FROM speech_chunks WHERE asset=?1 AND stream=?2 AND source=?3 AND status!='superseded' AND cues!=?5 AND (cues='null')=?4 AND (?6=0 OR cues!='[]' OR status!='done'))",
+            params![id, stream as i64, source, annotate, punctuation::CUES,align],
             |row| row.get(0),
         )?;
         if known {
@@ -99,7 +117,7 @@ impl Store {
         if duration == 0 {
             return Err(Error::new("SPEECH_DURATION", "这份音频没有可用时长。"));
         }
-        if annotate && !asset.aligned_streams.contains(&stream) {
+        if (annotate || align) && !asset.aligned_streams.contains(&stream) {
             return Err(Error::new(
                 "SPEECH_NO_TRANSCRIPT",
                 "请先转写或导入这条轨道的字幕。",
@@ -107,8 +125,9 @@ impl Store {
         }
         let mut added_asr = false;
         if !annotate && asset.aligned_streams.contains(&stream) {
-            if super::super::processing::read(&tx)?.is_some_and(|p| !p.align)
-                || Profiles::load().is_ok_and(|p| p.asr_only)
+            if !align
+                && (super::super::processing::read(&tx)?.is_some_and(|p| !p.align)
+                    || Profiles::load().is_ok_and(|p| p.asr_only))
             {
                 return Ok(());
             }

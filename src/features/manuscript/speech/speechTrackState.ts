@@ -13,3 +13,10 @@ export function speechTrackState(job?: Track) {
   const waitingForResume = paused && job ? Math.max(0, job.queued - (job.manualQueued ?? 0)) : 0;
   return { paused, pausing, active, manual, waitingForResume, shouldRun: active || manual };
 }
+
+export function canAddAlignment(job?: SpeechJob) {
+  const { active, manual } = speechTrackState(job);
+  const counts = job?.alignment;
+  return !active && !manual && !job?.cancelled && !job?.transcribePending && !job?.transcription?.failed &&
+    !counts?.queued && !counts?.running && !counts?.done && !counts?.review && !counts?.failed;
+}
