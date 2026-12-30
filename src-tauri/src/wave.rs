@@ -422,6 +422,13 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             *end = (*end).max(span.end);
         }
     }
+    // Short sequences already fit a single preview block per stream.
+    // Preserve immediate preview after export without caching long prefixes.
+    const MAX_PIPES: usize = 8;
+    let warm_preview = needed.len() <= MAX_PIPES
+        && needed
+            .values()
+            .all(|&end| end <= pcm_cache::CACHE_BLOCK_FRAMES);
     let mut forward = BTreeMap::new();
     let mut last = BTreeMap::new();
     let mut backwards = std::collections::BTreeSet::new();
@@ -448,7 +455,11 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             Some(reader) if reader.is_indexed() => {
                 seek_readers.insert((asset, stream), reader);
             }
-            _ if !prefer_indexed && !backwards.contains(&(asset, stream)) && forward.len() < 8 => {
+            _ if !prefer_indexed
+                && !warm_preview
+                && !backwards.contains(&(asset, stream))
+                && forward.len() < MAX_PIPES =>
+            {
                 forward.insert(
                     (asset, stream),
                     pcm_cache::ExportReader::new(&plan.cache_root, source, stream, end)?,
@@ -457,7 +468,7 @@ pub(crate) fn render_wav(plan: &PlaybackPlan, output: &Path, prefer_indexed: boo
             _ => {
                 // Reordered source ranges need random access. Keep their scratch
                 // files out of the persistent preview cache, also on errors.
-                let root = if prefer_indexed {
+                let root = if prefer_indexed || warm_preview {
                     plan.cache_root.as_path()
                 } else {
                     if scratch.is_none() {

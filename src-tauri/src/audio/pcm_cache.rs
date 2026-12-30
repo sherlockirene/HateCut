@@ -38,7 +38,7 @@ use std::{
 };
 
 pub(crate) const FRAME_BYTES: u64 = 8;
-const CACHE_BLOCK_FRAMES: u64 = RATE * 2;
+pub(crate) const CACHE_BLOCK_FRAMES: u64 = RATE * 2;
 const SEEK_BLOCK_FRAMES: u64 = RATE * 4;
 const SEEK_PREROLL: u64 = RATE * 2;
 
