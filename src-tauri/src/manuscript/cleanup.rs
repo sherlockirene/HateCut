@@ -26,6 +26,7 @@ pub(super) struct Cleanup<'a> {
     pub keep: Vec<f32>,
     counts: HashMap<(&'a str, &'static str), usize>,
 }
+pub(super) const MODEL_MARKERS: [&str; 4] = ["就是", "然后", "那个", "这个"];
 const MARKERS: [&str; 9] = [
     "就是说",
     "怎么说呢",
@@ -324,7 +325,7 @@ impl<'a> Cleanup<'a> {
         } else {
             0.10
         };
-        if matches!(marker, "就是" | "然后" | "那个" | "这个")
+        if MODEL_MARKERS.contains(&marker)
             && self
                 .keep
                 .get(i..i + len)

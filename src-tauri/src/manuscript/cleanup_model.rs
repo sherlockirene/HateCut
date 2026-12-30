@@ -104,8 +104,34 @@ fn infer(
 fn score(
     words: &[Word],
     vocab: &HashMap<char, i64>,
+    tick: impl FnMut(usize, usize) -> Result<()>,
+    run: impl FnMut(&[i64]) -> Result<Vec<f32>>,
+) -> Result<Vec<f32>> {
+    // Mark both words, including when a 128-word boundary bisects a marker.
+    // Never shrink the context of a window we do send to ONNX.
+    let mut relevant = vec![false; words.len()];
+    let token = |w: &Word| {
+        let mut chars = w.text.chars().filter(|c| c.is_alphanumeric());
+        let c = chars.next()?;
+        chars.next().is_none().then_some(c)
+    };
+    for (i, pair) in words.windows(2).enumerate() {
+        if let (Some(a), Some(b)) = (token(&pair[0]), token(&pair[1]))
+            && super::cleanup::MODEL_MARKERS
+                .iter()
+                .any(|m| m.chars().eq([a, b]))
+        {
+            relevant[i..=i + 1].fill(true);
+        }
+    }
+    score_windows(words, vocab, tick, run, &relevant)
+}
+fn score_windows(
+    words: &[Word],
+    vocab: &HashMap<char, i64>,
     mut tick: impl FnMut(usize, usize) -> Result<()>,
     mut run: impl FnMut(&[i64]) -> Result<Vec<f32>>,
+    relevant: &[bool],
 ) -> Result<Vec<f32>> {
     let mut keep = vec![1.; words.len()];
     let mut start = 0;
@@ -141,7 +167,7 @@ fn score(
             }
             end += 1;
         }
-        if ids.len() > 1 {
+        if ids.len() > 1 && relevant[start..end].contains(&true) {
             ids.push(102);
             let scores = run(&ids)?;
             if scores.len() != ids.len() {
@@ -160,13 +186,30 @@ fn score(
 mod tests {
     use super::*;
     #[test]
+    fn skips_irrelevant_windows_but_keeps_both_sides_of_a_split_marker() {
+        let words = super::super::cleanup_tests::words(&format!("{}就是啊", "啊".repeat(255)));
+        let vocab = HashMap::from([('啊', 119), ('就', 120), ('是', 121)]);
+        let mut calls = vec![];
+        score(
+            &words,
+            &vocab,
+            |_, _| Ok(()),
+            |ids| {
+                calls.push(ids.len());
+                Ok(vec![0.01; ids.len()])
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, [130, 4]);
+    }
+    #[test]
     fn mapping_keeps_punctuation_and_never_crosses_clips() {
         let mut words = super::super::cleanup_tests::words("就是啊");
         words[1].text.push('，');
         words[2].clip_id = "other".into();
         let vocab = HashMap::from([('就', 120), ('是', 121), ('，', 122)]);
         let mut calls = vec![];
-        let values = score(
+        let values = score_windows(
             &words,
             &vocab,
             |_, _| Ok(()),
@@ -174,6 +217,7 @@ mod tests {
                 calls.push(ids.to_vec());
                 Ok(vec![0.02; ids.len()])
             },
+            &[true; 3],
         )
         .unwrap();
         assert_eq!(calls, [vec![101, 120, 121, 122, 102], vec![101, 100, 102]]);
