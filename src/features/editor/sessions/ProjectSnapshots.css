@@ -68,9 +68,12 @@
 .version-tree-scroll { max-height: clamp(132px, calc(100dvh - 250px), 520px); overflow: auto; overscroll-behavior: contain; }
 .version-tree { margin: 0; padding: 6px 2px; list-style: none; }
 .version-entry { display: flex; position: relative; content-visibility: auto; contain-intrinsic-height: auto 68px; }
-.version-graph { flex: none; align-self: stretch; height: auto; fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
-.version-graph circle { fill: var(--surface-panel); stroke: var(--text-secondary); stroke-width: 2; }
+.version-rail { flex: none; position: relative; }
+.version-graph { position: absolute; inset: 0; fill: none; stroke: var(--text-muted); stroke-width: 1.5; }
+.version-graph circle { fill: var(--surface-panel); stroke: var(--text-muted); stroke-width: 2; }
 .version-entry[data-active] circle, .version-entry:has(details[open]) circle { fill: var(--text-primary); stroke: var(--text-primary); }
+.version-entry[data-related=true] .version-graph circle { stroke: var(--accent-text); }
+.version-entry[data-related=false] .version-graph { opacity: 0.55; }
 .version-entry details { flex: 1; min-width: min(215px, 78%); margin-block: 2px; }
 .version-entry details { border-radius: 12px; }
 .version-entry details:hover, .version-entry[data-active] details { background: var(--surface-panel); }

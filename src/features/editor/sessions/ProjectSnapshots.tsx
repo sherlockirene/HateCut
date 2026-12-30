@@ -72,6 +72,17 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
     return result;
   }, [items]);
   const dates = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" });
+  const [selected, select] = useState<number>();
+  const related = useMemo(() => {
+    if (selected === undefined || !visible.some(item => item.id === selected)) return;
+    const ids = new Set(items.filter(item => item.parentId === selected).map(item => item.id));
+    let current = byId.get(selected);
+    while (current && !ids.has(current.id)) {
+      ids.add(current.id);
+      current = current.parentId != null && current.parentId < current.id ? byId.get(current.parentId) : undefined;
+    }
+    return ids;
+  }, [items, byId, selected, visible]);
   const graph = useMemo(() => versionLanes(visible), [visible]);
   function historyList() {
     return <ul className="version-tree">{visible.map((item, index) => {
@@ -79,14 +90,20 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
       const x = (col: number) => 11 + col * 12;
       const parent = item.parentId && item.parentId < item.id ? byId.get(item.parentId) : undefined;
       const forked = parent && (forks.has(parent.id) || parent.id !== visible[index + 1]?.id);
-      return <li key={item.id} className="version-entry" data-active={item.active || undefined} data-parent={parent?.id} data-fork={forked || undefined}>
-        <svg className="version-graph" width={graph.width} aria-hidden="true">
+      return <li key={item.id} className="version-entry" data-related={related?.has(item.id)} data-active={item.active || undefined} data-parent={parent?.id} data-fork={forked || undefined}>
+        <span className="version-rail" style={{ width: graph.width }} aria-hidden="true">
+        <svg className="version-graph" width="100%" height="100%">
           {through.map(col => <line key={col} x1={x(col)} x2={x(col)} y2="100%" />)}
           {incoming.map(col => <path key={col} d={`M${x(col)} 0 C${x(col)} 17 ${x(lane)} 7 ${x(lane)} 24`} />)}
           {out && <line x1={x(lane)} x2={x(lane)} y1="24" y2="100%" />}
           <circle cx={x(lane)} cy="24" r={item.active ? 5 : 3.5} />
         </svg>
-        <details name={panelId + "-details"}>
+        </span>
+        <details name={panelId + "-details"} onToggle={event => {
+          event.stopPropagation();
+          const open = event.currentTarget.open;
+          select(previous => open ? item.id : previous === item.id ? undefined : previous);
+        }}>
           <summary>
             <span className="version-description">
               <span className="version-title"><strong>{item.name}</strong>{item.active && <b>当前来源</b>}</span>
@@ -142,10 +159,11 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
     </button>
     <section ref={setPanel} id={panelId} popover="auto" className="project-snapshots-panel content-popover" aria-label="工程快照列表" aria-busy={busy}
       onToggle={event => {
+        if (event.target !== event.currentTarget) return;
         if (event.newState === "open") void run(reload);
         else {
           setConfirmation(undefined);
-          search(""); restrict(false);
+          search(""); restrict(false); select(undefined);
           setRename(undefined);
         }
       }}>
@@ -158,7 +176,7 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
         if (!name.trim()) return;
         void run(async () => {
           await createProjectSnapshot(path, name);
-          setName(""); search(""); restrict(false);
+          setName(""); search(""); restrict(false); select(undefined);
           await reload();
         });
       }}>
@@ -197,8 +215,8 @@ export default function ProjectSnapshots({ path, revision, onRestore }: {
       {items.length > 0 && <>
         <div className="version-filter">
           <label><Search size={14} aria-hidden /><input type="search" aria-label="搜索快照" placeholder="名称或 #编号"
-            value={query} onChange={event => search(event.target.value)} /></label>
-          {active && <button type="button" aria-pressed={branch} onClick={() => restrict(!branch)}>
+            value={query} onChange={event => { select(undefined); search(event.target.value); }} /></label>
+          {active && <button type="button" aria-pressed={branch} onClick={() => { select(undefined); restrict(!branch); }}>
             {branch ? <Check size={14} aria-hidden /> : <GitBranch size={14} aria-hidden />}当前分支</button>}
         </div>
         <div className="version-tree-scroll" key={String(branch) + query}>

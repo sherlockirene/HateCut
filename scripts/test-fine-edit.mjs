@@ -141,6 +141,16 @@ try {
       await versions.getByLabel("快照名称",{exact:true}).fill("新分支");
       await versions.getByRole("button",{name:"保存快照",exact:true}).tap();
       await versions.getByText("新分支",{exact:true}).waitFor();
+      assert.equal(await versions.locator(".version-entry").filter({has:page.getByText("保留原音",{exact:true})}).locator("svg.version-graph path").count(),2);
+      await versions.getByText("新分支",{exact:true}).tap();
+      await versions.locator("[data-related=true]").first().waitFor();
+      assert.equal(await versions.locator("[data-related=true]").count(),16);
+      for(const width of [375,1100]){
+        await page.setViewportSize({width,height:740});
+        await page.emulateMedia({colorScheme:width===375?"dark":"light"});
+        if(process.env.HATECUT_SNAPSHOT_PREVIEW) await versions.screenshot({path:join(process.env.HATECUT_SNAPSHOT_PREVIEW,"branch-"+width+".png")});
+      }
+      await page.setViewportSize({width:375,height:740});
       await versions.getByRole("button",{name:"当前分支"}).tap();
       assert.equal(await versions.getByText("自动精剪前 · 访谈初剪",{exact:true}).count(),0);
       assert.equal(await versions.getByText("保留原音",{exact:true}).count(),1);
