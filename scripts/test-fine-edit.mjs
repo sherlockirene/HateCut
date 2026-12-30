@@ -99,6 +99,9 @@ try {
       await versions.getByLabel("搜索快照").fill("#8");
       await card(8).tap();
       await versions.locator(".map-detail").waitFor();
+      await versions.getByLabel("搜索快照").fill("#9");
+      assert.equal(await versions.locator(".map-detail").count(),0);
+      await card(9).tap();
       await page.setViewportSize({width:375,height:740});
       await versions.getByLabel("关闭版本详情").tap();
       await versions.getByLabel("搜索快照").fill("");
@@ -231,6 +234,8 @@ try {
   const fallback=act({...scan,enhance:true});
   assert.equal(fallback.enhancement,"unavailable");
   const safe=act({...scan,automatic:true});
+  assert.equal(safe.phase,"done");
+  assert.equal(safe.ticket,act({op:"fine_status"}).ticket);
   assert.equal(safe.appliedCount,0);
   assert.equal(safe.vadReady,false);
   assert.deepEqual(run("timeline","document").words,baseline.words);

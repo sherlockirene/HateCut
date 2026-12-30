@@ -24,7 +24,8 @@ struct Request {
     enabled: Option<bool>,
     pauses: Option<bool>,
     external: Option<bool>,
-    automatic: Option<bool>,
+    #[serde(rename = "automatic")]
+    _automatic: Option<bool>,
     fillers: Option<bool>,
     repeats: Option<bool>,
     #[serde(default)]
@@ -203,7 +204,7 @@ pub(super) fn accept(db: &Connection, path: &Path, rows: &[Entry]) -> Result<()>
     snapshots::before_suggestions(db, path)
 }
 
-fn entries(db: &Connection) -> Result<Vec<Entry>> {
+fn entries(db: &Connection, external: bool) -> Result<Vec<Entry>> {
     if !snapshots::exists(db, "edit_suggestions")? {
         return Ok(vec![]);
     }
@@ -211,8 +212,7 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
     let mut cursor = stmt.query([])?;
     let mut result = Vec::new();
     while let Some(r) = cursor.next()? {
-        result.push(Entry {
-            generated: r
+        let generated = r
                 .get::<_, String>(7)?
                 .strip_prefix("fine-")
                 .is_some_and(|suffix| {
@@ -223,7 +223,10 @@ fn entries(db: &Connection) -> Result<Vec<Entry>> {
                             (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_hexdigit())
                         })
                         && parts.next().is_none()
-                }),
+                });
+        if external && generated { continue; }
+        result.push(Entry {
+            generated,
             original: r.get(6)?,
             id: r.get(0)?,
             anchor: r.get(1)?,
@@ -241,22 +244,26 @@ impl Store {
         if output.is_none() {
             match input["op"].as_str() {
                 Some("fine_status" | "fine_stop") => return self.fine_status(&input),
-                Some("fine") => return self.prepare_fine(input)?(),
                 _ => {}
             }
         }
-        if input["op"] == "analyze" && output.is_none() {
+        if matches!(input["op"].as_str(), Some("analyze" | "fine")) && output.is_none() {
             return self.prepare_analysis(input)?();
         }
         let req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
-        self.review_request(req, output, None)
+        self.review_request(req, output, false)
     }
     // Decode and run VAD outside the database transaction and the device lease.
     // The caller reacquires the lease before saving, then we recheck the version.
     pub(crate) fn prepare_analysis(
         &self,
-        input: Value,
-    ) -> Result<impl FnOnce() -> Result<Value> + '_> {
+        mut input: Value,
+    ) -> Result<super::processing::Save<'_>> {
+        // Legacy automatic requests use exactly the same safeguards and ticket as fine.
+        if input["op"] == "fine" || (input["op"] == "analyze" && input["automatic"] == true) {
+            input["op"] = "fine".into();
+            return Ok(Box::new(self.prepare_fine(input)?));
+        }
         let mut req: Request = serde_json::from_value(input).map_err(|_| invalid())?;
         if req.op != "analyze" {
             return Err(invalid());
@@ -315,23 +322,22 @@ impl Store {
         let calibrated = items.iter().filter(|i| i.tail.is_some()).count();
         req.items = Some(items);
 
-        Ok(move || {
-            let mut result = self.review_request(req, None, Some(vad_ready))?;
+        Ok(Box::new(move || {
+            let mut result = self.review_request(req, None, true)?;
             result["calibratedFillers"] = calibrated.into();
             result["enhancement"] = enhancement.into();
             result["vadReady"] = vad_ready.into();
             result["alignmentChecks"] = checks.into();
             Ok(result)
-        })
+        }))
     }
 
     fn review_request(
         &self,
         req: Request,
         output: Option<&Path>,
-        verified: Option<bool>,
+        generated: bool,
     ) -> Result<Value> {
-        let generated = verified.is_some();
         let mut db = self.connect(false)?;
         let tx =
             db.transaction_with_behavior(if matches!(req.op.as_str(), "submit" | "dismiss") {
@@ -405,7 +411,7 @@ impl Store {
                     .iter()
                     .map(serde_json::to_string)
                     .collect::<serde_json::Result<_>>()?;
-                for row in entries(&tx)? {
+                for row in entries(&tx, false)? {
                     if row.status == "pending"
                         && row.generated
                         && row.revision == revision
@@ -417,7 +423,6 @@ impl Store {
                 }
             }
             let mut count = 0;
-            let mut direct = HashSet::new();
             if !generated && !old.is_empty() && old.len() != items.len() {
                 return Err(conflict());
             }
@@ -455,40 +460,9 @@ impl Store {
                 } else {
                     None
                 };
-                let id = if let Some(id) = existing {
-                    id
-                } else {
+                if existing.is_none() {
                     count += 1;
                     tx.execute("INSERT INTO edit_suggestions(batch,anchor,item,status,revision,change_no,original) VALUES(?1,?2,?3,'pending',?4,?5,?6)",params![batch,anchor,data,revision as i64,change as i64,original])?;
-                    tx.last_insert_rowid()
-                };
-                if verified == Some(true) && req.automatic == Some(true) {
-                    let eligible = match &item.operation {
-                        PatchOperation::Pause { .. } => true,
-                        PatchOperation::Delete { at, .. } => {
-                            let words = doc.suggestion_words(at)?;
-                            ((item.kind == "filler" && req.fillers == Some(true))
-                                || (item.kind == "repeated_start" && req.repeats == Some(true)))
-                                && words.iter().all(|w| {
-                                    w.character_timed
-                                        && !w.partial
-                                        && w.end_frame > w.start_frame
-                                        && w.clip_id == words[0].clip_id
-                                })
-                                && snapshot.assets.iter().any(|a| {
-                                    a.id == words[0].source_id && a.media.tracks.len() == 1
-                                })
-                                && snapshot
-                                    .draft
-                                    .project_sequence(&snapshot.assets)?
-                                    .mutes
-                                    .is_empty()
-                        }
-                        _ => false,
-                    };
-                    if eligible {
-                        direct.insert(id);
-                    }
                 }
             }
             let mut result = json!({"batch":batch,"count":if generated{count}else{items.len()},"revision":revision,"change":change});
@@ -496,49 +470,11 @@ impl Store {
                 result["appliedCount"] = 0.into();
                 result["savedMs"] = 0.into();
             }
-            let mut selected = Vec::new();
-            if !direct.is_empty() {
-                for row in entries(&tx)? {
-                    if direct.contains(&row.id) && row.status == "pending" {
-                        let frame = row.resolve(&doc)?.1;
-                        selected.push((frame, row));
-                    }
-                }
-            }
             tx.commit()?;
-            if !selected.is_empty() {
-                // Resolve from the end so earlier source offsets stay stable.
-                selected.sort_by_key(|(frame, _)| std::cmp::Reverse(*frame));
-                let rows: Vec<_> = selected.into_iter().map(|(_, row)| row).collect();
-                let patch = || Patch {
-                    base_revision: revision,
-                    base_change: change,
-                    operations: rows.iter().map(|r| r.item.operation.clone()).collect(),
-                };
-                let preview = self.run_patch(patch(), false, None, None, Some(&rows))?;
-                let applied = self.run_patch(
-                    patch(),
-                    false,
-                    Some(preview["plan"].as_str().ok_or_else(invalid)?),
-                    None,
-                    Some(&rows),
-                )?;
-                result["revision"] = applied["revision"].clone();
-                result["change"] = applied["change"].clone();
-                result["appliedCount"] = rows.len().into();
-                result["savedMs"] = (applied["beforeMs"]
-                    .as_u64()
-                    .unwrap_or_default()
-                    .saturating_sub(applied["afterMs"].as_u64().unwrap_or_default()))
-                .into();
-            }
             return Ok(result);
         }
-        let mut rows = entries(&tx)?;
+        let mut rows = entries(&tx, req.op == "list" && req.external == Some(true))?;
         if req.op == "list" {
-            if req.external == Some(true) {
-                rows.retain(|row| !row.generated);
-            }
             let mut items = Vec::new();
             if !rows.is_empty() {
                 let doc = Self::manuscript_from(&tx, &snapshot)?;

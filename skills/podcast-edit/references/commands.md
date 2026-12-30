@@ -43,10 +43,12 @@
 
 ## 剪辑建议
 
-仅当用户明确要保存待审建议时使用。先用 document suggestions --help 核对支持，旧 CLI 不支持时只在对话中展示，不改用直接剪辑。用 document read 核对同版原话、上下文、必留标记。写 JSON 文件后用 document suggestions --input 文件提交。示例中的版本和原话需换成实值。
+直接精剪时先读取 document suggestions 的 revision 和 change。用 document suggestions --input 文件传入 op=fine、同版 revision 和 change，按用户意图明确设置 pauses、fillers、repeats。确认 appliedCount、savedMs 和跳过原因，回执丢失查 fine_status，冲突后不自动重放。不得绕过人工恢复和必留保护。
+
+仅当用户明确要保存待审建议时使用下面的 submit。先用 document suggestions --help 核对支持，旧 CLI 不支持时只在对话中展示，不改用直接剪辑。用 document read 核对同版原话、上下文、必留标记。写 JSON 文件后用 document suggestions --input 文件提交。示例中的版本和原话需换成实值。
 
 ```json
 {"op":"submit","revision":3,"change":9,"batch":"episode-1-pass-1","items":[{"kind":"repeated_start","operation":{"op":"replace","at":{"quote":"我我觉得"},"target":"我觉得","reason":"保留完整起句"}}]}
 ```
 
-batch 在工程内唯一，同批重试沿用原值。kind 使用 mark types 的候选类型，按字典要求填写 reason，必留区域不提交，每项 operation 沿用 document patch，须能独立定位，不重叠。每批至多 100 项。提交后 document suggestions 核对待审条目并提示打开「剪辑建议」。没有新的明确授权时不应用、不忽略。仅在用户指定处理时按 ids 预览并复核剪口，使用当前 revision、change 和返回的 plan 应用。版本变化或结果不明先重新读取。
+batch 在工程内唯一，同批重试沿用原值。kind 使用 mark types 的候选类型，按字典要求填写 reason，必留区域不提交，每项 operation 沿用 document patch，须能独立定位，不重叠。每批至多 100 项。提交后 document suggestions 核对待审条目并提示打开「自动精剪 → 核对外部建议」。没有新的明确授权时不应用、不忽略。仅在用户指定处理时按 ids 预览并复核剪口，使用当前 revision、change 和返回的 plan 应用。版本变化或结果不明先重新读取。

@@ -182,11 +182,7 @@ pub(super) async fn suggestions(
                         if !s.lease.lock().unwrap().available(&client) {
                             return Err(StatusCode::LOCKED.into());
                         }
-                        if input["op"] == "fine" {
-                            Some(Box::new(store.prepare_fine(input.clone())?))
-                        } else {
-                            Some(Box::new(store.prepare_analysis(input.clone())?))
-                        }
+                        Some(store.prepare_analysis(input.clone())?)
                     } else {
                         None
                     };

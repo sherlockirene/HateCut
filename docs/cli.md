@@ -689,15 +689,9 @@ analyze 默认仅保存待审建议，返回新增 count。自然模式 1500/700
 
 使用 `components inspect|install|remove --id cleanup` 管理可选口癖模型，install 可传 `--input` 指向包含 cleanup.onnx 和 tokenizer.json 的绝对目录。analyze 请求显式传 `enhance: true` 时在均衡或积极档使用，需原生运行库。返回 enhancement 为 off、conservative、active 或 unavailable，后者表示已回退规则。模型不能自动授权删除，自动删词仍需 fillers。calibratedFillers 为增强模式下对原定位为静音的孤立“呃”补充尾部范围的候选数。
 
-`document suggestions --input request.json` 复用分析入口。
-
-```json
-{"op":"analyze","revision":3,"change":9,"style":"natural","automatic":true,"fillers":false,"repeats":false}
-```
+旧请求 `analyze` 加 `automatic:true` 兼容为 `fine`，使用同一套字界、多轨和恢复保护。不会写入候选建议，兼容字段 count 为 0，batch 为任务票据。需要审阅时单独使用普通 analyze。直接执行时按 appliedCount 和 savedMs 核对实际变更。
 
 可选 cleanup 指定口语清理强度，conservative 保守、balanced 均衡（默认）、aggressive 积极，与停顿 style 独立。fillers 包含停顿附近的高频口头表达，repeats 包含结巴和重录。按同一素材统计频率，不区分说话人。
-
-仅显式传入 automatic 为 true 才会自动应用。默认只压缩通过能量和原生 VAD 检查的停顿。fillers 和 repeats 分别允许删除具有完整字级定位的语气词和重复起句。未配置原生模型时只生成待审建议。返回局部校准尝试次数 alignmentChecks、vadReady、appliedCount、savedMs 及最新 revision、change。count 是新增建议数，可能包括已自动应用项。成功后可用 edit undo 整批撤销。断线或版本冲突时先读取工程和处理记录，不能直接重放。若提交前出错，可保留生成的建议，不会提交半批音频。
 
 ### 直接自动精剪
 

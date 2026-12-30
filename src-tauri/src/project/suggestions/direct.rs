@@ -302,6 +302,7 @@ impl Store {
             "phase": "done", "ticket": job.ticket, "revision": revision, "change": change,
             "appliedCount": count.get(), "savedMs": saved / 48, "enhancement": enhancement,
             "modelCacheHits":report.hits,"modelInferences":report.misses,
+            "alignmentChecks":detector.checks,"count":0,"batch":job.ticket,
             "candidateCount":candidates,"skippedTrack":skipped_track,"skippedTiming":skipped_timing,
             "skippedRestored":skipped_restore,"untimedCount":doc.untimed_count(),
             "calibratedFillers": calibrated, "vadReady": ready, "muted": !sequence.mutes.is_empty()
