@@ -1,0 +1,100 @@
+// Run against a finished, automatically edited project. Only the temporary
+// SQLite backup is writable. Do not print the transcript or the source path.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { existsSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const [source, cli = "src-tauri/target/debug/podcastctl"] = process.argv.slice(2);
+assert(source && statSync(source).isFile(), "Specify a finished project");
+const dir = mkdtempSync(join(tmpdir(), "hc-verify-"));
+const path = join(dir, "verify.podedit");
+const file = join(dir, "request.json");
+const sql = query => execFileSync("sqlite3", [path, query]).toString().trim();
+const run = (...args) => {
+  const start = Date.now();
+  const output = execFileSync(cli, ["--project", path, ...args], { timeout: 3600000, maxBuffer: 256e6 });
+  console.log(args.slice(0,2).join(" "), Date.now() - start, "ms");
+  return JSON.parse(output).result;
+};
+const input = (operation, value, ...args) => {
+  writeFileSync(file, JSON.stringify(value));
+  return run("document", operation, "--input", file, ...args);
+};
+const doc = () => run("timeline", "document");
+const undo = revision => run("edit", "undo", "--base-revision", String(revision));
+const records = () => sql("SELECT id,status,ifnull(error,'') FROM speech_chunks ORDER BY id");
+const version = ({revision,change}) => ({baseRevision: revision,baseChange:change});
+const key = w => [w.id,w.text,w.sourceStartFrame,w.sourceEndFrame,w.characterTimed];
+function verifyKept(before, after) {
+  const map = new Map(before.words.map(w => [w.id,key(w)]));
+  assert(after.words.every(w => JSON.stringify(map.get(w.id)) === JSON.stringify(key(w))));
+}
+function quoteFor(words) {
+  for (let i=0;i+14<words.length;i++) {
+    const section=words.slice(i,i+14);
+    if (section.every(w=>w.characterTimed && !w.partial && w.clipId===section[0].clipId)) {
+      return { quote:section.map(w=>w.text).join("") };
+    }
+  }
+  throw Error("No aligned sequence");
+}
+try {
+  const database = existsSync(source+"-wal") ? resolve(source) : pathToFileURL(source).href+"?immutable=1";
+  execFileSync("sqlite3", ["-readonly", database, ".backup verify.podedit"], {cwd:dir});
+  const initial=records();
+  const plan=run("speech","plan");
+  assert.equal(plan.phase,"done");
+  assert(plan.fine.appliedCount>0);
+  const a=doc();
+  const at=quoteFor(a.words);
+  const change={...version(a),operations:[{op:"delete",at,reason:"自动化粗剪验收"}]};
+  const preview=input("patch",change,"--brief");
+  assert(preview.plan);
+  input("patch",change,"--apply-plan",preview.plan);
+  const cut=doc();
+  assert(cut.words.length<a.words.length && cut.timeline.sampleCount<a.timeline.sampleCount);
+  assert(cut.editTraces.length>=a.editTraces.length);
+  verifyKept(a,cut);
+  undo(cut.revision);
+  const restored=doc();
+  assert.deepEqual(restored.words,a.words);
+  assert.deepEqual(restored.editTraces,a.editTraces);
+  const excerpt=join(dir,"excerpt.wav");
+  input("export",{...version(restored),at},"--output",excerpt);
+  assert(statSync(excerpt).size>44);
+  const trace=restored.editTraces.find(t=>t.text==="呃" && t.canRestore && t.deleteId);
+  assert(trace,"Expected at least one restorable hesitation");
+  writeFileSync(file, JSON.stringify({op:"restore_delete",deleteId:trace.deleteId}));
+  run("timeline","edit","--base-revision",String(restored.revision),"--input",file);
+  const b=doc();
+  const old=new Set(a.words.map(w=>w.id));
+  const recovered=b.words.filter(w=>!old.has(w.id));
+  assert(recovered.length);
+  const repeat=input("suggestions",{op:"fine",revision:b.revision,change:b.change,cleanup:"balanced",
+    enhance:true,fillers:true,repeats:true,pauses:true});
+  const c=doc();
+  verifyKept(b,c);
+  assert(recovered.every(w=>c.words.some(u=>u.id===w.id)));
+  assert.equal(repeat.enhancement,"active");
+  if(repeat.appliedCount) {
+    undo(c.revision);
+    const rollback=doc();
+    assert.deepEqual(rollback.words,b.words);
+    assert.deepEqual(rollback.editTraces,b.editTraces);
+  }
+  assert.equal(records(),initial);
+  const snapshot=run("snapshot","list").find(v=>v.name==="自动精剪前" && v.revision<a.revision);
+  assert(snapshot);
+  run("snapshot","restore","--id",String(snapshot.id),"--base-revision",String(doc().revision));
+  const original=doc();
+  assert(original.timeline.sampleCount>a.timeline.sampleCount);
+  verifyKept(original,a);
+  assert.equal(input("suggestions",{op:"fine_status"}).phase,"idle");
+  console.log(JSON.stringify({initial:plan.fine,repeat,original:original.words.length,
+    kept:a.words.length,frames:a.timeline.sampleCount,restored:recovered.length,traces:a.editTraces.length}));
+} finally {
+  rmSync(dir,{recursive:true,force:true});
+}
