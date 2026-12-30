@@ -152,12 +152,14 @@ impl Store {
         job.progress("models", 0, 0, 0)?;
         let mut detector = quiet::Detector::new();
         let ready = detector.ready();
-        let (enhancement, scores) = doc.cleanup_scores_progress(
+        let report = doc.cleanup_scores_progress(
             req.cleanup,
             detector.profiles(),
             req.enhance == Some(true) && req.fillers == Some(true),
+            &job.db,
             |i, n| job.progress("model", i, n, 0),
         )?;
+        let (enhancement, scores) = (report.state, report.keep);
         let clips: BTreeMap<_, _> = sequence.clips.iter().map(|c| (c.id.as_str(), c)).collect();
         let mut candidates = 0usize;
         let mut skipped_track = 0usize;
@@ -299,6 +301,7 @@ impl Store {
         let mut result = json!({
             "phase": "done", "ticket": job.ticket, "revision": revision, "change": change,
             "appliedCount": count.get(), "savedMs": saved / 48, "enhancement": enhancement,
+            "modelCacheHits":report.hits,"modelInferences":report.misses,
             "candidateCount":candidates,"skippedTrack":skipped_track,"skippedTiming":skipped_timing,
             "skippedRestored":skipped_restore,"untimedCount":doc.untimed_count(),
             "calibratedFillers": calibrated, "vadReady": ready, "muted": !sequence.mutes.is_empty()

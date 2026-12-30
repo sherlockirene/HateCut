@@ -83,11 +83,10 @@ impl Manuscript {
         level: super::Strength,
         profiles: Option<&crate::speech::Profiles>,
         enabled: bool,
+        db: &rusqlite::Connection,
         tick: impl FnMut(usize, usize) -> Result<()>,
-    ) -> Result<(&'static str, Vec<f32>)> {
-        let scores =
-            super::cleanup_model::Scores::report(&self.words, level, profiles, enabled, tick)?;
-        Ok((scores.state, scores.keep))
+    ) -> Result<super::cleanup_model::Scores> {
+        super::cleanup_model::Scores::report(&self.words, level, profiles, enabled, Some(db), tick)
     }
     pub(crate) fn cleanup_scores(
         &self,

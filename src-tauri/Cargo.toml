@@ -95,3 +95,7 @@ strip = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+
+# Validate installed speech weights at normal speed even in the dev app.
+[profile.dev.package.sha2]
+opt-level = 3

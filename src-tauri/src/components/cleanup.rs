@@ -1,7 +1,7 @@
 //! Optional, data-only BERT component. Never part of speech setup or upgrades.
 use super::*;
 use crate::storage::check;
-const VERSION: &str = "db67b6283d60e7190b32a6b8a8a87c87a6c1375a";
+pub(crate) const VERSION: &str = "db67b6283d60e7190b32a6b8a8a87c87a6c1375a";
 const BASE: &str = "https://huggingface.co/atjsh/llmlingua-2-js-bert-base-multilingual-cased-meetingbank-onnx-v4/resolve";
 const FILES: [(&str, &str, u64, &str); 2] = [
     (

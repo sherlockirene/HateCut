@@ -7,7 +7,9 @@ use crate::{
 };
 use std::collections::HashMap;
 
-pub(super) struct Scores {
+pub(crate) struct Scores {
+    pub hits: usize,
+    pub misses: usize,
     pub state: &'static str,
     pub keep: Vec<f32>,
 }
@@ -18,16 +20,20 @@ impl Scores {
         profiles: Option<&Profiles>,
         enabled: bool,
     ) -> Self {
-        Self::report(words, level, profiles, enabled, |_, _| Ok(())).expect("no progress callback")
+        Self::report(words, level, profiles, enabled, None, |_, _| Ok(()))
+            .expect("no progress callback")
     }
     pub fn report(
         words: &[Word],
         level: Strength,
         profiles: Option<&Profiles>,
         enabled: bool,
+        db: Option<&rusqlite::Connection>,
         mut tick: impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<Self> {
         let off = |state| Self {
+            hits: 0,
+            misses: 0,
             state,
             keep: Vec::new(),
         };
@@ -40,11 +46,22 @@ impl Scores {
         let Some(profiles) = profiles else {
             return Ok(off("unavailable"));
         };
-        Ok(match infer(words, profiles, &mut tick) {
-            Ok(keep) => Self {
-                state: "active",
-                keep,
-            },
+        if !profiles.managed_native() {
+            return Ok(off("unavailable"));
+        }
+        let mut cache = super::score_cache::Windows::load(db);
+        Ok(match infer(words, profiles, &mut cache, &mut tick) {
+            Ok(keep) => {
+                if let Some(db) = db {
+                    let _ = cache.save(db);
+                }
+                Self {
+                    hits: cache.hits,
+                    misses: cache.misses,
+                    state: "active",
+                    keep,
+                }
+            }
             Err(e) if e.code == "FINE_STOPPED" => return Err(e),
             Err(_) => off("unavailable"),
         })
@@ -56,6 +73,7 @@ fn bad() -> Error {
 fn infer(
     words: &[Word],
     profiles: &Profiles,
+    cache: &mut super::score_cache::Windows,
     tick: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Vec<f32>> {
     let (_guard, dir) = crate::components::cleanup::acquire()?;
@@ -72,8 +90,15 @@ fn infer(
             (chars.next().is_none()).then_some((c, v.as_i64()?))
         })
         .collect();
-    let mut worker = profiles.cleanup_worker(&dir)?;
-    score(words, &vocab, tick, |ids| worker.cleanup(ids))
+    let mut worker = None;
+    score(words, &vocab, tick, |ids| {
+        cache.predict(ids, || {
+            if worker.is_none() {
+                worker = Some(profiles.cleanup_worker(&dir)?);
+            }
+            worker.as_mut().ok_or_else(bad)?.cleanup(ids)
+        })
+    })
 }
 
 fn score(

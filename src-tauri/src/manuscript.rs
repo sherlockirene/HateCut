@@ -1,5 +1,6 @@
 mod cleanup;
 mod cleanup_model;
+mod score_cache;
 pub(crate) use cleanup::Strength;
 #[cfg(test)]
 mod cleanup_tests;
